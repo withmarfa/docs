@@ -8,7 +8,7 @@ import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/notebook/page
 import { gitConfig, site } from '@/lib/shared';
 import changelog from '@/generated/changelog.json';
 import { releaseToc, type Release } from '@/lib/changelog';
-import { DocsHeader, layoutOptions } from '@/components/site';
+import { DocsHeader, layoutOptions, sidebar } from '@/components/site';
 import { Icon } from '@/components/icon';
 import type { IconData } from '@/lib/icons';
 import { SidebarFooter } from '@/components/release-label';
@@ -184,9 +184,9 @@ function OpenAPIView({
     <DocsLayout
       {...layout}
       nav={{ ...layout.nav, mode: 'top' }}
-      slots={{ ...layout.slots, header: DocsHeader }}
+      slots={{ ...layout.slots, header: DocsHeader, sidebar }}
       tree={pageTree}
-      tabMode="navbar"
+      tabs={false}
       sidebar={sidebarOptions}
     >
       <DocsPage
@@ -245,9 +245,9 @@ function DocsView({
     <DocsLayout
       {...layout}
       nav={{ ...layout.nav, mode: 'top' }}
-      slots={{ ...layout.slots, header: DocsHeader }}
+      slots={{ ...layout.slots, header: DocsHeader, sidebar }}
       tree={pageTree}
-      tabMode="navbar"
+      tabs={false}
       sidebar={sidebarOptions}
     >
       <Suspense>{clientLoader.useContent(path, { markdownUrl, path, titles, url })}</Suspense>
