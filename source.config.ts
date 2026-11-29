@@ -2,7 +2,7 @@ import { defineConfig, defineDocs } from 'fumadocs-mdx/config';
 import { pageSchema } from 'fumadocs-core/source/schema';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { codeOptions, llmsOptions, rehypeTableLabels } from '@withmarfa/docs-kit/mdx';
+import { codeOptions, llmsOptions, rehypeTableLabels } from '@withmarfa/docs-kit/config';
 import { apiMapMarkdown, buildApiMap, type Areas, type Spec } from './src/lib/api-map';
 import { changelogMarkdown, remarkChangelogIndex, type Release } from './src/lib/changelog';
 import { sseLanguage } from './src/lib/sse-language';

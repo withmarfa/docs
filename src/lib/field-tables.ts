@@ -1,4 +1,4 @@
-import type { HastNode } from '@withmarfa/docs-kit/mdx';
+import type { HastNode } from '@withmarfa/docs-kit/config';
 
 /**
  * A rehype plugin that marks a field table: a table whose header starts with
