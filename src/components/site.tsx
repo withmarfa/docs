@@ -17,10 +17,11 @@ import { StatusIndicator } from './status-indicator';
 // `/reference/cli`). Home's segment is the root, so a page that starts with no
 // other tab's segment belongs to Home: `/`, `/quickstart`, `/glossary`.
 //
-// The top-level sections, drawn as pills in the middle of the top bar.
-// `href` is the first page in the section's sidebar. The notebook layout's own
-// tabs aren't drawn, since the header slot replaces them, but they still scope
-// the sidebar by URL; these pills are the visible switcher.
+// The top-level sections, drawn as pills in the middle of the top bar and, below
+// 1024px, at the top of the sidebar and the phone drawer (the kit's `sidebar`
+// slot). `href` is the first page in the section's sidebar. The layout's own tab
+// dropdown is off (`tabs={false}`), but the page tree's root folders still scope
+// the sidebar by URL.
 export const SECTIONS = createSections([
   { label: 'Home', href: '/' },
   { label: 'Use', href: '/use/from-an-agent', prefix: '/use' },
@@ -43,7 +44,7 @@ export const headerSite: DocsHeaderSite = {
   links,
 };
 
-export const { DocsHeader, DocsHomeHeader } = createDocsHeaders(headerSite);
+export const { DocsHeader, DocsHomeHeader, sidebar } = createDocsHeaders(headerSite);
 
 /** The options the layouts take: the phone menu's footer shows the npm link and the appearance control. */
 export function layoutOptions() {
