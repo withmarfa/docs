@@ -1,7 +1,6 @@
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { baseOptions, DOCS_URL } from '../layout';
-import { ErrorPage } from '../../components/error-page';
-import { reportError } from '../../lib/analytics';
+import { ErrorPage, reportError } from '@withmarfa/docs-kit';
 import type { ErrorComponentProps } from '@tanstack/react-router';
 
 /**

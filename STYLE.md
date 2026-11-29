@@ -150,10 +150,10 @@ Marfa's `GLOSSARY.md`, synced as `src/generated/GLOSSARY.md`, decides every term
 
 The tests hold the numbers and the details.
 
-- **Word ceilings, caps, kinds, budgets, job lines, title and description lengths:** `src/lib/page-limits.ts` and `page-limits.json`.
+- **Word ceilings, caps, kinds, budgets, job lines, title and description lengths:** `@withmarfa/docs-kit/page-limits` (the check) and `src/lib/page-limits.json` (the numbers).
 - **Frontmatter, em dashes, banned and avoided terms, statement numbers, connector counts, "coming soon", callout titles, tutorial steps, links and includes:** `src/lib/content-lint.test.ts`.
 - **Commands, options, markers and the allowlist:** `src/lib/command-check.test.ts`.
 - **The Glossary page against `GLOSSARY.md`:** `src/lib/glossary.test.ts`.
 - **Generated files included only where they belong:** `src/lib/docs-structure.test.ts`.
-- **Unique head titles:** `src/lib/page-head.test.ts`. **Core type examples:** `src/lib/catalog.test.ts`.
+- **Unique head titles:** `src/lib/head-titles.test.ts`. **Core type examples:** `src/lib/catalog.test.ts`.
 - **Addresses under their tab's segment:** `pnpm test`.

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { cn } from '@/lib/cn';
-import { iconButton } from './site-header';
+import { cn, iconButton } from '@withmarfa/docs-kit';
 import { PUBLIC_MONITORS, statusUrl } from '@/lib/shared';
 
 type ApiResponse = {

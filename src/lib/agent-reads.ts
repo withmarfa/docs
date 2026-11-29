@@ -1,8 +1,8 @@
-import { POSTHOG_API_HOST } from '@/lib/analytics';
+import { POSTHOG_API_HOST } from '@withmarfa/docs-kit';
+import type { Stage } from '@withmarfa/docs-kit/server';
 import { DOCS_TOOL_NAMES } from '@/lib/mcp/tools';
 import type { Limiter } from '@/lib/rate-limit';
 import { findPage, markdownPathToSlugs, pageForPath } from '@/lib/source';
-import type { Stage } from '@/lib/worker';
 
 /**
  * Counts the requests that agents make, which no browser script sees.
@@ -122,8 +122,8 @@ export function describeRead(request: Request): Read | null {
 
 /**
  * A page address that answered Markdown because the client asked for it. The
- * answer says so, which keeps `Accept` read in one place: the negotiation stage
- * in `src/lib/worker.ts`.
+ * answer says so, which keeps `Accept` read in one place: the kit's
+ * `markdownNegotiation` stage (`@withmarfa/docs-kit/server`).
  */
 function describeNegotiated(request: Request, response: Response): Read | null {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;

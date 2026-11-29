@@ -4,15 +4,10 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import mdx from 'fumadocs-mdx/vite';
 import { cloudflare } from '@cloudflare/vite-plugin';
-import { buildCommit } from './build-commit';
-import { posthogKey } from './build-analytics';
+import { buildDefines, prerenderFilter } from '@withmarfa/docs-kit/vite';
 
 export default defineConfig({
-  define: {
-    __BUILD_COMMIT__: JSON.stringify(buildCommit()),
-    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
-    __POSTHOG_KEY__: JSON.stringify(posthogKey()),
-  },
+  define: buildDefines({ commitEnv: 'MARFA_BUILD_COMMIT', posthogKeyEnv: 'DOCS_POSTHOG_KEY' }),
   server: {
     port: 3000,
   },
@@ -32,23 +27,7 @@ export default defineConfig({
         // turn it into a static asset: /version.json would answer from a cache
         // instead of the route's `no-store`, and the JSON and MCP addresses
         // would answer from a frozen file, ignoring the query.
-        //
-        // Crawled links arrive as the href was written rather than normalized,
-        // so `./version.json`, `../api/search` and `/api/docs/topics/?x=1` all
-        // have to miss an exact-string comparison. Resolve the path against a
-        // dummy origin first, which drops dot segments, the query and the
-        // fragment, then compare. `version.json` is matched by its final segment.
-        filter: (page: { path: string }) => {
-          let path: string;
-          try {
-            path = new URL(page.path, 'http://prerender.invalid/').pathname;
-          } catch {
-            return true;
-          }
-          if (path.replace(/^.*\//, '') === 'version.json') return false;
-          if (path === '/api' || path.startsWith('/api/')) return false;
-          return path.replace(/\/+$/, '') !== '/mcp';
-        },
+        filter: prerenderFilter({ files: ['version.json'], trees: ['/api'], paths: ['/mcp'] }),
       },
     }),
     react(),

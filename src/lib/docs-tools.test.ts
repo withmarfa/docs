@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SEARCH_LIMIT,
   MAX_SEARCH_LIMIT,
-  MAX_SNIPPETS_PER_PAGE,
   extractSection,
   fetchDocsPage,
   fetchDocsSection,
@@ -11,6 +10,7 @@ import {
   pathToSlugs,
   searchDocs,
 } from './docs-tools';
+import { MAX_SNIPPETS_PER_PAGE } from '@withmarfa/docs-kit/server';
 
 describe('searchDocs', () => {
   it('folds a page and its matching fragments into one hit', async () => {

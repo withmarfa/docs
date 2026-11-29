@@ -336,12 +336,13 @@ paths_touch_target() {
         # tsconfig, the lockfile, either Vite config.
         #
         # `src/components/` is not on this list, though it looks like it should
-        # be. Two of its files are imported by the status page, so excluding
-        # the directory would leave the page serving a stale bundle after a
-        # change to either — silently, behind a green run, which is the one
-        # failure this whole comparison exists to prevent. The cost is that the
-        # status page republishes for docs-only components it never renders,
-        # and a wasted deploy costs a minute.
+        # be. The status page imports none of its files today, since its
+        # shared components come from `@withmarfa/docs-kit`, but a later import
+        # would leave the page serving a stale bundle after a change to that
+        # file — silently, behind a green run, which is the one failure this
+        # whole comparison exists to prevent. The cost is that the status page
+        # republishes for docs-only components it never renders, and a wasted
+        # deploy costs a minute.
         case "$path" in
           content/*|openapi.json|*.md|LICENSE|.github/*|scripts/*|src/routes/*|.agents/*|.claude/*|.codex/*|.githooks/*)
             continue ;;

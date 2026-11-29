@@ -473,7 +473,7 @@ check "docs: a mixed change publishes it" publish "$(verdict docs src/status/lib
 check "status: its own source publishes it" publish "$(verdict status src/status/lib/state.ts)"
 check "status: a content page does not" skip "$(verdict status content/docs/build/x.mdx)"
 check "status: a docs route does not" skip "$(verdict status src/routes/mcp.ts)"
-check "status: a shared component publishes it" publish "$(verdict status src/components/error-page.tsx)"
+check "status: a component publishes it, since a later import would reach the bundle" publish "$(verdict status src/components/status-indicator.tsx)"
 check "status: a workflow change does not" skip "$(verdict status .github/workflows/publish.yml)"
 check "status: the spec does not" skip "$(verdict status openapi.json)"
 check "status: agent instructions do not" skip "$(verdict status AGENTS.md .agents/skills/x/SKILL.md .claude/settings.json .codex/config.toml .githooks/pre-push)"
@@ -486,7 +486,7 @@ check "status: the shared stylesheet publishes it" publish "$(verdict status src
 check "status: the shared constants publish it"    publish "$(verdict status src/lib/shared.ts)"
 check "status: the lockfile publishes it"          publish "$(verdict status pnpm-lock.yaml)"
 check "status: the base tsconfig publishes it"     publish "$(verdict status tsconfig.json)"
-check "status: the build stamp publishes it"       publish "$(verdict status build-commit.ts)"
+check "status: the build constants publish it"       publish "$(verdict status src/build-info.d.ts)"
 
 # Nothing changed at all: neither target republishes, and neither is an error.
 check "docs: an empty diff skips"   skip "$(verdict docs '')"

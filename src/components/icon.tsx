@@ -1,5 +1,5 @@
 import type { IconData } from '@/lib/icons';
-import { cn } from '@/lib/cn';
+import { cn } from '@withmarfa/docs-kit';
 
 /**
  * An icon drawn from SVG that was resolved while the page was compiled. It

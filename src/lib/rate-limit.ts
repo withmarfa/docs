@@ -1,6 +1,6 @@
 import { rateLimited } from '@/lib/docs-api';
 import { mcpRateLimited } from '@/lib/mcp/server';
-import type { Stage } from '@/lib/worker';
+import type { Stage } from '@withmarfa/docs-kit/server';
 
 /**
  * A per-client limit on the three public addresses that run a search or a tool

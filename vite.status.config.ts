@@ -3,8 +3,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { cloudflare } from '@cloudflare/vite-plugin';
-import { buildCommit } from './build-commit';
-import { posthogKey } from './build-analytics';
+import { buildDefines } from '@withmarfa/docs-kit/vite';
 
 // The status page. A second Worker built from this repository so it wears the
 // docs site's stylesheet and theme, deployed separately so it does not share
@@ -22,11 +21,7 @@ import { posthogKey } from './build-analytics';
 //   few minutes; freezing it at build time would answer with whatever was true
 //   when it was built.
 export default defineConfig({
-  define: {
-    __BUILD_COMMIT__: JSON.stringify(buildCommit()),
-    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
-    __POSTHOG_KEY__: JSON.stringify(posthogKey()),
-  },
+  define: buildDefines({ commitEnv: 'MARFA_BUILD_COMMIT', posthogKeyEnv: 'DOCS_POSTHOG_KEY' }),
   server: {
     // Not 3000. Both dev servers get run in the same tree.
     port: 3001,

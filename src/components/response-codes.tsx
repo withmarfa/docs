@@ -8,8 +8,8 @@ import { TabsContent as CardTabsContent, TabsList, TabsTrigger } from 'fumadocs-
 import { buttonVariants } from 'fumadocs-ui/components/ui/button';
 import { Tabs, TabsContent } from 'fumadocs-ui/components/ui/tabs';
 import { useCopyButton } from 'fumadocs-ui/utils/use-copy-button';
-import { cn } from '@/lib/cn';
-import { statusLabel } from '@/lib/http-status';
+import { cn } from '@withmarfa/docs-kit';
+import { statusLabel } from '@withmarfa/docs-kit/mdx';
 import { ERRORS_PAGE, isErrorCode, splitResponseCodes } from '@/lib/response-codes';
 
 // An operation's response codes as two controls: a tab for each success code
