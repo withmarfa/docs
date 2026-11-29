@@ -4,12 +4,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { operationHeadTitle, slugsToMarkdownPath, source } from '@/lib/source';
 import { regroupApiReference } from '@/lib/api-reference-tree';
 import browserCollections from 'collections/browser';
-import {
-  DocsBody,
-  DocsDescription,
-  DocsPage,
-  DocsTitle,
-} from 'fumadocs-ui/layouts/notebook/page';
+import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/notebook/page';
 import { gitConfig, site } from '@/lib/shared';
 import changelog from '@/generated/changelog.json';
 import { releaseToc, type Release } from '@/lib/changelog';
@@ -26,18 +21,15 @@ import { Suspense } from 'react';
 import {
   PageActions,
   PageFooter,
+  PageHeader,
   PageTableOfContents,
   PageTableOfContentsPopover,
-  cn,
   fullTitles,
   pageHead,
+  pageTitleClass,
 } from '@withmarfa/docs-kit';
 import { useMDXComponents } from '@/components/mdx';
 import { APIPage } from '@/components/api-page';
-
-// The page title and lead at the website's sizes, a step down on phones.
-const titleClass = 'text-[1.375rem] leading-tight tracking-[-0.01em] sm:text-[1.625rem]';
-const descriptionClass = 'mb-6 text-[0.9375rem] leading-relaxed sm:text-base';
 
 // Folders collapse to their headers by default and the active trail opens. The
 // footer holds the release label at the bottom of the sidebar, on desktop and
@@ -142,31 +134,21 @@ const clientLoader = browserCollections.docs.createClientLoader({
         }}
         footer={{ component: <PageFooter className="mt-12" titles={titles} /> }}
       >
-        {/* Title and the Copy button share the top row; the description spans the
-            full content width on its own line below, like a lead paragraph. */}
-        <div className="flex flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <DocsTitle className={cn(titleClass, 'min-w-[min(100%,12rem)] flex-1')}>
-            {pageIcon ? <Icon {...pageIcon} className="marfa-title-icon" /> : null}
-            {frontmatter.title}
-          </DocsTitle>
-          <div className="flex flex-row gap-2 items-center shrink-0">
-            <PageActions
-              markdownUrl={markdownUrl}
-              githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${path}`}
-            />
-          </div>
-        </div>
-        {frontmatter.description ? (
-          <DocsDescription className={cn(descriptionClass, frontmatter.identifier && 'mb-0')}>
-            {frontmatter.description}
-          </DocsDescription>
-        ) : null}
-        {frontmatter.identifier ? (
-          <p className="marfa-identifier">
-            <span>Identifier</span>
-            <code>{frontmatter.identifier}</code>
-          </p>
-        ) : null}
+        <PageHeader
+          title={frontmatter.title}
+          icon={pageIcon ? <Icon {...pageIcon} className="marfa-title-icon" /> : null}
+          description={frontmatter.description}
+          descriptionClassName={frontmatter.identifier ? 'mb-0' : undefined}
+          markdownUrl={markdownUrl}
+          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${path}`}
+        >
+          {frontmatter.identifier ? (
+            <p className="marfa-identifier">
+              <span>Identifier</span>
+              <code>{frontmatter.identifier}</code>
+            </p>
+          ) : null}
+        </PageHeader>
         <DocsBody>
           <MDX components={useMDXComponents()} />
         </DocsBody>
@@ -224,7 +206,7 @@ function OpenAPIView({
             Copy Markdown button at the body's top-right. */}
         <div className="flex flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-[min(100%,12rem)] flex-1">
-            <DocsTitle className={titleClass}>{data.title}</DocsTitle>
+            <DocsTitle className={pageTitleClass}>{data.title}</DocsTitle>
           </div>
           <div className="shrink-0">
             <PageActions markdownUrl={data.markdownUrl} />
