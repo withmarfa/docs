@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { describe, expect, it } from 'vitest';
-import { SECTIONS } from '@/components/section-nav';
-import { pathToSlugs } from './docs-tools';
+import { SECTIONS } from '@/components/site';
+import { pathToSlugs } from '@withmarfa/docs-kit/server';
 import { source } from './source';
 
 const ROOT = path.resolve(__dirname, '../..');

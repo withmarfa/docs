@@ -1,7 +1,17 @@
-import type * as PageTree from 'fumadocs-core/page-tree';
+import { createIndexBuilders } from '@withmarfa/docs-kit/server';
 import { isTagFolder, regroupApiReference } from '@/lib/api-reference-tree';
-import { slugsToMarkdownPath, source } from '@/lib/source';
+import { hasMarkdown, slugsToMarkdownPath, source } from '@/lib/source';
 import { siteUrl } from '@/lib/shared';
+
+const index = createIndexBuilders({
+  source,
+  siteUrl,
+  slugsToMarkdownPath,
+  hasMarkdown,
+  // The API reference's groups in the description's order, each tag a heading of its own.
+  transformTree: regroupApiReference,
+  isGroupFolder: isTagFolder,
+});
 
 /**
  * A hierarchical index of the docs (Anthropic claude_code_docs_map.md pattern),
@@ -11,14 +21,13 @@ import { siteUrl } from '@/lib/shared';
  * and its address.
  */
 export function buildDocsMap(): string {
-  return buildIndex(
+  return index.docsMap(
     [
       '# Marfa documentation map',
       '',
       'Every page on docs.marfa.so, as the sidebar groups them. Each link goes to the HTML page; add `.md` to a path for its Markdown copy, such as `/items-and-types.md`.',
       '',
     ],
-    (url) => url,
   );
 }
 
@@ -29,7 +38,7 @@ export function buildDocsMap(): string {
  * because its Markdown copy holds only its title and description.
  */
 export function buildLlmsTxt(): string {
-  return buildIndex(
+  return index.llmsTxt(
     [
       '# Marfa',
       '',
@@ -40,71 +49,5 @@ export function buildLlmsTxt(): string {
       `\`${siteUrl}/llms-full.txt\` holds the written pages in one file. It leaves out the API operations and the changelog. The changelog is long, and an operation's Markdown copy holds only its title and description, so each API operation links to its HTML page, which holds its full request and response. The API description with every operation is \`openapi.json\` in https://github.com/withmarfa/marfa. The changelog's Markdown copy is \`${siteUrl}/changelog.md\`. The docs MCP server at \`${siteUrl}/mcp\` searches every page, including the operations and the changelog, and its \`docs_fetch\` tool reads one page. It reaches no one's data: each Marfa instance serves its own MCP server at \`/mcp\`, which \`${siteUrl}/reference/marfa-mcp-server.md\` describes.`,
       '',
     ],
-    (url, page) => {
-      if (!url.startsWith('/')) return url;
-      return page && 'getText' in page.data ? `${siteUrl}${slugsToMarkdownPath(page.slugs).url}` : `${siteUrl}${url}`;
-    },
   );
-}
-
-type Page = ReturnType<typeof source.getPages>[number];
-
-function buildIndex(header: string[], link: (url: string, page: Page | undefined) => string): string {
-  const pages = new Map(source.getPages().map((page) => [page.url, page]));
-  const lines: string[] = [...header];
-
-  const text = (name: PageTree.Node['name']) => (typeof name === 'string' ? name : '');
-
-  const pageLine = (node: PageTree.Item) => {
-    const page = pages.get(node.url);
-    const title = page?.data.title ?? text(node.name);
-    const description = page?.data.description;
-    return `- [${title}](${link(node.url, page)})${description ? `: ${description}` : ''}`;
-  };
-
-  // Pages under a heading. A folder with a landing page is that page with the
-  // folder's pages nested under it, and a folder without one is a label with its
-  // pages nested under it.
-  const walk = (nodes: PageTree.Node[], out: string[], indent = '') => {
-    for (const node of nodes) {
-      if (node.type === 'page') out.push(indent + pageLine(node));
-      else if (node.type === 'folder') {
-        if (node.index) {
-          out.push(indent + pageLine(node.index));
-          walk(node.children, out, `${indent}  `);
-        } else {
-          out.push(`${indent}- ${text(node.name)}`);
-          walk(node.children, out, `${indent}  `);
-        }
-      }
-    }
-  };
-
-  for (const tab of regroupApiReference(source.getPageTree()).children) {
-    if (tab.type !== 'folder') continue;
-    lines.push(`## ${text(tab.name)}`, '');
-
-    let group: string[] = [];
-    const flush = () => {
-      if (group.length > 0) lines.push(...group, '');
-      group = [];
-    };
-    if (tab.index) group.push(pageLine(tab.index));
-    for (const node of tab.children) {
-      if (node.type === 'separator') {
-        flush();
-        if (node.name) lines.push(`### ${text(node.name)}`, '');
-      } else if (isTagFolder(node)) {
-        flush();
-        lines.push(`### ${text(node.name)}`, '');
-        walk(node.children, group);
-        flush();
-      } else {
-        walk([node], group);
-      }
-    }
-    flush();
-  }
-
-  return lines.join('\n');
 }

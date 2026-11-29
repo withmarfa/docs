@@ -2,7 +2,6 @@ import { createFileRoute, notFound } from '@tanstack/react-router';
 import { DocsLayout } from 'fumadocs-ui/layouts/notebook';
 import { createServerFn } from '@tanstack/react-start';
 import { operationHeadTitle, slugsToMarkdownPath, source } from '@/lib/source';
-import { fullTitles } from '@/lib/sidebar-label';
 import { regroupApiReference } from '@/lib/api-reference-tree';
 import browserCollections from 'collections/browser';
 import {
@@ -11,14 +10,10 @@ import {
   DocsPage,
   DocsTitle,
 } from 'fumadocs-ui/layouts/notebook/page';
-import { baseOptions } from '@/lib/layout.shared';
-import { gitConfig } from '@/lib/shared';
-import { pageHead } from '@/lib/page-head';
+import { gitConfig, site } from '@/lib/shared';
 import changelog from '@/generated/changelog.json';
 import { releaseToc, type Release } from '@/lib/changelog';
-import { DocsHeader } from '@/components/docs-header';
-import { PageActions } from '@/components/page-actions';
-import { PageFooter } from '@/components/page-footer';
+import { DocsHeader, layoutOptions } from '@/components/site';
 import { Icon } from '@/components/icon';
 import type { IconData } from '@/lib/icons';
 import { SidebarFooter } from '@/components/release-label';
@@ -28,13 +23,17 @@ import {
   type SerializedPageTree,
 } from 'fumadocs-core/source/client';
 import { Suspense } from 'react';
-import { cn } from '@/lib/cn';
-import { useMDXComponents } from '@/components/mdx';
-import { APIPage } from '@/components/api-page';
 import {
+  PageActions,
+  PageFooter,
   PageTableOfContents,
   PageTableOfContentsPopover,
-} from '@/components/page-table-of-contents';
+  cn,
+  fullTitles,
+  pageHead,
+} from '@withmarfa/docs-kit';
+import { useMDXComponents } from '@/components/mdx';
+import { APIPage } from '@/components/api-page';
 
 // The page title and lead at the website's sizes, a step down on phones.
 const titleClass = 'text-[1.375rem] leading-tight tracking-[-0.01em] sm:text-[1.625rem]';
@@ -61,7 +60,7 @@ export const Route = createFileRoute('/$')({
     }
     return data;
   },
-  head: ({ loaderData }) => pageHead(loaderData),
+  head: ({ loaderData }) => pageHead(site, loaderData),
 });
 
 const serverLoader = createServerFn({
@@ -198,11 +197,12 @@ function OpenAPIView({
   };
 }) {
   const pageTree = deserializePageTree(data.pageTree);
+  const layout = layoutOptions();
   return (
     <DocsLayout
-      {...baseOptions()}
-      nav={{ ...baseOptions().nav, mode: 'top' }}
-      slots={{ ...baseOptions().slots, header: DocsHeader }}
+      {...layout}
+      nav={{ ...layout.nav, mode: 'top' }}
+      slots={{ ...layout.slots, header: DocsHeader }}
       tree={pageTree}
       tabMode="navbar"
       sidebar={sidebarOptions}
@@ -257,12 +257,13 @@ function DocsView({
   };
 }) {
   const { path, url, pageTree, markdownUrl, titles } = useFumadocsLoader(data);
+  const layout = layoutOptions();
 
   return (
     <DocsLayout
-      {...baseOptions()}
-      nav={{ ...baseOptions().nav, mode: 'top' }}
-      slots={{ ...baseOptions().slots, header: DocsHeader }}
+      {...layout}
+      nav={{ ...layout.nav, mode: 'top' }}
+      slots={{ ...layout.slots, header: DocsHeader }}
       tree={pageTree}
       tabMode="navbar"
       sidebar={sidebarOptions}

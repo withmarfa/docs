@@ -4,8 +4,7 @@ import { RootProvider } from 'fumadocs-ui/provider/tanstack';
 // page is built from this repository: the two sites read as one product
 // without either one owning a copy of the other's theme.
 import appCss from '../../styles/app.css?url';
-import { Analytics } from '../../components/analytics';
-import { PointerFocus } from '../../components/pointer-focus';
+import { Analytics, PointerFocus } from '@withmarfa/docs-kit';
 
 export const Route = createRootRoute({
   head: () => ({
@@ -46,7 +45,7 @@ function RootComponent() {
           <Outlet />
         </RootProvider>
         <Scripts />
-        <Analytics site="status" />
+        <Analytics site="status" posthogKey={__POSTHOG_KEY__} />
         <PointerFocus />
       </body>
     </html>

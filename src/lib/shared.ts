@@ -1,3 +1,5 @@
+import type { Site } from '@withmarfa/docs-kit';
+
 export const appName = 'Marfa Docs';
 // The address search engines and link previews are given for every page. The
 // Worker also answers on other hosts, such as a preview, which must not become
@@ -7,6 +9,9 @@ export const siteUrl = 'https://docs.marfa.so';
 // constant (empty string) so URL-builders (source baseUrl, markdown-twin paths,
 // the docs map) share one source of truth.
 export const docsRoute = '';
+
+/** The name and address the docs-kit writes into titles, canonical links, the sitemap and the analytics. */
+export const site: Site = { name: appName, url: siteUrl };
 
 // GitHub config for "edit this page" links and similar.
 export const gitConfig = {

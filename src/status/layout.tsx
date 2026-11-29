@@ -1,8 +1,7 @@
 import type { ComponentProps } from 'react';
 import type { HomeLayoutProps } from 'fumadocs-ui/layouts/home';
 import { BookOpen, Rss } from 'lucide-react';
-import { GitHubIcon, HeaderBar, IconLink, NpmIcon } from '../components/site-header';
-import { ThemeSwitch } from '../components/theme-switch';
+import { GitHubIcon, HeaderBar, IconLink, NpmIcon, ThemeSwitch } from '@withmarfa/docs-kit';
 import { gitConfig } from '../lib/shared';
 
 export const DOCS_URL = 'https://docs.marfa.so';

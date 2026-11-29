@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FIELD_TABLE_CLASS, isFieldTable, rehypeFieldTables } from './field-tables';
-import type { HastNode } from './table-labels';
+import type { HastNode } from '@withmarfa/docs-kit/mdx';
 
 const el = (tagName: string, children: HastNode[] = [], properties: Record<string, unknown> = {}): HastNode => ({ type: 'element', tagName, properties, children });
 const txt = (value: string): HastNode => ({ type: 'text', value });

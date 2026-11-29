@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { remarkStructure } from 'fumadocs-core/mdx-plugins';
 import { createSearchAPI } from 'fumadocs-core/search/server';
-import { tokenizeSearchText } from './docs-tools';
+import { tokenizeSearchText } from '@withmarfa/docs-kit/server';
 import { changelogMarkdown, formatDate, headingId, parseInline, parseNotes, partsOf, releaseRows, releaseToc, remarkChangelogIndex, unlinkMissingPages, type Release } from './changelog';
 import { getLLMText, source } from './source';
 

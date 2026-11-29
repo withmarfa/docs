@@ -1,8 +1,8 @@
-import { POSTHOG_API_HOST } from '@/lib/analytics';
+import { POSTHOG_API_HOST } from '@withmarfa/docs-kit';
+import type { Stage } from '@withmarfa/docs-kit/server';
 import { DOCS_TOOL_NAMES } from '@/lib/mcp/tools';
 import type { Limiter } from '@/lib/rate-limit';
 import { findPage, markdownPathToSlugs, pageForPath } from '@/lib/source';
-import type { Stage } from '@/lib/worker';
 
 /**
  * Counts the requests that agents make, which no browser script sees.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { asksAboutARelease, createSearchServer, MAX_SEARCH_LIMIT, namesAnIdentifier, searchDocs, tokenizeSearchText, trimPassage } from './docs-tools';
+import { MAX_SEARCH_LIMIT } from '@withmarfa/docs-kit/server';
+import { asksAboutARelease, createSearchServer, searchDocs } from './docs-tools';
 import changelog from '@/generated/changelog.json';
 import { source } from '@/lib/source';
 
@@ -202,20 +203,6 @@ describe('asksAboutARelease', () => {
   });
 });
 
-describe('namesAnIdentifier', () => {
-  it('is true for a code, a flag, a dotted name and a number of three digits or a version', () => {
-    for (const query of ['MARFA_API_KEY', 'type_not_permitted', 'next_cursor', '--force', 'marfa export --scope', 'core.task', 'webhooks.manage', '429', 'exit code 404', '0.0.24', 'v0.0.24']) {
-      expect(namesAnIdentifier(query), query).toBe(true);
-    }
-  });
-
-  it('is false for words, whatever hyphen, one-digit number or full stop is among them', () => {
-    for (const query of ['sign-in', 'set-up', 'read-only', 'self-hosted', 'sync a folder on 2 computers', 'exit code 5', 'back-up', 'e.g. a note', 'install.', 'a well-known --- dash', 'Idempotency-Key']) {
-      expect(namesAnIdentifier(query), query).toBe(false);
-    }
-  });
-});
-
 describe('a hyphenated word finds what the same two words do', () => {
   it.each([['sign-in', 'sign in'], ['back-up', 'back up'], ['set-up', 'set up']])('%s is %s', async (hyphenated, spaced) => {
     const a = (await searchDocs(hyphenated)).hits.slice(0, 3).map((h) => h.url);
@@ -238,114 +225,6 @@ describe('a query that names a page', () => {
     expect((await searchDocs('note')).hits[0].url).toBe('/catalog/note');
     expect((await searchDocs('core.task')).hits[0].url).toBe('/catalog/task');
     expect((await searchDocs('versions')).hits[0].url).toBe('/build/versions');
-  });
-});
-
-describe('tokenizeSearchText', () => {
-  it('reads a flag, a hyphenated name and a code as the same token however it is written', () => {
-    expect(tokenizeSearchText('`--print-token`', false)).toContain('print_token');
-    expect(tokenizeSearchText('--print-token', true)).toEqual(['--print_token', 'print_token']);
-    expect(tokenizeSearchText('next_cursor', true)).toEqual(['next_cursor']);
-    expect(tokenizeSearchText('core.note', true)).toEqual(['core_note', 'core', 'note']);
-  });
-
-  it('holds a flag as its own token as well as its words, so a one-word flag is not just a word', () => {
-    expect(tokenizeSearchText('marfa export --force', false)).toEqual(expect.arrayContaining(['--force', 'force']));
-    expect(tokenizeSearchText('--s3-prefix', false)).toEqual(expect.arrayContaining(['--s3_prefix', 's3_prefix']));
-    // A hyphen before a word is not a flag.
-    expect(tokenizeSearchText('a --- b, well-known', false)).not.toContain('--well_known');
-  });
-
-  it('indexes a hyphenated name and its words, and a code only whole', () => {
-    expect(tokenizeSearchText('Idempotency-Key', false)).toEqual(expect.arrayContaining(['idempotency_key', 'idempotency', 'key']));
-    expect(tokenizeSearchText('type_not_permitted', false)).toEqual(['type_not_permitted']);
-  });
-
-  it('queries a hyphenated word whole and as its words, unless it is in code', () => {
-    expect(tokenizeSearchText('back-up', true)).toEqual(['back_up', 'back', 'up']);
-    expect(tokenizeSearchText('Print-Token', true)).toEqual(['print_token', 'print', 'token']);
-    expect(tokenizeSearchText('webhook-poll', true)).toEqual(['webhook_poll', 'webhook', 'poll']);
-    expect(tokenizeSearchText('`webhook-poll`', true)).toEqual(['webhook_poll']);
-    // A stop word among the parts is dropped, as it is from a query of separate words.
-    expect(tokenizeSearchText('parent-of', true)).toEqual(['parent_of', 'parent']);
-  });
-
-  it('queries a code whole, so one that no page uses matches nothing', () => {
-    expect(tokenizeSearchText('NO_COLOR', true)).toEqual(['no_color']);
-  });
-
-  it('drops stop words from a query, and keeps them when nothing else is left', () => {
-    expect(tokenizeSearchText('how do I back up my data', true)).toEqual(['back', 'up', 'data']);
-    expect(tokenizeSearchText('the', true)).toEqual(['the']);
-    expect(tokenizeSearchText('the', false)).toEqual(['the']);
-  });
-
-  it('folds a plural to its singular, and leaves a short word and a code alone', () => {
-    expect(tokenizeSearchText('items', true)).toEqual(['item']);
-    expect(tokenizeSearchText('properties', true)).toEqual(['property']);
-    expect(tokenizeSearchText('status', true)).toEqual(['status']);
-    // `cors` stemmed to `cor` would prefix-match every `correct`.
-    expect(tokenizeSearchText('CORS', true)).toEqual(['cors']);
-    expect(tokenizeSearchText('429', true)).toEqual(['429']);
-  });
-
-  it('ignores accents and case', () => {
-    expect(tokenizeSearchText('Café', true)).toEqual(['cafe']);
-  });
-
-  it('keeps a word with an apostrophe whole, so no one-letter token prefix-matches every word', () => {
-    expect(tokenizeSearchText("what's new", true)).toEqual(['new']);
-    expect(tokenizeSearchText("can’t overwrite", true)).toEqual(['cant', 'overwrite']);
-    expect(tokenizeSearchText("the owner's key", false)).toEqual(expect.arrayContaining(['owner', 'key']));
-    for (const text of ["what's new", "can't overwrite", "doesn't", "owner's"]) {
-      for (const forQuery of [true, false]) {
-        for (const token of tokenizeSearchText(text, forQuery)) expect(token.length, `${text}: "${token}"`).toBeGreaterThan(1);
-      }
-    }
-  });
-
-  it('queries the letter-only parts of a dotted name as well as the whole, and not its numbers', () => {
-    expect(tokenizeSearchText('core.task', true)).toEqual(['core_task', 'core', 'task']);
-    expect(tokenizeSearchText('0.0.24', true)).toEqual(['0_0_24']);
-  });
-
-  it('indexes a dotted name and a hyphenated identifier in code only whole', () => {
-    // `webhooks.manage` is one short row; its parts would outrank the pages about webhooks.
-    expect(tokenizeSearchText('`webhooks.manage`', false)).toEqual(['webhooks_manage']);
-    expect(tokenizeSearchText('`webhook-poll`', false)).toEqual(['webhook_poll']);
-    // A header name and a hyphenated word in prose keep their words.
-    expect(tokenizeSearchText('the `Idempotency-Key` header', false)).toContain('idempotency');
-    expect(tokenizeSearchText('a command-line app', false)).toContain('command');
-  });
-
-  it('reads a version the same with or without its v', () => {
-    expect(tokenizeSearchText('v0.0.24', false)).toEqual(tokenizeSearchText('0.0.24', false));
-    expect(tokenizeSearchText('v0.0.24', true)).toEqual(tokenizeSearchText('0.0.24', true));
-    // Only a version loses its v.
-    expect(tokenizeSearchText('video', true)).toEqual(['video']);
-    expect(tokenizeSearchText('v2', true)).toEqual(['v2']);
-  });
-});
-
-describe('trimmed passages', () => {
-  it('are cut at a word, not to one character', () => {
-    // No space in the first 240 characters.
-    const long = `${'a'.repeat(300)} tail`;
-    const trimmed = trimPassage(long);
-    expect(trimmed.length).toBeGreaterThan(100);
-    expect(trimmed.endsWith('...')).toBe(true);
-    expect(trimPassage('short passage')).toBe('short passage');
-  });
-
-  it('do not end inside bold or code', () => {
-    const base = 'word '.repeat(47);
-    const short = 'word '.repeat(30);
-    for (const open of ['**', '`']) {
-      const trimmed = trimPassage(`${base}${open}the files stay where they are, as long as they like ${open}and more words follow here`);
-      expect(trimmed.replace(/\.\.\.$/, '').trimEnd(), trimmed).not.toMatch(/(\*\*|`)[^*`]*$/);
-    }
-    // A closed pair is left alone.
-    expect(trimPassage(`${short}**bold** and more words follow here for a long while yet, enough to pass the limit, and then a good deal more, past it`)).toContain('**bold**');
   });
 });
 

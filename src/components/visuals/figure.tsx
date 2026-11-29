@@ -1,6 +1,6 @@
 import { Children, isValidElement, type CSSProperties, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { cn } from '@/lib/cn';
+import { cn } from '@withmarfa/docs-kit';
 
 /**
  * A static figure: boxes, groups and the lines between them, laid out by flex
