@@ -122,8 +122,8 @@ export function describeRead(request: Request): Read | null {
 
 /**
  * A page address that answered Markdown because the client asked for it. The
- * answer says so, which keeps `Accept` read in one place: the negotiation stage
- * in `src/lib/worker.ts`.
+ * answer says so, which keeps `Accept` read in one place: the kit's
+ * `markdownNegotiation` stage (`@withmarfa/docs-kit/server`).
  */
 function describeNegotiated(request: Request, response: Response): Read | null {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
