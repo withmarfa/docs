@@ -33,6 +33,12 @@ script passes the config its own build emitted, which is why it is the safe one.
   except that a folder in parentheses, such as `catalog/(types)/`, adds nothing to
   the URL, and the pages of the Home tab, whose folder is `(home)/`, sit at the site root. Each folder's `meta.json` sets its navigation order and titles.
 - **`source.config.ts`**: Fumadocs MDX collections.
+- **`@withmarfa/docs-kit`**: the header, page and error components, the MDX
+  components, the styles, search, the Markdown copies, `llms.txt`, the Worker
+  stages and the page-limits check, shared with InkKit's docs. It comes from
+  [withmarfa/docs-kit](https://github.com/withmarfa/docs-kit); the site's own
+  parts are `src/components/site.tsx`, `src/lib/docs-tools.ts` and the files
+  under `src/routes/` that wire it.
 - **`src/routes/`**: documentation routes: `$.tsx` renders a page, `{$}[.]md.ts`
   serves its Markdown twin, and the rest are the machine-readable surfaces below.
 - **`src/lib/mcp/`**: the docs MCP server, mounted at `/mcp` by
@@ -52,6 +58,10 @@ pnpm install
 pnpm dev                            # the docs site, http://localhost:3000
 pnpm exec vite dev -c vite.status.config.ts   # the status page, port 3001
 ```
+
+To try a change to the kit before it is released, pack the kit
+(`pnpm pack`) and run `pnpm add file:<path to the tarball>` here. Don't commit
+the `file:` dependency.
 
 The status page reads a Cloudflare D1 binding that a separate checker writes.
 A local run starts with an empty database that has no table, so the page
