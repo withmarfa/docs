@@ -18,7 +18,7 @@ The source of the public documentation site at `docs.marfa.so` and the status pa
 - This repository is public. Commit no internal hostname, private IP address, personal path, key or token, in a page or anywhere else.
 - A comment says only what the code cannot: the reason, the constraint or the trade-off. It never names a tracker, ticket number or project phase.
 - The telemetry page (`/run/telemetry`) starts with what Marfa shows its owner itself (`marfa attention`, the server's log, a webhook on `attention.raised`) and comes to destinations last. PostHog is one optional route for a power user (a free PostHog Cloud project and two settings), never part of Marfa: Marfa sends nothing about itself until its owner sets where.
-- A code change in another repository opens a docs issue here, not a docs pull request. Pages are rewritten whole from those issues after each Marfa release ("Docs pass at each release").
+- A code change in another repository opens a docs issue here, not a docs pull request. Pages are rewritten from those issues after each Marfa release ("Docs pass at each release").
 - Each page has a kind and a `job` line. `pnpm test` fails a page over its kind's word ceiling or caps, and a page with no `job` line. `STYLE.md`, "Page types", says what each kind holds, and `src/lib/page-limits.json` sets the numbers. It also lists each page with a bigger budget and its reason.
 
 ## Layout
@@ -87,10 +87,10 @@ node --experimental-strip-types scripts/sync-changelog.ts   # GITHUB_TOKEN is us
 
 ## Docs pass at each release
 
-After each Marfa release, one docs agent works the open docs issues and rewrites each page they name whole, to `STYLE.md`. Nobody else edits a page for a code change. The staleness report is the backstop: it finds the pages that cite something a release changed and that no issue named. It names pages to read again, never asks for a change, and "no change needed" is a normal answer.
+After each Marfa release, the release agent works every open docs issue whose change is released, whichever release or repository carried it, to `STYLE.md`. It closes an issue that can never ship, with the reason. It reads and changes the pages those issues touch and their close neighbors, not the whole site, and splits, adds or moves pages when a change calls for it. Nobody else edits a page for a code change. A second reader who did not write the changes reads them for clarity and lost meaning before they merge. The staleness report is the backstop: it finds the pages that cite something a release changed and that no issue named. It names passages to check again, never asks for a change, and "no change needed" is a normal answer.
 
 1. If no docs commit has synced the new release tag, run the sync and merge its pull request first. Run the changelog sync once the release's notes are written. Run the connectors sync once withmarfa/plugins has followed the release (`source.json` says which commit the docs hold), and merge its pull request: the marfa sync only relinks the headers it already has.
-2. Work the open docs issues. Close each when its page is right.
+2. Work every ready docs issue. Close each when its page is right.
 3. Find the commits that synced the previous release and the new one, and run the staleness report between them:
 
    ```bash
@@ -99,7 +99,7 @@ After each Marfa release, one docs agent works the open docs issues and rewrites
    node --experimental-strip-types scripts/staleness-report.ts <previous-release-commit> <new-release-commit>
    ```
 
-4. Read each page it lists that no issue covered against the contract and the API description. Rewrite a page whole if it is out of date, and leave it alone if it is right. Do the pages under "chapter changed" last.
+4. For each page it lists that no issue covered, check the passage that cites what changed against the contract and the API description. Change it only if it is out of date. Do the pages under "chapter changed" last.
 
 On a pull request, the `Docs reports` job writes the same report to the job summary when `openapi.json` or `src/generated/contract-index.json` changed. It cannot fail the job.
 
