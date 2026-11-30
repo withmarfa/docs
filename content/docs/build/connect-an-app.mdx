@@ -7,7 +7,7 @@ job: A builder signs an app or a web page in with the owner's approval, by the c
 
 An app connects with **OAuth**: the owner approves it once in their browser, and the app receives an access token that begins `marfa_at_`. It goes in the same `Authorization` header as a key and reaches only what the owner approved. **No app ever needs the owner's password.** A script uses a [key](/use/manage-keys) instead, sent as [a request shows](/reference/api#send-a-request).
 
-The instance is its own authorization server. Its discovery document at `/.well-known/oauth-authorization-server` names the endpoints under `/oauth/`, and **every client is public**: it holds no secret and proves itself with PKCE. In Swift, `Authorization` takes every step ([the Swift SDK](/reference/swift-sdk#sign-in)), and an MCP client follows them itself.
+The instance is its own authorization server. Its discovery document at `/.well-known/oauth-authorization-server` names the endpoints under `/oauth/`, and **every client is public**: it holds no secret and proves itself with PKCE. The [Swift SDK](/reference/swift-sdk#sign-in) and MCP clients take every step themselves.
 
 ## Register the app
 
@@ -39,6 +39,8 @@ Content-Type: application/json
 ```
 
 Marfa answers `201` with the `client_id`; an app can instead name itself by the `https` address of a client ID metadata document ([Register an OAuth client](/reference/api/apps/registerOAuthClient)). **`offline_access` needs the `refresh_token` grant:** without it Marfa refuses the registration, or a device request for the scope with `400 invalid_scope`. **Name the scopes the app needs:** a registration with none gets the [default scopes](/catalog/permissions), read and write on all content and its edges. Content leaves out `app` types: **an app that signs in again, or on another computer, asks for `app.<vendor>.*:write`** to reach [its own items](/build/access#an-apps-own-types).
+
+**To ask for more, sign in again naming it.** The approval offers a scope the client didn't register, such as a type the owner made since, and approving it adds it to the registration. Only an `app.<vendor>` namespace the registration doesn't cover is dropped.
 
 The redirect address decides the kind. A **web** client, the default, takes `https` addresses with a real host name. A **native** client may also use `http://127.0.0.1` with any port, or a reverse domain name you control as a scheme.
 
@@ -75,7 +77,7 @@ grant_type=authorization_code&code=<code>&redirect_uri=com.example.frame%3A%2Fca
 
 Marfa answers `200` with an `access_token` that lasts `expires_in` seconds (3600), a `refresh_token` if the app asked for `offline_access`, and `scope`, which **can be less than you asked for**. A code works once: sending it again answers `400 invalid_grant` and, while the code is unexpired, ends the tokens it gave.
 
-Before the access token expires, post `grant_type=refresh_token`, the `refresh_token` and the `client_id` to the same endpoint. **Each exchange ends the refresh token you sent**, and a used one answers `400 invalid_grant` and ends every token in its chain, with no grace. So every caller of one token shares one refresh, and saves the new refresh token at once. Processes that share a stored token also take a lock around reading, refreshing and saving it. After an answer that isn't a clear `200`, such as a timeout or a `5xx`, the token may be spent: **start the approval again**, since a retry would end the chain.
+Before the access token expires, post `grant_type=refresh_token`, the `refresh_token` and the `client_id` to the same endpoint. **Each exchange ends the refresh token you sent**, and a used one answers `400 invalid_grant` and ends every token in its chain, with no grace. So callers of one token share one refresh and save the new refresh token at once, and processes sharing a stored token lock around reading, refreshing and saving it. After an answer that isn't a clear `200`, such as a timeout or a `5xx`, the token may be spent: **start the approval again**, since a retry would end the chain.
 
 ```ts title="refresh.ts"
 let inFlight: Promise<string> | undefined;
@@ -102,7 +104,7 @@ To disconnect, post the refresh token as `token`, with the `client_id`, to `POST
 
 ## Connect with the device flow
 
-A tool or device with no browser shows the owner a short code to approve elsewhere, as `marfa login` does. Register as the Device flow tab shows, with no redirect address. Then ask for a code, naming the scopes, since a request with none answers `400 invalid_scope`:
+A tool or device with no browser shows the owner a short code to approve elsewhere, as `marfa login` does. Register as the Device flow tab shows, with no redirect address. Then ask for a code, naming the scopes. `400 invalid_scope` means no scope, one the instance can't grant, or an `app.<vendor>` namespace the registration doesn't cover:
 
 ```http title="Request"
 POST /oauth/device-authorization
@@ -111,11 +113,11 @@ Content-Type: application/x-www-form-urlencoded
 client_id=<client_id>&scope=core.file.image%3Aread%20offline_access
 ```
 
-Marfa answers `user_code`, `verification_uri` and `device_code`. Show the owner the first two, then post `grant_type=urn:ietf:params:oauth:grant-type:device_code` with the `device_code` and `client_id` to `/oauth/token`, **waiting `interval` seconds between requests and stopping after `expires_in` seconds**. Until the owner decides, Marfa answers `400 authorization_pending`: keep polling. `400 slow_down` means you polled too soon: add five seconds to `interval` **for this and every later poll**. **`access_denied`, `expired_token` and `invalid_grant` end the polling**: the owner refused, the code ran out, or the code was used already. Approval gives the same tokens as the code exchange.
+Marfa answers `user_code`, `verification_uri` and `device_code`. Show the owner the first two, then post `grant_type=urn:ietf:params:oauth:grant-type:device_code` with the `device_code` and `client_id` to `/oauth/token`, **waiting `interval` seconds between requests and stopping after `expires_in` seconds**. Until the owner decides, Marfa answers `400 authorization_pending`: keep polling. `400 slow_down` means you polled too soon: add five seconds to `interval` **for this and every later poll**. **`access_denied`, `expired_token` and `invalid_grant` end the polling**: the owner refused, the code ran out, or the code was used or ended already. Approval gives the same tokens as the code exchange.
 
 ## Connect a web page
 
-A web page takes the same steps in its own script, registered as a web client, with no key. It needs an `https` address with a real host name, so a page on `http://localhost` can't connect, and a callback page at its redirect address. Open the approval in a small window from a click, listen first for the callback, and keep only the answer that carries your `state`. The callback page runs at the page's own origin, so it passes the result over the channel and closes:
+A web page takes the same steps in its own script, registered as a web client, with no key, so a page on `http://localhost` can't connect. It needs a callback page at its redirect address. Open the approval in a small window from a click, listen first for the callback, and keep only the answer that carries your `state`. The callback page runs at the page's own origin, so it passes the result over the channel and closes:
 
 ```ts tab="Page"
 const discovery = await (await fetch(`${instance}/.well-known/oauth-authorization-server`)).json();
@@ -148,7 +150,7 @@ const tokens = await response.json();
 </script>
 ```
 
-**Don't send `credentials: "include"`:** Marfa allows no credentials on a cross-origin answer, so the access token is the page's only authority. Let the page cancel the wait: an owner who closes the window sends nothing. For a browser that blocks windows, redirect the whole page instead and keep the verifier and `state` in `sessionStorage`. Keep the tokens in the page's memory, or in `sessionStorage` if a reload must keep the owner signed in, and never in a URL. Refresh them as above.
+**Don't send `credentials: "include"`:** Marfa allows no credentials on a cross-origin answer, so the access token is the page's only authority. Let the page cancel the wait: an owner who closes the window sends nothing. For a browser that blocks windows, redirect the whole page instead and keep the verifier and `state` in `sessionStorage`. Keep the tokens in the page's memory, or in `sessionStorage` if a reload must keep the owner signed in, and never in a URL.
 
 Approving the page lets the origin of each redirect address it registered call the instance from a browser until the last app approved there is disconnected; an owner can name an origin earlier with the `cors_origins` [setting](/run/settings). A registration nobody approves is removed after an hour idle.
 
