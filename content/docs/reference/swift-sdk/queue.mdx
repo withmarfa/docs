@@ -1,0 +1,66 @@
+---
+title: Queue of writes in the Swift SDK
+sidebar_label: Queue of writes
+headTitle: Swift SDK queue of writes
+description: Drain a working copy's queue, read each write's verdict and queue number, and release, withdraw or clear the writes the server didn't take as sent.
+job: A Swift builder looks up how to drain a working copy's queue and settle its writes.
+---
+
+`copy.queue` reads and clears the queue. **`queue.drain()` sends it once, in order,** and returns a `DrainReport`. Nothing drains on its own unless the app holds a stream: `changes()` drains when the server is back, and `updates()` while the copy follows.
+
+## Drain the queue
+
+| `DrainReport` field | Holds |
+| --- | --- |
+| `answered`, `held`, `undelivered`, `unsent`, `unmade` | Writes the server answered, the pass held back, that couldn't reach it (they wait), settled without a request, and whose request couldn't be made. |
+| `unavailable`, `stopped`, `retryAfterSeconds` | Why it ended early, the credential refusal that parked the queue, and the longest rate-limit wait. |
+| `unclaimedSources` | Sources the key doesn't claim: **each create naming one is blocked `credentialRefused` until it does.** |
+| `verdicts` | A `DrainVerdict` for each write: `id`, `kind`, `itemId`, `edgeId`, `verdict`, `refusals`, and `replayed`, answered from the idempotency key's record. |
+
+## Read the queue
+
+`queue.all()` lists each `QueuedWrite`: `id`, `kind` (a `WriteKind`, such as `createItem`), `itemId`, `toId` and `edgeId` (an edge write's ends), `baseVersion`, `idempotencyKey`, `dependsOn`, `follows`, `body`, `answer`, `refusals`, `lastFailure`, `seq`, `queuedAt`, `answeredAt`, `answeredAfterSeq`, and **`verdict`, `nil` until the server answers.** `waiting` means it is held behind a write in `dependsOn` or `follows`.
+
+**`seq` is the write's queue number,** higher than every write the store queued before it, never changed and never given twice. `answeredAfterSeq` is the highest `seq` the store had given when it stored the write's answer, and `nil` while the write is unanswered or for an answer stored before the store kept the number. **Write B was queued before write A's answer when `B.seq` is at most `A.answeredAfterSeq`.** Compare those numbers, never `queuedAt` and `answeredAt`, and don't read `seq` as the order writes are sent in. [Tell which writes an answer saw](/build/handle-verdicts#tell-which-writes-an-answer-saw) shows why.
+
+## Verdicts
+
+| `Verdict` | Means |
+| --- | --- |
+| `.accepted` | Written as sent. |
+| `.merged(fields:)` | **Applied over changes made since,** field by field. |
+| `.conflicted(siblingId:fields:conflicts:)` | The server kept its value. An item's losing value went to `siblingId`; a table write names the replaced cells in `conflicts`. |
+| `.refused(Refusal)` | Never sent again. |
+| `.blocked(reason:refusal:)` | **Stopped until something outside the queue changes.** |
+| `.dead` | Refused five times. Sent again only when released. |
+
+A `Refusal` holds `reason`, `code`, `message`, `fields`, `trashed` (**the row is in the bin and can be restored**), `grant` (what the key lacks) and `requestLimit`. **A write over the server's request limit is never sent:** it is refused with `over_request_limit`, and `requestLimit` holds its `size` and `limit`.
+
+| `BlockedReason` | Means | Clears |
+| --- | --- | --- |
+| `.credentialRefused` | The server refused the key. | **By itself,** at the next drain. |
+| `.keySpent` | `422 idempotency_contract_changed`: the key belongs to another request, or holds a refusal from an earlier contract. | Release, under a fresh key, or withdraw. |
+| `.ancestorUnavailable` | `409 ancestor_unavailable`. | Release, under a fresh key, or withdraw. |
+| `.conflictUnresolved` | `409 version_conflict` on a tag replace. | Release, which replaces the tags with the copy's, or withdraw. |
+| `.failingAlone` | It keeps failing with no answer while other writes go. | Release or withdraw. |
+| `.instanceChanged` | Made for another instance than the copy is hydrated from. Each write keeps its instance: one queued before another Marfa answered, one carried from a set-aside, or one made before the first hydration for another server. | Release, to the instance there, or withdraw. |
+| `.recordUnread` | Carried from a set-aside store, with no readable record of how to send it. | Release or withdraw. |
+| `.serverRestored` | Queued to put back what a restored server lost. | Release, keeping its key, or withdraw. |
+
+## Settle a write
+
+| Call | Does |
+| --- | --- |
+| `queue.release(_ id)`, `release(reason:)` | Queues a blocked or dead write, or every write blocked for one reason, for the next drain. A row write goes with its batch. |
+| `queue.withdraw(_ id)` | **Takes a write that can never be sent out,** a dead one or one blocked for any reason but `credentialRefused`, and puts its row back as the server holds it. A write waiting on it in `dependsOn` is refused unsent. Returns every ID it took, or an empty list if the copy moved during the read: ask again. |
+| `queue.discard(_ id)` | Takes a refused write and its content out. Returns `false` for another write or one a waiting write depends on. |
+| `queue.forgetAnswered()`, `forgetAnswered(ids:)` | Clears answered writes and returns how many. |
+| `queue.takeAnswered()` | Clears them and returns each write in one step, so none is cleared unread. |
+
+**Some waiting writes move when an earlier write settles,** as [Handle a verdict](/build/handle-verdicts) describes for the CLI:
+
+- **After a conflicted edit,** each later unsent edit of the item that changes only fields kept in both copies goes to the conflicted copy, on version 1. An `exact` edit, an `updateAsRead` edit, or one that changes another field too stays on the original.
+- **After a withdrawn create that the server already holds,** the writes that waited on it go to that item, each edit on version 1, and keep their verdicts. A write that only follows it keeps its place.
+- **A blocked or dead edit shows in the copy** until a later write from the copy sets the same field, tag or state and is answered `accepted`. A release shows and sends its whole edit again.
+
+**The clearing calls keep what a person made:** a refused write that carried content until `discard`, blocked and dead writes until released or withdrawn, and an answered write a waiting write depends on. [Conflicts](/use/conflicts) shows what a person sees; the rules are in the [queue and verdicts chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/queue-and-verdicts.md).

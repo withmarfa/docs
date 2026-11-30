@@ -1,12 +1,12 @@
 ---
-title: Items, files and views in the Swift SDK
-sidebar_label: Items, files and views
-headTitle: Swift SDK items, files and views
-description: Read and write the items, edges, tags, table rows, files and saved views that a working copy holds.
-job: A Swift builder looks up the calls that read and write items, edges, tags, rows, files and views.
+title: Items and views in the Swift SDK
+sidebar_label: Items and views
+headTitle: Swift SDK items and views
+description: Read and write the items, edges, tags, table rows and saved views that a working copy holds, and make an item's ID before its create.
+job: A Swift builder looks up the calls that read and write items, edges, tags, rows and views.
 ---
 
-A working copy answers reads from its store with no request and **queues every write,** which shows at once and reaches the server at the next [drain](/reference/swift-sdk/working-copy#the-queue). Each write returns its `QueuedWrite`. [Write in a working copy](/build/write-in-a-working-copy) explains the model.
+A working copy answers reads from its store with no request and **queues every write,** which shows at once and reaches the server at the next [drain](/reference/swift-sdk/queue). Each write returns its `QueuedWrite`. [Write in a working copy](/build/write-in-a-working-copy) explains the model.
 
 ## Read items
 
@@ -38,7 +38,7 @@ An `Item` has the API's fields, with `title` and `body` read from the type's fie
 
 ## Write items
 
-A file is the usual item to write: `addFile` queues the upload and the file item, as [Files](#files) covers. The item shows at once, and an edit names the version the copy holds.
+A file is the usual item to write: `addFile` queues the upload and the file item, as [Files](/reference/swift-sdk/files) covers. The item shows at once, and an edit names the version the copy holds.
 
 ```swift
 let added = try await copy.items.addFile(
@@ -60,6 +60,19 @@ Call these on `copy.items`:
 | `purge(_:version:)` | **Destroys a binned item on the server now.** Never queued. Needs `items.purge`. |
 
 `Draft` takes `type`, `properties`, `tags`, `tier`, `state`, `id`, `source`, `sourceId`, `occurredAt`, the capture coordinates and `edges`. `Edit` takes `properties`, `replaceProperties`, `clearProperties`, `baseVersion`, `sourceId`, `type`, `tier`, `occurredAt`, `clearOccurredAt` and `exact`. **Set `exact` where a merge would act on what the person never saw,** such as a move to the feed: if the item has moved past `baseVersion`, the server merges nothing, the write's verdict is refused with the reason `version_conflict` and isn't sent again, and the copy shows the server's item. An exact edit on a version older than the copy holds throws `versionConflict`, with `server` `nil`, and queues nothing, through `updateAsRead` too, unless it reads `0` behind this copy's unanswered create. **A `null` in `properties` clears nothing:** name the property in `clearProperties`. **The copy checks properties against the type** and throws `validation` with `invalid_properties`. `purge` throws `versionConflict` if the item changed since, `invalid` for an item with a write waiting, and `network` offline. A `transition` whose `from` isn't the held state throws `validation` with `state_conflict`, `details.expected` and `details.actual`, and queues nothing; one the server moved first comes back as a refused verdict.
+
+### Make an item's ID
+
+**An app that needs an item's ID before the create makes it with `ItemID`,** and passes it as `Draft.id`, rather than carrying its own ID code. A `Draft` with no ID gets one from the copy. Marfa takes an item ID only as a lowercase UUIDv7.
+
+| `ItemID` call | Answers |
+| --- | --- |
+| `make()` | A new ID for now. An ID made later in the process sorts after every one made before. |
+| `make(at:)` | A new ID that carries the date's millisecond, so records moved in keep their order. Two IDs for one millisecond sort in no fixed order. |
+| `make(at:seed:)` | The same ID for the same date and seed, so a later run makes a record's ID again and finds the item it made. **Two items made from one date and seed share an ID:** use a seed for each, such as the record's ID in its old app. |
+| `isValid(_:)` | Whether the text is an item ID. Uppercase text, another UUID version and a wrong variant aren't. |
+
+A date before 1970, after the year 10889 or not finite is held to the nearest time an ID can carry. `Server.itemLinks(of:)` checks its argument by the same rule and throws `invalid` before any request.
 
 ## Edges
 
@@ -86,55 +99,13 @@ A [table](/build/tables) row is never an item. The copy holds a table **whole or
 | Call | Does |
 | --- | --- |
 | `tables.hold(_ table:ofType:)`, `tables.letGo(_:ofType:)` | Hold that table of every held item of a type, or drop the choice. Queued writes stay. |
-| `tables.held()`, `tables.fill()` | The choices and each table's `state` (`.owed`, `.filling`, `.whole` or `.online`), and one fill pass. |
+| `tables.held()`, `tables.fill()` | The choices and each table's `state` (`.owed`, `.filling`, `.whole` or `.online`), and one fill pass, which answers `nil` while another call fills. |
 | `tables.rows(of:in:_ RowsQuery)`, `tables.row(_:of:in:)`, `tables.totals(of:in:filter:)` | A `TableRowPage`, one `TableRow`, and `TableTotals`. |
 | `tables.write(_ [RowOperation]:to:of:)`, `tables.undo(batch:in:of:)` | One batch (`.put`, `.patch` or `.delete`), and its undo. **No row changes until the server's event arrives.** |
 
+**A fill never waits for the copy's stream.** While a hydration, a catch-up, the follow or another fill holds it, `fill()` answers `nil` at once and fills nothing. That is the usual answer while the app holds a `changes()` stream or an `updates()` sequence, because the copy then follows. Each table that isn't whole stays owed for the next follow, catch-up or fill. To learn the result, read `held()`, or call `fill()` again once the other call ends. A `nil` fill from `hold(_:ofType:)` means the same. `TableFill.failed` counts the tables whose fill failed, and the next pass tries them again.
+
 **A `TableAnswer` sets `held` when the copy answered.** Otherwise the server did, after checking it is the instance the copy was built from, or the read throws `copyExpired`. **The server takes all of a batch or none of it,** and a drain gives each batch its own verdict. `RowsQuery` takes `limit` (1 to 1,000), `cursor`, `filter`, `sort` and `direction`.
-
-## Files
-
-A file is **a blob,** its bytes by hash, and **a file item** naming it, queued as separate writes with their own verdicts. [Files](/build/files) explains them.
-
-| Call | Queues |
-| --- | --- |
-| `items.addFile(_ file:_ Attachment, tags:)` | The upload, a file item, then each tag. |
-| `items.attach(to:file:_ Attachment)` | The upload, a file item and an `attached-to` edge to the item. |
-| `items.embed(file:in:_ Attachment)` | What `attach` does, and an edit adding `![[title]]` to the body's end. |
-| `blobs.put(file:mimeType:)` | The upload alone. |
-
-`Attachment(mimeType:title:type:tier:)` sets the file item; an unset field takes the file's. **An embed reads back as a `references` edge.** `embed` bases its edit on the held body, so a body changed elsewhere meets the type's merge policy, and it throws `EmbedFailure` where the file attached but the body step failed. `items.embedText(of:in:)` gives the embed text.
-
-```swift
-let text = try await copy.blobs.withFile(hash) { url in
-    try String(contentsOf: url, encoding: .utf8)
-}
-```
-
-`blobs.withFile(_:_:)` gives `body` the bytes' local URL, **fetching them when the cache lacks them.** Copy the file out to keep it past `body`. A reader or a copy with no server throws `bytesAbsent`. `blobs.isHeld(_:)` asks with no request.
-
-**An app, with or without a working copy, can ask the server which items already hold a local file's bytes** before adding it. `Server.itemsHoldingBytes(of:timeout:)` hashes each regular file in pieces, off the main actor, and returns one `FileMatch` for each URL, in order:
-
-| `FileMatch` | Means |
-| --- | --- |
-| `.held(hash:items:more:)` | The file's `sha256:` hash and at most 20 `FileHolder`s (`id`, `type`, and `title` or `nil`) the key may list. `more` is `true` when there are more. **An empty `items` is an answer:** no item the key can list holds the bytes. |
-| `.unreadable` | The file couldn't be read, so it isn't hashed or sent. |
-| `.notAFile` | A directory, symbolic link (never followed), device or stream, so it isn't hashed or sent. |
-
-Hashes go up to 200 a request, and `timeout`, 20 seconds by default, applies to each request. **A lookup that fails throws a `MarfaError`.** Canceling the task stops the hashing and sends no further request. Pass the resolved URL of a link or alias the app will upload.
-
-### The file cache
-
-**Files attached to held items stay outside the budget,** so they are there offline once fetched.
-
-| Call | Does |
-| --- | --- |
-| `blobs.cache()` | The `FileCache`: `setting`, `budget`, `held`, and `attachments`, a `KeptAttachments` count with `notHeldByReason`. |
-| `blobs.setBudget(_ FileBudget)`, `blobs.trim()` | Set the budget and trim, or trim now. Return the bytes taken. |
-| `blobs.removeFetchedFiles()` | Removes every file the device can fetch again, keeping attachments, queued uploads and files being read. |
-| `blobs.fetchKept()` | Fetches every attachment not held, smallest first, resuming partial files. Run it after a hydration and a catch-up. |
-
-`FileBudget` is `.default` (the larger of 2 GiB and a tenth of the volume, leaving a twentieth free), `.bytes(bytes:)` or `.keepAll`. `fetchKept()` stops at a full disk, an unreachable server or a long rate-limit wait, and the files fetched stay. A reader or folder copy throws `readingHandle` from the clearing calls and `fetchKept()`. A `NotHeldReason` is `.notFetched`, `.noRoom`, `.unreachable`, `.rateLimited`, `.absent`, `.failed` or `.notInCopy`. [Keep files in a working copy](/build/keep-files-in-a-working-copy) shows them in use.
 
 ## Saved views
 

@@ -1,12 +1,12 @@
 ---
-title: Working copy and queue in the Swift SDK
-sidebar_label: Working copy and queue
-headTitle: Swift SDK working copy and queue
-description: Open, fill, pin, catch up and close a working copy, recover a store it refuses, and drain and read its queue of writes.
-job: A Swift builder looks up how to open, fill, pin, catch up and close a working copy, and drain and read its queue.
+title: Working copy in the Swift SDK
+sidebar_label: Working copy
+headTitle: Swift SDK working copy
+description: Open, fill, pin, catch up and close a working copy, read its type catalog, and recover a store it refuses.
+job: A Swift builder looks up how to open, fill, catch up and close a working copy.
 ---
 
-`WorkingCopy` is the copy an app keeps on the device: one SQLite store that holds a slice of the instance, answers reads and **queues every write** until a drain sends it. [Working copies](/build/working-copies) explains the slice, hydration and verdicts, and [Write in a working copy](/build/write-in-a-working-copy) when to drain.
+`WorkingCopy` is the copy an app keeps on the device: one SQLite store that holds a slice of the instance, answers reads and **queues every write** until a [drain](/reference/swift-sdk/queue) sends it. [Working copies](/build/working-copies) explains the slice, hydration and verdicts, and [Write in a working copy](/build/write-in-a-working-copy) when to drain.
 
 ## Open a copy
 
@@ -22,7 +22,7 @@ let copy = try await WorkingCopy.open(store: store, server: server)
 | Parameter | Default | What it does |
 | --- | --- | --- |
 | `server` | `nil` | What to hydrate from, catch up from and drain to. Without one the copy is local only. |
-| `fileBudget` | `nil` | The [file cache](/reference/swift-sdk/items#the-file-cache) budget. `nil` keeps the store's. |
+| `fileBudget` | `nil` | The [file cache](/reference/swift-sdk/files#the-file-cache) budget. `nil` keeps the store's. |
 | `ifRefused` | `.keep` | For a store another build of the core made. `.replace` replaces it with an empty one **only when it holds no unsent write.** |
 
 `open` throws `wrongSchema` for a store another build made, `storeDamaged` where SQLite can't read it, `store` where the lock file or write-ahead mode fails, `invalid` on a file system that doesn't lock files, `readingHandle` for a second opener that passes `fileBudget` or a `.replace`, and `SignInError.notSignedIn`. **A store made against another address keeps its writes:** the first call to the server asks which instance answers, then follows the same instance to the new address, or throws `wrongServer` and sends nothing.
@@ -31,7 +31,7 @@ let copy = try await WorkingCopy.open(store: store, server: server)
 
 ## The copy's parts
 
-`copy` holds `items`, `edges`, `tags`, `metadata`, `extensions` and `tables` ([Items, files and views](/reference/swift-sdk/items)), `blobs` ([files](/reference/swift-sdk/items#files)), `queue` and `catalog`, both below.
+`copy` holds `items`, `edges`, `tags`, `metadata`, `extensions` and `tables` ([Items and views](/reference/swift-sdk/items)), `blobs` ([Files](/reference/swift-sdk/files)), `queue` ([Queue of writes](/reference/swift-sdk/queue)) and `catalog`, below.
 
 ## Fill the copy
 
@@ -55,7 +55,8 @@ The report holds the slice, `items`, `edges`, `pages`, `cursor`, `inPlace`, and 
 
 - **`declareTypes(_:)`** replaces the app's declared types, each a definition as a `JSONObject` under `app.`; any other throws `invalid`. Offline creates are checked against them, and a hydration registers any the instance lacks. `declaredTypes()` reads them back.
 - **`pin(_:)`** holds one item whatever the slice says and returns a `PinReport`. An item in the bin throws `notFound` with `trashed`. `unpin(_:)` lets it go.
-- **`catchUp()`** reads the catalog again, then applies every event since the last hydration or catch-up. A held `changes()` stream does it itself. Its `CatchUpReport` holds `applied`, `skipped`, `cursor`, `catalogChanged`, `changedTables`, and `readOnlyHeld`, the rows whose `readOnly` changed, which no event brings.
+- **`catchUp()`** reads the catalog again, then applies every event since the last hydration or catch-up. A held `changes()` stream does it itself. Its `CatchUpReport` holds `applied`, `skipped`, `cursor`, `catalogChanged`, `changedTables`, `tables`, and `readOnlyHeld`, the rows whose `readOnly` changed, which no event brings.
+- **Once its events commit, a catch-up fills each held table that isn't whole.** If that fill can't reach the server, the catch-up still answers success: `tables`, a `TableFill`, names the cause in `failure` and counts the tables left owed in `unfilled`, which the next catch-up or follow fills. Any other failure of the fill, such as a refused credential or an expired copy, throws, and the events stay applied.
 
 **Every item carries `readOnly`,** the server's advice that a connector keeps it, **which refuses no write.** The copy asks again at most every 15 minutes; until the server answers, it holds `false`.
 
@@ -85,53 +86,8 @@ let unsent = try await WorkingCopy.unsentWrites(in: store)
 try await WorkingCopy.remove(store: store, confirming: unsent)
 ```
 
-`SetAside` holds `setAside`, `carried`, `unread`, `unreadIds`, `whole` (where not, the cache's files stay until the old store goes), and `held` and `recordUnread`, carried writes blocked for those reasons. The new store holds no rows: hydrate, then drain. [Fix a working copy that can't catch up](/build/fix-a-working-copy) covers what a person sees, and the [stores chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/stores.md) the rules.
+`SetAside` holds `setAside`, `carried`, `unread`, `unreadIds`, `whole` (where not, the cache's files stay until the old store goes), and `recordUnread`, carried writes blocked for that reason. The new store holds no rows: hydrate, then drain. **Each carried write keeps the instance it was made for:** a hydration from that instance sends it, and one from another holds it blocked `instanceChanged`. [Fix a working copy that can't catch up](/build/fix-a-working-copy) covers what a person sees, and the [stores chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/stores.md) the rules.
 
 ## The type catalog
 
 `copy.catalog` reads the types the copy holds **from the store with no request:** `itemTypes()`, `itemType(_:)`, `edgeTypes()` and `edgeType(_:)`, or `notFound`. `fromServer()` reads the server's catalog before a first hydration. An `EdgeType` holds, with the catalog's fields, **`writtenFrom`, the end a folder writes it from** (`.from`, `.to` or `.none`).
-
-## The queue
-
-`copy.queue` reads and clears the queue. **`queue.drain()` sends it once, in order,** and returns a `DrainReport`. Nothing drains on its own unless the app holds a stream: `changes()` drains when the server is back, and `updates()` while the copy follows.
-
-| `DrainReport` field | Holds |
-| --- | --- |
-| `answered`, `held`, `undelivered`, `unsent`, `unmade` | Writes the server answered, the pass held back, that couldn't reach it (they wait), settled without a request, and whose request couldn't be made. |
-| `unavailable`, `stopped`, `retryAfterSeconds` | Why it ended early, the credential refusal that parked the queue, and the longest rate-limit wait. |
-| `unclaimedSources` | Sources the key doesn't claim: **each create naming one is blocked `credentialRefused` until it does.** |
-| `verdicts` | A `DrainVerdict` for each write: `id`, `kind`, `itemId`, `edgeId`, `verdict`, `refusals`, and `replayed`, answered from the idempotency key's record. |
-
-`queue.all()` lists each `QueuedWrite`: `id`, `kind` (a `WriteKind`, such as `createItem`), `itemId`, `toId` and `edgeId` (an edge write's ends), `baseVersion`, `idempotencyKey`, `dependsOn`, `follows`, `body`, `answer`, `refusals`, `lastFailure`, `queuedAt`, `answeredAt`, and **`verdict`, `nil` until the server answers.** `waiting` means it is held behind a write in `dependsOn` or `follows`.
-
-| `Verdict` | Means |
-| --- | --- |
-| `.accepted` | Written as sent. |
-| `.merged(fields:)` | **Applied over changes made since,** field by field. |
-| `.conflicted(siblingId:fields:conflicts:)` | The server kept its value. An item's losing value went to `siblingId`; a table write names the replaced cells in `conflicts`. |
-| `.refused(Refusal)` | Never sent again. |
-| `.blocked(reason:refusal:)` | **Stopped until something outside the queue changes.** |
-| `.dead` | Refused five times. Sent again only when released. |
-
-A `Refusal` holds `reason`, `code`, `message`, `fields`, `trashed` (**the row is in the bin and can be restored**), `grant` (what the key lacks) and `requestLimit`. **A write over the server's request limit is never sent:** it is refused with `over_request_limit`, and `requestLimit` holds its `size` and `limit`.
-
-| `BlockedReason` | Means | Clears |
-| --- | --- | --- |
-| `.credentialRefused` | The server refused the key. | **By itself,** at the next drain. |
-| `.keySpent` | `422 idempotency_contract_changed`. | Release, under a fresh key. |
-| `.ancestorUnavailable` | `409 ancestor_unavailable`. | Release, under a fresh key, or withdraw. |
-| `.conflictUnresolved` | `409 version_conflict` on a tag replace. | Release, which replaces the tags with the copy's, or withdraw. |
-| `.failingAlone` | It keeps failing with no answer while other writes go. | Release or withdraw. |
-| `.instanceChanged` | Queued against another instance than the copy's. | Release, to the instance there, or withdraw. |
-| `.recordUnread` | Carried from a set-aside store, with no readable record of how to send it. | Release or withdraw. |
-| `.serverRestored` | Queued to put back what a restored server lost. | Release, keeping its key, or withdraw. |
-
-| Call | Does |
-| --- | --- |
-| `queue.release(_ id)`, `release(reason:)` | Queues a blocked or dead write, or every write blocked for one reason, for the next drain. A row write goes with its batch. |
-| `queue.withdraw(_ id)` | **Takes a write that can never be sent out** and puts its row back as the server holds it. Returns every ID it took, or an empty list if the copy moved during the read: ask again. |
-| `queue.discard(_ id)` | Takes a refused write and its content out. Returns `false` for another write or one a waiting write depends on. |
-| `queue.forgetAnswered()`, `forgetAnswered(ids:)` | Clears answered writes and returns how many. |
-| `queue.takeAnswered()` | Clears them and returns each write in one step, so none is cleared unread. |
-
-**The clearing calls keep what a person made:** a refused write that carried content until `discard`, blocked and dead writes until released or withdrawn, and an answered write a waiting write depends on. [Conflicts](/use/conflicts) shows what a person sees; the rules are in the [queue and verdicts chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/queue-and-verdicts.md).

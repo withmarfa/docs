@@ -1,13 +1,13 @@
 ---
 title: Connect an app with OAuth
 sidebar_label: Connect an app with OAuth
-description: Register an app or a web page, get the owner's approval by the code flow or the device flow, and keep its access token fresh.
-job: A builder signs an app or a web page in with the owner's approval, by the code flow or the device flow, and keeps its token fresh.
+description: Register an app, get the owner's approval by the code flow or the device flow, keep its access token fresh, and ask again for more.
+job: A builder signs an app in with the owner's approval, by the code flow or the device flow.
 ---
 
 An app connects with **OAuth**: the owner approves it once in their browser, and the app receives an access token that begins `marfa_at_`. It goes in the same `Authorization` header as a key and reaches only what the owner approved. **No app ever needs the owner's password.** A script uses a [key](/use/manage-keys) instead, sent as [a request shows](/reference/api#send-a-request).
 
-The instance is its own authorization server. Its discovery document at `/.well-known/oauth-authorization-server` names the endpoints under `/oauth/`, and **every client is public**: it holds no secret and proves itself with PKCE. The [Swift SDK](/reference/swift-sdk#sign-in) and MCP clients take every step themselves.
+The instance is its own authorization server. Its discovery document at `/.well-known/oauth-authorization-server` names the endpoints under `/oauth/`, and **every client is public**: it holds no secret and proves itself with PKCE. The [Swift SDK](/reference/swift-sdk/sign-in) and MCP clients take every step themselves.
 
 ## Register the app
 
@@ -40,9 +40,11 @@ Content-Type: application/json
 
 Marfa answers `201` with the `client_id`; an app can instead name itself by the `https` address of a client ID metadata document ([Register an OAuth client](/reference/api/apps/registerOAuthClient)). **`offline_access` needs the `refresh_token` grant:** without it Marfa refuses the registration, or a device request for the scope with `400 invalid_scope`. **Name the scopes the app needs:** a registration with none gets the [default scopes](/catalog/permissions), read and write on all content and its edges. Content leaves out `app` types: **an app that signs in again, or on another computer, asks for `app.<vendor>.*:write`** to reach [its own items](/build/access#an-apps-own-types).
 
-**To ask for more, sign in again naming it.** The approval offers a scope the client didn't register, such as a type the owner made since, and approving it adds it to the registration. Only an `app.<vendor>` namespace the registration doesn't cover is dropped.
+**To ask for more, sign in again with the `client_id` you hold, naming what you need.** The approval offers a scope the client didn't register, such as a type the owner made since, and approving it adds it to the registration ([`keys-and-oauth/beyond-registration-approved`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md#keys-and-oauthbeyond-registration-approved)). Only an `app.<vendor>` namespace the registration doesn't cover is dropped.
 
-The redirect address decides the kind. A **web** client, the default, takes `https` addresses with a real host name. A **native** client may also use `http://127.0.0.1` with any port, or a reverse domain name you control as a scheme.
+**Don't register again to ask for more.** The same client keeps its grant, so the app keeps its webhooks, jobs, `app.<vendor>` namespace and the keys it minted. A new registration starts a second grant, which reaches none of them.
+
+The redirect address decides the kind. A **web** client, the default, takes `https` addresses with a real host name, as [a web page](/build/connect-a-web-page) does. A **native** client may also use `http://127.0.0.1` with any port, or a reverse domain name you control as a scheme.
 
 ## Send the owner to approve
 
@@ -115,43 +117,4 @@ client_id=<client_id>&scope=core.file.image%3Aread%20offline_access
 
 Marfa answers `user_code`, `verification_uri` and `device_code`. Show the owner the first two, then post `grant_type=urn:ietf:params:oauth:grant-type:device_code` with the `device_code` and `client_id` to `/oauth/token`, **waiting `interval` seconds between requests and stopping after `expires_in` seconds**. Until the owner decides, Marfa answers `400 authorization_pending`: keep polling. `400 slow_down` means you polled too soon: add five seconds to `interval` **for this and every later poll**. **`access_denied`, `expired_token` and `invalid_grant` end the polling**: the owner refused, the code ran out, or the code was used or ended already. Approval gives the same tokens as the code exchange.
 
-## Connect a web page
-
-A web page takes the same steps in its own script, registered as a web client, with no key, so a page on `http://localhost` can't connect. It needs a callback page at its redirect address. Open the approval in a small window from a click, listen first for the callback, and keep only the answer that carries your `state`. The callback page runs at the page's own origin, so it passes the result over the channel and closes:
-
-```ts tab="Page"
-const discovery = await (await fetch(`${instance}/.well-known/oauth-authorization-server`)).json();
-const answered = new Promise<URLSearchParams>((resolve) => {
-  const channel = new BroadcastChannel("marfa-approval");
-  channel.onmessage = (event) => {
-    const answer = new URLSearchParams(event.data);
-    if (answer.get("state") !== state) return; // not an answer to this request
-    channel.close();
-    resolve(answer);
-  };
-});
-open(authorizeUrl, "marfa-approval", "popup,width=480,height=640");
-
-const answer = await answered;
-if (answer.get("error") || answer.get("iss") !== discovery.issuer) throw new Error("Not approved, or not from the instance");
-const response = await fetch(discovery.token_endpoint, {
-  method: "POST",
-  body: new URLSearchParams({
-    grant_type: "authorization_code", code: answer.get("code")!, redirect_uri: redirectUri, client_id: clientId, code_verifier: verifier,
-  }),
-});
-const tokens = await response.json();
-```
-
-```html tab="Callback page"
-<script>
-  new BroadcastChannel("marfa-approval").postMessage(location.search);
-  close();
-</script>
-```
-
-**Don't send `credentials: "include"`:** Marfa allows no credentials on a cross-origin answer, so the access token is the page's only authority. Let the page cancel the wait: an owner who closes the window sends nothing. For a browser that blocks windows, redirect the whole page instead and keep the verifier and `state` in `sessionStorage`. Keep the tokens in the page's memory, or in `sessionStorage` if a reload must keep the owner signed in, and never in a URL.
-
-Approving the page lets the origin of each redirect address it registered call the instance from a browser until the last app approved there is disconnected; an owner can name an origin earlier with the `cors_origins` [setting](/run/settings). A registration nobody approves is removed after an hour idle.
-
-The rules are in the [keys and sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md#web-pages) chapter of the contract.
+The rules are in the [keys and sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md) chapter of the contract.
