@@ -7,7 +7,7 @@ job: A builder keeps working in a working copy without a connection and sends it
 
 `marfa device` keeps a [working copy](/build/working-copies) of part of an instance in one file. Reads come from the copy, and each write waits in a queue until you send it, so a script or an agent keeps working offline.
 
-Every `marfa device` command names the file with `--db`, or `MARFA_DB` for a shell. A command reaches the server only to fetch or send, as [Connect to a server](/reference/cli#connect-to-a-server) shows.
+Every `marfa device` command names the file with `--db`, or `MARFA_DB` for a shell. A command reaches the server only to fetch or send, such as `hydrate`, `catch-up`, `follow`, `drain`, `pin`, `withdraw` and the blob fetches, as [Connect to a server](/reference/cli#connect-to-a-server) shows.
 
 ## Fill the copy
 
@@ -32,9 +32,9 @@ hydrated 5 item(s) and 0 edge(s) of core.media,core.file,system.view at all in 3
 
 `marfa device items get`, `items list` and `search` answer as the server does. With `--json`, a list adds `completeness`: `complete`, `partial` while the copy fills, or `stale`. **Every item carries `read_only`**: a connector keeps it, so don't offer to edit it.
 
-`marfa device types get <id> --json` answers a type, `feed_days` holding the [feed window](/catalog/type-definition#retention-policy) it resolves to.
+`marfa device types get <id> --json` answers a type with no connection. Its `feed_days` is the [feed window](/catalog/type-definition#retention-policy) the type resolves to.
 
-A copy answers a view with no connection, sorting and grouping as the server would, but not by `last_activity_at`:
+A copy answers a view with no connection. It sorts the items and counts the groups as the server would, except that it can't sort by `last_activity_at`:
 
 ```bash tab="CLI" tab-group="client"
 marfa device items list --view <view-id> --limit 50
@@ -46,9 +46,9 @@ let page = try await copy.items.list(inView: viewID, limit: 50)
 let groups = try await copy.items.groups(inView: viewID, timeZone: .current)
 ```
 
-A view is never answered in part: a read the copy can't answer whole is refused, naming what to hydrate.
+**An item counts once in each group it belongs to,** so the group counts can add up to more than the items. A view is never answered in part: if the copy can't answer the whole query or grouping, the read is refused with the reason, and you hydrate what it names.
 
-One process at a time writes a copy; a second opens it with `--reader`.
+One process at a time writes a copy; a second opens it with `--reader`. The lock that enforces this needs a file system that locks files: on one that doesn't, opening the copy is refused `invalid` before any file is made.
 
 ## Write items and edges
 
@@ -67,7 +67,7 @@ queued create_item 01a1f125-00cb-7296-929b-adf702216fa1 as 01a1f125-00cd-71d9-81
 
 </Terminal>
 
-An update names the version it was based on. **If the copy has moved on since the person read the item, send the version they read with `--as-read`.** The copy refuses an older version than it holds; `--as-read` has the server merge the edit against the version read. An item created here is at version `0` until the server answers its create, and an edit read at `0` goes with `--as-read` too.
+An update names the version it was based on. **If the copy has moved on since the person read the item, send the version they read with `--as-read`.** The copy refuses a version older than the one it holds, and sending the version it holds would make the edit count as newer than the changes that arrived since. With `--as-read`, the server merges the edit against the version the person read. An item created here is at version `0` until the server answers its create, and an edit read at `0` goes with `--as-read` too.
 
 **Add `--exact` where a merge would act on what the person never saw,** such as a move to the feed: if the item has moved since, the write is `refused` `version_conflict` and the copy shows the server's item. An exact edit on a version older than the copy's is refused, even with `--as-read`, unless read at `0` behind an unanswered create.
 
@@ -79,7 +79,7 @@ marfa device edges create --from-id <series-id> --to-id <book-id> --type parent-
 marfa device edges update <edge-id> --version 1 --from-id <other-series-id>
 ```
 
-**The copy refuses at once a write the instance would refuse as malformed**, with the instance's code, and queues nothing. An edge is judged by what the copy holds, and needs a copy that is whole and current, or it's refused `hydration_incomplete`. `marfa device edges check` and `check-move` answer what an edge write would, and queue nothing. The [contract](https://github.com/withmarfa/marfa/blob/main/conformance/spec/queue-and-verdicts.md#an-edge-the-server-would-refuse) gives each refusal.
+**The copy refuses at once a write the instance would refuse as malformed**, with the instance's code, and queues nothing. An edge is judged by what the copy holds, and needs a copy that is whole and current, or it's refused `hydration_incomplete`. `marfa device edges check` and `check-move` answer what an edge write would, and queue nothing. What the copy doesn't hold, the instance judges when the write is sent. The [contract](https://github.com/withmarfa/marfa/blob/main/conformance/spec/queue-and-verdicts.md#an-edge-the-server-would-refuse) gives each refusal.
 
 ## Send the queue
 
@@ -102,10 +102,10 @@ the server answered 1 write(s)
 
 ## Keep it current
 
-`marfa device catch-up` applies what changed since the last hydration or catch-up, and `marfa device follow` holds the event stream open and applies each change until `--for-seconds` ends it. A copy that is `stale`, or whose instance or reach changed, needs hydrating again, and its unsent writes stay. [Fix a working copy](/build/fix-a-working-copy) says what to run for each message.
+`marfa device catch-up` applies what changed since the last hydration or catch-up, and `marfa device follow` holds the event stream open and applies each change until `--for-seconds` ends it. A copy away longer than the instance keeps events is `stale`, and one whose instance or credential reach changed has expired. Either needs `marfa device hydrate` again, and its unsent writes stay. A hydrate holds each write made for another instance. A CLI write made before the first hydrate names no server, so it goes to the instance the copy is first built from. [Fix a working copy](/build/fix-a-working-copy) says what to run for each message.
 
-**A catch-up or follow also fills each held [table](/build/tables) that isn't whole.** `marfa device tables hold <type> <table>` holds that table of each item of the type, and `tables fill` fills them at once. Asked while a catch-up, follow or another fill holds the copy's stream, it fills none, answers `null` with `--json`, and leaves them to the next.
+**Hold a table to keep its rows in the copy.** `marfa device tables hold <type> <table>` holds that [table](/build/tables) of each item of the type, and fills it now. From then on, each catch-up or follow also fills any held table that isn't whole, and `marfa device tables fill` fills them at once. If a catch-up, a follow or another fill is already using the copy's event stream, `tables fill` fills nothing, answers `null` with `--json`, and leaves the tables for the next catch-up, follow or fill.
 
-**A catch-up whose events are in succeeds even when its fill can't reach the server.** A `tables:` part names the failure, `tables.failure` with `--json`, and the next catch-up or follow fills the rest. Any other fill failure, such as a refused credential, fails it.
+**A catch-up still succeeds when all its events arrived but the table fill couldn't reach the server.** Its output has a `tables:` part that names the failure (`tables.failure` with `--json`), and the next catch-up or follow fills the rest. Any other fill failure, such as a refused credential, makes the catch-up fail.
 
 The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md) and [queue and verdicts](https://github.com/withmarfa/marfa/blob/main/conformance/spec/queue-and-verdicts.md) chapters.
