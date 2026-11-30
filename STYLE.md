@@ -23,7 +23,7 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 ## What Marfa is
 
 - **Marfa is the home for everything a person keeps, files first.** It isn't a notes, tasks or bookmarks app, and no page's examples may make it sound like one.
-- **The docs cover Marfa itself:** the instance, the CLI, MCP for agents, synced folders, the API, the SDKs and connectors. Apps built on Marfa, such as MAPP, aren't documented; a page may say where one is found, and nothing more.
+- **The docs cover Marfa itself:** the instance, the CLI, MCP for agents, synced folders, the API, the SDKs and connectors. Apps built on Marfa, such as Marfa for Mac, aren't documented; a page may say where one is found, and nothing more.
 - **The docs cover working with Marfa, not maintaining it.** How Marfa is built inside, such as its modules or storage, belongs in the marfa repository.
 
 ## Where a page goes
@@ -56,7 +56,7 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 | Catalog | Generated tables, one example for a core type; a connector page adds only "What goes back" and "What to know" | Everything that explains |
 
 - **One page, one job.** The `job` line names one job, with no "and" or "or" joining two. A page with two jobs is two pages.
-- **A ceiling is a limit, not a target.** Cut before you add. A page past its ceiling is usually two pages, or holds detail that belongs in the reference.
+- **A ceiling is a limit, not a target.** When a change doesn't fit, move detail to the page that owns it, or split the page. **Never shorten text the change doesn't touch to make room.** A page past its ceiling is usually two pages, or holds detail that belongs in the reference.
 - **Ask of each section which part of the job it serves,** and cut or move one that serves none.
 - **Give a page more room only when it can't be split,** with its reason in `page-limits.json`.
 
@@ -144,7 +144,7 @@ Marfa's `GLOSSARY.md`, synced as `src/generated/GLOSSARY.md`, decides every term
 ## Keeping pages current
 
 - **Rewrite whole, never append.** Rewrite the sentence or section so it reads as if it had always been that way.
-- **A code change opens a docs issue,** and the docs agent rewrites pages from the issues: the root `AGENTS.md`, "Docs pass at each release".
+- **A code change opens a docs issue,** and the release agent rewrites pages from the issues: the root `AGENTS.md`, "Docs pass at each release".
 
 ## What the tests enforce
 
