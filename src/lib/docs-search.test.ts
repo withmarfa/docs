@@ -76,7 +76,7 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['change instance name', ['/run/settings']],
   ['install marfa on linux', ['/reference/cli', '/run/install', '/quickstart']],
   ['how do I back up my data', ['/run/back-up-and-restore', '/run/export-and-restore']],
-  ['restore', ['/run/back-up-and-restore', '/run/export-and-restore']],
+  ['restore', ['/run/back-up-and-restore', '/run/restore-a-backup', '/run/export-and-restore']],
 
   // Files.
   ['blob upload', ['/build/files-upload-download', '/reference/api/blobs/uploadBlob']],
@@ -115,7 +115,7 @@ const FIRST: [query: string, pages: string[]][] = [
   // A hyphen or a small number is not a code, so the guide still comes first; `/reference/swift-sdk/sign-in` is titled "Sign-in" and the
   // `restoreBackup` operation answers "restore from backup", but a reader asking for a task wants the guide.
   ['back-up', ['/run/back-up-and-restore']],
-  ['restore from backup', ['/run/back-up-and-restore']],
+  ['restore from backup', ['/run/restore-a-backup', '/run/back-up-and-restore']],
   ['sign in', ['/run/sign-in-as-the-owner']],
   ['how do I sign in', ['/run/sign-in-as-the-owner']],
   ['sign-in', ['/run/sign-in-as-the-owner']],
