@@ -1,10 +1,10 @@
 ---
 title: Swift SDK
-description: Install the Swift package, sign an app in with the owner's approval, and look up the calls only the instance answers.
-job: A Swift builder installs the package, signs an app in, and looks up the calls only the server answers.
+description: Install the Swift package, find its parts, and look up the calls only the instance answers, the API client's included.
+job: A Swift builder installs the package and looks up the calls only the server answers.
 ---
 
-The Swift SDK is the `marfa-swift` package. **An app built on it is a [device](/build/working-copies)**: it keeps a working copy of part of an instance, reads it offline, and sends its writes when it reaches the server. A script or a server needs no copy: use the [TypeScript SDK](/reference/typescript-sdk). [Build an app with Swift](/build/swift-app) builds one.
+The Swift SDK is the `marfa-swift` package. **An app built on it is a [device](/build/working-copies)**: it keeps a working copy of part of an instance, reads it offline, and sends its writes when it reaches the server. A script or a server needs no copy: use the [TypeScript SDK](/reference/typescript-sdk). [Build an app with Swift](/build/swift-app) builds one. Every part of the SDK takes a `Server`, an address and a credential, which [Sign-in](/reference/swift-sdk/sign-in) shows how to make.
 
 ## Install
 
@@ -25,67 +25,8 @@ The SDK supports iOS 27 and macOS 27 and builds with Xcode 27 on a Mac with Appl
 | `Marfa` | The SDK. |
 | `MarfaAPI` | `Client`, for [operations the copy doesn't make](#the-api-client). |
 | `MarfaTypes` | The wire types. |
-| `MarfaTesting` | A [fake copy](/reference/swift-sdk/errors-and-testing#test-against-a-fake-copy) and an in-memory keychain. Empty in a release build: wrap it in `#if DEBUG`. |
+| `MarfaTesting` | A [fake copy](/reference/swift-sdk/testing) and an in-memory keychain. Empty in a release build: wrap it in `#if DEBUG`. |
 | `MarfaIcons`, `MarfaBrandIcons` | [Type icons](#draw-a-types-icon), and the brand marks they can name. |
-
-## Sign in
-
-A `Server` is an address and a credential. A working copy, [`Folders`](/reference/swift-sdk/folders) and `Client` each take one. **`Authorization` signs an app in with the owner's approval** and keeps the sign-in in the keychain, so the app never sees the owner's password.
-
-```swift
-import Marfa
-
-let auth = try Authorization(
-    server: serverURL,
-    client: .init(
-        name: "Shoebox",
-        redirect: URL(string: "com.example.shoebox:/signed-in"),
-        scopes: ["core.file:read", "core.file:write"]),
-    service: "com.example.shoebox")
-
-let credential: Credential
-if let kept = try auth.credential() {
-    credential = kept
-} else {
-    credential = try await auth.signIn(presentingFrom: window)
-}
-let server = try Server(url: serverURL, credential: credential)
-let copy = try await WorkingCopy.open(store: storeURL, server: server)
-```
-
-| Make a `Server` with | For |
-| --- | --- |
-| `Server(url:credential:)` | A sign-in from `Authorization`. Throws `SignInError.otherServer`, `.notSignedIn`, or `.notAServer` for an address holding a user or password. |
-| `Server(url:key:)` | An API key. Throws `AddressError.userInfo` for an address holding a user or password. |
-| `Server.fromEnvironment()` | `MARFA_API_URL` and `MARFA_API_KEY`, or `nil` when neither is set. **Throws `Server.EnvironmentError` when only one is set,** or when the address names no server. |
-
-`Server.description` never shows the key. Show `plainHTTPOrigin`, set for plain `http` to another machine, as a warning. **Every request names the contract the build was made for,** and a server on another contract answers `412 contract_mismatch`, which throws `contractMismatch`.
-
-- **`redirect` is a private-use address:** a reverse domain name you control, with a path and no host, claimed in `CFBundleURLTypes`.
-- **`scopes` are what the app asks for,** and `permissions:` adds [instance permissions](/catalog/permissions). **The owner may approve fewer:** check `credential.grants(_:)` before offering a control.
-- **A new sign-in ends the grant it replaces,** leaving one approval among the [connected apps](/use/see-and-revoke-access). Where `Credential.replacedGrantStands` is `true`, tell the person to remove the old one.
-- **The SDK reads sign-in metadata only at `/.well-known/oauth-authorization-server`,** and refuses an `issuer` or endpoint outside the instance's origin.
-
-| `Authorization` call | Does |
-| --- | --- |
-| `credential()` | The kept sign-in, or `nil`. |
-| `signIn(presentingFrom:prefersEphemeralWebBrowserSession:)`, `signIn(using:)` | The browser sign-in, from a window or SwiftUI's `webAuthenticationSession`. |
-| `startDeviceSignIn()` | A `DeviceSignIn` for a device with no browser: show its `userCode` and `verificationURL`, then wait on its `credential()`. |
-| `signOut()` | Deletes the sign-in, then revokes it. Returns `.endedAtServer`, `.nothingKept` or `.notConfirmed`. |
-
-A sign-in throws a `SignInError`: `.canceled`, `.denied` or `.expired` for the person's choice, `.stateMismatch` or `.issuerMismatch` for an approval it didn't ask for, `.notSignedIn`, `.otherServer`, `.notAServer` or `.noRedirect` for an unusable address or keychain, `.refused`, `.unavailable` or `.unreadable` for the server's answer, `.discoveryTransport(reason:)` with `.dnsFailure`, `.connectionFailed` or `.untrustedCertificate` when its sign-in metadata can't be fetched, and `.heldElsewhere` when another process held the keychain.
-
-Once the server ends a sign-in, calls throw `signedOut`. [Connect an app with OAuth](/build/connect-an-app) explains the flow.
-
-### Confirm it's you
-
-Some acts need a sign-in from the last fifteen minutes: restoring an archive or backup, moving the sign-in address, changing `allow_private_addresses`, changing where files and backups go, and adding, changing or removing a type's guidance.
-
-```swift
-let server = try Server(url: serverURL, credential: credential).confirming(from: { window })
-```
-
-**A server made with `confirming(from:)` or `confirming(using:)` signs the owner in again and resends the call,** one sheet at a time. Without it, or at a second challenge, the call throws `confirmationRequired`. **A key can't make these calls** and throws `appSignInRequired`, except guidance: a key the owner made writes it, and a key an app made throws `forbidden`.
 
 ## Calls on the server
 
@@ -97,8 +38,8 @@ Each is sent at once, never queued, and **throws `noConnection` offline.** A `Se
 | `health(timeout:)` | An `InstanceHealth`, needing no key: `status` and each component's. **With `instance.read`, also errors, backup detail and housekeeping.** A down instance returns `.down`. |
 | `snapshots(ofItem:after:limit:)` | A page of an item's earlier versions, oldest first. |
 | `sources()`, `source(_:)`, `updateSource(_:name:mark:)` | The `ItemSource`s the key can see, and a rename. |
-| `itemCountsBySource(type:state:tier:filter:)`, `itemCounts(of:_:)` | Counts by source, and for up to 100 IDs. |
-| `itemsHoldingBytes(of:timeout:)` | [Items holding each file's bytes](/reference/swift-sdk/items#files). |
+| `itemStats(by:filters:)`, `itemCounts(of:_:)` | Counts of the items `ItemStatsFilters` select, grouped `.state`, `.type` or `.source`, and counts for up to 100 IDs. Two source codes that differ only in Unicode normalization stay apart. |
+| `itemsHoldingBytes(of:timeout:)` | [Items holding each file's bytes](/reference/swift-sdk/files#find-the-items-that-hold-a-file). |
 | `setTypeIcon(_:ofType:expecting:)` | The owner's icon for a type. Needs `schema.write` and write on the type. |
 | `install(pluginBundle:expecting:timeout:)` | Installs a [plugin from its bytes](/reference/swift-sdk/plugins). |
 
@@ -119,7 +60,10 @@ _ = try await api.check(itemType: entry)
 _ = try await api.register(itemType: entry)
 ```
 
-- **Types:** `check(itemType:)`, `register(itemType:)`, `replace(itemType:with:)`, `delete(itemType:force:)`, `register(edgeType:)`, `edgeTypes()` and `delete(edgeType:force:)`.
+- **Types:** `check(itemType:)`, `register(itemType:)`, `replace(itemType:with:)`, `delete(itemType:force:revision:)`, `register(edgeType:)`, `edgeTypes()` and `delete(edgeType:force:)`.
+- **Send the revision you read.** `replace(itemType:with:)` sends the definition's `revision`, and `delete(itemType:force:revision:)` takes it, or `nil` for an unconditional delete. `getType`, `listTypes` and the answer of a register or a replace give it; a working copy's `ItemType` carries none.
+- **Send a webhook's `version`** in `updateWebhook`.
+- **A stale revision or version throws `versionConflict`** and writes nothing, even with `force`. Its `currentRevision` or `currentVersion` is the server's now: read the type or webhook again and make the change over it.
 - **A call waits 30 seconds** for the answer to start, then throws `network`. `Client(server, timeout:)` changes it.
 - **A delete of a type something names** throws `server` with `type_in_use`.
 
@@ -133,7 +77,7 @@ _ = try await api.register(itemType: entry)
 | `restoreBackup` | [Restore a backup](/run/back-up-and-restore). | `backups.manage` |
 | `changePassword(from:to:)` | Replace the owner's password once the current one proves right. Ends every browser sign-in of the owner, keeps keys and apps. | `sign_ins.manage` |
 
-The restore and address calls need a [recent sign-in](#confirm-its-you). `changePassword(from:to:)` returns a `PasswordChangeOutcome`: `.changed`, `.currentPasswordWrong`, `.newPasswordRefused`, `.notPermitted(requiredScope:)` or `.tooManyAttempts(retryAfterSeconds:)`. **A wrong current password counts as an attempt at the owner's sign-in.** A failure with no answer to read throws a `MarfaError`, and the password may or may not have changed.
+The restore and address calls need a [recent sign-in](/reference/swift-sdk/sign-in#confirm-its-you). `changePassword(from:to:)` returns a `PasswordChangeOutcome`: `.changed`, `.currentPasswordWrong`, `.newPasswordRefused`, `.notPermitted(requiredScope:)` or `.tooManyAttempts(retryAfterSeconds:)`. **A wrong current password counts as an attempt at the owner's sign-in.** A failure with no answer to read throws a `MarfaError`, and the password may or may not have changed.
 
 ### Move the items of a type
 

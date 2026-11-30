@@ -1,12 +1,12 @@
 ---
-title: Errors and testing in the Swift SDK
-sidebar_label: Errors and testing
-headTitle: Swift SDK errors and testing
-description: Handle the errors a Swift app meets, word and report them, and test the app against a fake working copy.
-job: A Swift builder looks up the errors an app meets and how to test against a fake working copy.
+title: Errors in the Swift SDK
+sidebar_label: Errors
+headTitle: Swift SDK errors
+description: Handle the errors a Swift app meets, tell what to do next from each one, and word and report it safely.
+job: A Swift builder looks up the errors an app meets and what each asks of the app.
 ---
 
-Every call on a working copy, `Folders`, a `Server` or a `Client` throws a `MarfaError`. A sign-in throws a [`SignInError`](/reference/swift-sdk#sign-in).
+Every call on a working copy, `Folders`, a `Server` or a `Client` throws a `MarfaError`. A sign-in throws a [`SignInError`](/reference/swift-sdk/sign-in).
 
 ## Handle errors
 
@@ -38,7 +38,7 @@ Four properties say what the app does next. **An error is at most one of a key r
 | `validation(code:message:details:server:)` | The server refused the values (400 or 422), or the copy did first. `details` holds only the copy's own edge refusals: otherwise read `server?.details`. |
 | `server(status:code:message:details:server:)` | Any other answer. |
 | `rateLimited(code:message:retryAfterSeconds:server:)` | The server asked for a wait (429). |
-| `versionConflict(message:server:)` | **The write's version is no longer current** (409). Read the row again. |
+| `versionConflict(message:server:)` | **The write's version is no longer current** (409). Read the row again. For a type or a webhook, `currentRevision` or `currentVersion` is the server's now. |
 | `unknownType`, `invalid` | No such type in the catalog, or an unusable value. |
 | `trashPlanChanged(message:server:)` | A trash's preview no longer matches (409). Nothing was trashed: preview again. |
 | `itemBeingRemoved(id:message:)` | A trash or purge holds the item, so the write queued nothing. Ask again once that call returns. |
@@ -49,7 +49,7 @@ Four properties say what the app does next. **An error is at most one of a key r
 | --- | --- |
 | `signedOut(origin:message:)`, `noKeychain` | No sign-in for `origin`, or the server ended it: sign in again. The keychain can't be used. |
 | `renewalRefused(reason:message:)` | **The sign-in couldn't be renewed, and is kept.** Word it from `reason` (`.refused`, `.redirected` or `.unreadable`). |
-| `confirmationRequired(maxAgeSeconds:message:server:)` | **The owner must sign in again** (401 `insufficient_user_authentication`). A [`confirming`](/reference/swift-sdk#confirm-its-you) server does it itself. |
+| `confirmationRequired(maxAgeSeconds:message:server:)` | **The owner must sign in again** (401 `insufficient_user_authentication`). A [`confirming`](/reference/swift-sdk/sign-in#confirm-its-you) server does it itself. |
 | `appSignInRequired(message:server:)` | A key made a call only an app signed in by the owner may make (403). |
 
 ### The connection and the server
@@ -86,27 +86,3 @@ A stale copy refuses a drain and a catch-up until hydrated: see [Fix a working c
 | `fault(message:)` | **The core itself went wrong,** such as a crash. Report it. **Every later call throws `fault`:** close the copy and open it again. |
 
 [A store the copy refuses](/reference/swift-sdk/working-copy#a-store-the-copy-refuses) lists the calls that check, set aside or remove one. `Server` throws `Server.AddressError` and `Server.EnvironmentError`, and `Keychain` throws `Keychain.Failure`.
-
-## Test against a fake copy
-
-`WorkingCopy.fake(items:edges:itemTypes:edgeTypes:views:displays:linkCandidates:)` from `MarfaTesting` returns a `FakeCopy`. **Its `copy` is a real `WorkingCopy`** over an in-memory engine, so argument checks, the change feed and value conversion are the app's own.
-
-```swift
-#if DEBUG
-import MarfaTesting
-
-let fake = WorkingCopy.fake(items: [note], itemTypes: [noteType])
-let model = NotesModel(copy: fake.copy)
-#endif
-```
-
-The fake answers item, edge, tag, metadata and extension reads and writes, `search`, view reads and writes, the whole queue, `changes()` and `updates()`. **Tables are never held.** **A call or input it can't match exactly throws `FakeCopyError.unsupported(call:)`:** a `filter`, `changes(since:most:)`, `counts`, body links, hydration, files and folders, other table calls, and `declareTypes(_:)` with status words. It knows only the types given and declared. **A row it makes is at version 0 until a drain takes its create.**
-
-| Member | Does |
-| --- | --- |
-| `verdict` | Chooses each write's verdict at a drain. The default accepts; `nil` leaves it unanswered. A write behind a refused one is refused unsent. |
-| `writes` | Every write received, in order, with its verdict. |
-| `displays`, `linkCandidates` | Script `displays(for:)`, `displays(of:)` and `linkCandidates(of:in:)`. Unscripted, they throw `unsupported`. |
-| `send(_:)`, `sendUpdate(_:)` | Tell every `changes()` stream a change, or every `updates()` sequence a `CopyUpdate`. |
-
-`MemoryKeychain()` is a keychain in memory for tests: give its `keychain` to `KeychainKeyStore`, `Authorization` or `Server`. `failReads(with:)`, `failWrites(with:)` and `succeed()` act as a locked keychain, `reads` counts its reads, proving a call read none, and `signIn(to:service:accessToken:refreshToken:scopes:)` keeps a sign-in with no browser. `MemoryKeyStore([URL: String])` is a `KeyStore` in memory.
