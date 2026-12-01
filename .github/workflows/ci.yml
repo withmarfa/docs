@@ -8,6 +8,12 @@
 # `Full CI` is the one required check, a roll-up of the jobs below. Renaming
 # `Build and type-check` therefore no longer drops the gate, but renaming the
 # roll-up job would.
+#
+# A run that Dependabot starts is held: every job a pull request can start is
+# skipped, so it uses no runner, and the roll-up is named `Held CI`, so the
+# required `Full CI` stays expected and blocks a merge. To opt a pull request
+# in, start a run yourself with `gh pr ready --undo <n> && gh pr ready <n>`, or
+# push to its branch. Rerunning a held run keeps Dependabot as the actor.
 name: CI
 
 on:
@@ -41,6 +47,7 @@ jobs:
   # and its test explain the rules.
   changes:
     name: Classify changes
+    if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -63,7 +70,7 @@ jobs:
   build:
     name: Build and type-check
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     timeout-minutes: 6
     runs-on: ubuntu-latest
     steps:
@@ -122,7 +129,7 @@ jobs:
   # dependencies, so nothing is installed.
   reports:
     name: Docs reports
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') && github.event_name == 'pull_request' }}
     timeout-minutes: 3
     runs-on: ubuntu-latest
     permissions:
@@ -160,9 +167,9 @@ jobs:
   # after a failed job and fails then; a cancelled run skips it, and a skipped
   # job never reports as `Full CI`, so a cancel cannot leave it green.
   gate:
-    name: ${{ github.event.pull_request.draft && 'Draft CI' || 'Full CI' }}
+    name: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && 'Held CI' || (github.event.pull_request.draft && 'Draft CI' || 'Full CI') }}
     needs: [changes, build]
-    if: ${{ !cancelled() }}
+    if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
