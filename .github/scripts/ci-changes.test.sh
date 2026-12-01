@@ -82,8 +82,12 @@ syncs "an empty change" true
 
 # The gate on the job, read from the workflow.
 workflow="${root}/.github/workflows/ci.yml"
-gate="if: \${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}"
+held="github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'"
+gate="if: \${{ !(${held}) && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}"
 check "Build and type-check reads the answer" "$(grep -cF "${gate}" "${workflow}")" 1
+# A job without the hold would run for Dependabot.
+jobs="$(awk '/^jobs:$/{f=1;next} f&&/^  [a-z_-]+:$/{n++} END{print n+0}' "${workflow}")"
+check "every job is held for Dependabot" "$(grep -cF "if: \${{ !(${held})" "${workflow}")" "${jobs}"
 check "Build and type-check keeps its name" "$(grep -cF "name: Build and type-check" "${workflow}")" 1
 check "the classifier runs in CI" "$(grep -cF "run: bash .github/scripts/ci-changes.sh" "${workflow}")" 1
 check "the classifier's own test runs in CI" "$(grep -cF "run: bash .github/scripts/ci-changes.test.sh" "${workflow}")" 1
@@ -92,7 +96,7 @@ check "no trigger filters paths" "$(grep -cE '^\s+paths(-ignore)?:' "${workflow}
 check "a push to main gets a group of its own" "$(grep -cF "|| github.run_id }}" "${workflow}")" 1
 check "a draft and a ready pull request have groups of their own" "$(grep -cF "github.event.pull_request.draft && 'draft' || 'ready'" "${workflow}")" 1
 check "marking a draft ready runs the workflow" "$(grep -cF "types: [opened, synchronize, reopened, ready_for_review]" "${workflow}")" 1
-check "the roll-up is named for a draft and for a ready pull request" "$(grep -cF "name: \${{ github.event.pull_request.draft && 'Draft CI' || 'Full CI' }}" "${workflow}")" 1
+check "the roll-up is named for a held, a draft and a ready pull request" "$(grep -cF "name: \${{ ${held} && 'Held CI' || (github.event.pull_request.draft && 'Draft CI' || 'Full CI') }}" "${workflow}")" 1
 check "only a pull request's run is cancelled" "$(grep -cF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "${workflow}")" 1
 
 # As CI runs it, against a repository with real commits.

@@ -106,6 +106,7 @@ On a pull request, the `Docs reports` job writes the same report to the job summ
 ## CI and publishing
 
 - `CI` runs on every pull request and every push to `main`. `Full CI` (named `Draft CI` while the pull request is a draft) is a roll-up of `Build and type-check`, and with `Pull request description` it is a required check, so never add `paths` filters to `ci.yml`: a filtered-out run leaves the check pending. `.github/scripts/ci-changes.sh` skips the build only for root `AGENTS.md`, `CLAUDE.md`, `README.md` and `LICENSE`, the agent directories, `.githooks/` and the GitHub templates, and runs the sync scripts' tests only when `scripts/sync-from-marfa.sh`, `scripts/sync-from-plugins.sh`, either one's test or `ci.yml` changed.
+- A run that Dependabot starts on a pull request is held: its jobs are skipped, so no `Full CI` is reported and the required check blocks the merge. To run it, use `gh pr ready --undo <n> && gh pr ready <n>`, or push to the branch. Rerunning a held run keeps it held, and closing the pull request drops the update. A new job that a pull request can start needs the same condition.
 - A pull request description follows the organization's template: `Pull request description` fails it otherwise (`scripts/check-pr-description.ts`).
 - A newer push cancels a pull request's earlier run; a push to `main` is never cancelled.
 - Every workflow runs on GitHub-hosted `ubuntu-latest`. The `CodeQL` workflow owns code scanning, so GitHub's default CodeQL setup stays off.

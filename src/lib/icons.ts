@@ -10,8 +10,8 @@ import path from 'node:path';
  * same icon here as in an app.
  */
 export const ICON_SETS = {
-  lucide: { package: '@iconify-json/lucide', version: '1.2.149' },
-  'simple-icons': { package: '@iconify-json/simple-icons', version: '1.2.101' },
+  lucide: { package: '@iconify-json/lucide', version: '1.2.153' },
+  'simple-icons': { package: '@iconify-json/simple-icons', version: '1.2.102' },
 } as const;
 
 export type IconSetName = keyof typeof ICON_SETS;
