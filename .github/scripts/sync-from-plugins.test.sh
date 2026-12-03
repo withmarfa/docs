@@ -6,7 +6,7 @@
 # hold into src/generated/connectors (a connector carries changes back when a kind has the
 # direction out or both, and carries those kinds' types), writes the connector index (a
 # table of mark, name and what each brings in, ordered by file name) and a header for each
-# connector (its source, its types and what it can carry back), and a page for each
+# connector (its source, its types, what it can carry back and the release that added it), and a page for each
 # connector that has none. A page that exists is never touched. A checkout with no
 # manifest, a manifest that is not JSON, lacks a field, names another folder, has a
 # direction or mark it does not know or repeats a type, a docs checkout with no type
@@ -23,6 +23,9 @@
 # release tag names the commit, the plugin version) and one list of every plugin,
 # each row a connector, a type family or both, with no count. A malformed family stops the script before it
 # writes anything.
+# Each header and each stored plugin says the release that added it: the lowest
+# v<x>.<y>.<z> tag merged into HEAD whose tree holds the plugin's plugin.json, or
+# that it is in no release yet. A shallow checkout is refused.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,9 +54,9 @@ reader_manifest="$(manifest reader 'Readwise Reader' 'Reader documents.' readwis
 readwise_manifest="$(manifest readwise Readwise 'Sources.' readwise Readwise '' '[{"name":"source","type":"readwise.source","direction":"in"}]')"
 good_list="$(printf '%s\n' \
   '{"schema":2,"connectors":[' \
-  '  {"directory":"connectors/reader","name":"reader","title":"Readwise Reader","description":"Reader documents.","source":"readwise","sourceName":"Readwise","mark":"lucide:book-open","types":["readwise.source","core.note"],"carriesBack":true,"carriedTypes":["core.note"]},' \
-  '  {"directory":"connectors/readwise","name":"readwise","title":"Readwise","description":"Sources.","source":"readwise","sourceName":"Readwise","types":["readwise.source"],"carriesBack":false,"carriedTypes":[]},' \
-  '  {"directory":"connectors/todoist","name":"todoist","title":"Todoist","description":"Tasks | and more.","source":"todoist","sourceName":"Todoist","mark":"simple-icons:todoist","types":["todoist.task"],"carriesBack":true,"carriedTypes":["todoist.task"]}' \
+  '  {"directory":"connectors/reader","name":"reader","title":"Readwise Reader","description":"Reader documents.","source":"readwise","sourceName":"Readwise","mark":"lucide:book-open","types":["readwise.source","core.note"],"carriesBack":true,"carriedTypes":["core.note"],"addedIn":null},' \
+  '  {"directory":"connectors/readwise","name":"readwise","title":"Readwise","description":"Sources.","source":"readwise","sourceName":"Readwise","types":["readwise.source"],"carriesBack":false,"carriedTypes":[],"addedIn":null},' \
+  '  {"directory":"connectors/todoist","name":"todoist","title":"Todoist","description":"Tasks | and more.","source":"todoist","sourceName":"Todoist","mark":"simple-icons:todoist","types":["todoist.task"],"carriesBack":true,"carriedTypes":["todoist.task"],"addedIn":null}' \
   ']}' | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), indent=2))')"
 
 good="$(printf 'reader %s\nreadwise %s\ntodoist %s\n' "${reader_manifest}" "${readwise_manifest}" "${todoist_manifest}")"
@@ -141,12 +144,14 @@ check "the plugin list names each connector and no family, with no count" \
 check "a header names source, types and what can be carried back, links a type with a Catalog page, and says nothing on turning it off" \
 '- **Source:** `readwise`, shown as Readwise
 - **Types:** `readwise.source`, [`core.note`](/catalog/note)
-- **Can carry changes back:** Yes, for [`core.note`](/catalog/note)' \
+- **Can carry changes back:** Yes, for [`core.note`](/catalog/note)
+- **Added in:** no plugins release yet' \
 "$(cat "${docs}/reader.md")"
 check "a connector with only inbound kinds says it cannot carry changes back" \
 '- **Source:** `readwise`, shown as Readwise
 - **Types:** `readwise.source`
-- **Can carry changes back:** No' \
+- **Can carry changes back:** No
+- **Added in:** no plugins release yet' \
 "$(cat "${docs}/readwise.md")"
 pages="${work}/good/docs/content/docs/catalog/connectors"
 check "a page that exists is left as it was" "hand-written readwise" "$(cat "${pages}/readwise.mdx")"
@@ -218,7 +223,7 @@ git -C "${work}/release/plugins" checkout -q v0.0.7
 status=0
 out="$(TMPDIR="${work}/tmp" MARFA_PLUGINS_ROOT="${work}/release/plugins" MARFA_PLUGINS_TAG=v0.0.7 bash "${work}/release/docs/scripts/sync-from-plugins.sh" 2>&1)" || status=$?
 check "a checkout at the named tag syncs, though main has moved on" 0 "${status}"
-check "and the list is the tag's" "${good_list}" "$(cat "${work}/release/docs/src/generated/connectors/connectors.json")"
+check "and the list is the tag's, added in that release" "${good_list//\"addedIn\": null/\"addedIn\": \"0.0.7\"}" "$(cat "${work}/release/docs/src/generated/connectors/connectors.json")"
 
 # --relink rewrites the headers and the index against the current type catalog, from the
 # copy the docs hold, and reads no checkout.
@@ -232,7 +237,8 @@ check "a relink needs no checkout" 0 "${status}"
 check "a relink links a type the catalog now has a page for" \
 '- **Source:** `readwise`, shown as Readwise
 - **Types:** [`readwise.source`](/catalog/source), [`core.note`](/catalog/note)
-- **Can carry changes back:** Yes, for [`core.note`](/catalog/note)' \
+- **Can carry changes back:** Yes, for [`core.note`](/catalog/note)
+- **Added in:** no plugins release yet' \
 "$(cat "${work}/relink/docs/src/generated/connectors/reader.md")"
 check "and leaves the list, where it came from, the pages and the sidebar alone" \
 "$(printf '%s' "${before_relink}" | awk '/^== \.\/(src\/generated\/connectors\/(connectors|source)\.json|content\/)/{p=1;next} /^== /{p=0} p')" \
@@ -263,6 +269,7 @@ sync family
 check "a family syncs" 0 "${status}"
 check "a family header names the family, its version, its types with their kind or group, status words, guidance and a hint" \
 '- **Family:** Tickets (`tickets`)
+- **Added in:** no plugins release yet
 - **Mark:** `lucide:ticket`
 - **Maker:** WithMarfa
 - **Oldest Marfa:** 0.0.92
@@ -324,6 +331,90 @@ git -C "${work}/family/plugins" tag v0.0.4
 git -C "${work}/family/plugins" push -q origin v0.0.4
 sync family
 check "a release tag is the plugin version" "- **Version:** 0.0.4" "$(grep -F '**Version:**' "${work}/family/docs/src/generated/plugins/tickets.md")"
+check "and it is the release that added the family" "- **Added in:** plugins release 0.0.4" "$(grep -F '**Added in:**' "${work}/family/docs/src/generated/plugins/tickets.md")"
+
+# ------------------------------------------------------ the release that added it
+
+# family <name> <family>: one committed type in types/<family> of the fixture.
+family() {
+  local root="${work}/$1/plugins/types/$2"
+  mkdir -p "${root}/types"
+  printf '{"name":"%s","title":"%s","description":"Names.","mark":"lucide:tag","maker":"WithMarfa","marfa":"0.0.92"}\n' "$2" "$2" > "${root}/plugin.json"
+  printf '{"id":"common.%s","label":"%s","description":"A name.","version":0,"fields":{},"display_hints":{}}\n' "$2" "$2" > "${root}/types/common.$2.json"
+  printf 'A name.\n' > "${root}/types/common.$2.md"
+}
+
+# release <name> <tag>: tag the fixture's HEAD and push the tag.
+release() {
+  git -C "${work}/$1/plugins" tag "$2"
+  git -C "${work}/$1/plugins" push -q origin "$2"
+}
+
+added() { # added <header>: its release line
+  grep -F '**Added in:**' "${work}/history/docs/src/generated/$1" || true
+}
+
+# 0.0.8 holds a readwise folder with no plugin yet, 0.0.9 adds todoist, 0.0.10 adds
+# readwise and a family, and reader and a second family are on main only. A tag that
+# is no version and a tag on a branch main does not hold are no release.
+fixture history "$(printf 'todoist %s\n' "${todoist_manifest}")"
+git -C "${work}/history/plugins" rm -q -r connectors
+mkdir -p "${work}/history/plugins/connectors/readwise"
+printf '{}\n' > "${work}/history/plugins/connectors/readwise/package.json"
+publish history 'no plugin yet'
+release history v0.0.8
+release history v0.0.1-rc1
+put history "$(printf 'todoist %s\n' "${todoist_manifest}")"
+publish history todoist
+release history v0.0.9
+git -C "${work}/history/plugins" checkout -q -b side
+put history "$(printf 'reader %s\n' "${reader_manifest}")"
+git -C "${work}/history/plugins" add -A
+commit history side
+release history v0.0.2
+git -C "${work}/history/plugins" checkout -q main
+put history "$(printf 'readwise %s\n' "${readwise_manifest}")"
+family history labels
+publish history 'readwise and labels'
+release history v0.0.10
+put history "$(printf 'reader %s\n' "${reader_manifest}")"
+family history later
+publish history 'reader and later'
+sync history
+check "a main past its latest release syncs" 0 "${status}"
+check "source.json names no tag for it" '  "tag": null' "$(grep '"tag"' "${work}/history/docs/src/generated/connectors/source.json")"
+check "a connector says the first release that held it" "- **Added in:** plugins release 0.0.9" "$(added connectors/todoist.md)"
+check "versions are ordered as versions, and a folder with no plugin.json is not the plugin" "- **Added in:** plugins release 0.0.10" "$(added connectors/readwise.md)"
+check "a connector in no release says so, whatever an unmerged tag holds" "- **Added in:** no plugins release yet" "$(added connectors/reader.md)"
+check "a family says the first release that held it" "- **Added in:** plugins release 0.0.10" "$(added plugins/labels.md)"
+check "a family in no release says so" "- **Added in:** no plugins release yet" "$(added plugins/later.md)"
+check "an untagged sync writes no version line" 0 "$(grep -cF '**Version:**' "${work}/history/docs/src/generated/plugins/labels.md" || true)"
+check "the stored lists hold the release" "reader=None readwise=0.0.10 todoist=0.0.9 labels=0.0.10 later=None" \
+  "$(python3 - "${work}/history/docs/src/generated/connectors/connectors.json" "${work}/history/docs/src/generated/plugins/families.json" <<'PY'
+import json, sys
+stored = json.load(open(sys.argv[1]))["connectors"] + json.load(open(sys.argv[2]))["families"]
+print(" ".join("%s=%s" % (p["name"], p["addedIn"]) for p in stored))
+PY
+)"
+synced="$(everything history)"
+status=0
+out="$(TMPDIR="${work}/tmp" MARFA_PLUGINS_ROOT="${work}/history/nowhere" bash "${work}/history/docs/scripts/sync-from-plugins.sh" --relink 2>&1)" || status=$?
+check "a relink keeps the release lines from the stored lists" "0 same" "${status} $([ "${synced}" = "$(everything history)" ] && echo same || echo changed)"
+
+# A stored list that does not say is refused, not read as "no release".
+python3 - "${work}/history/docs/src/generated/connectors/connectors.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+for connector in data["connectors"]:
+    del connector["addedIn"]
+json.dump(data, open(sys.argv[1], "w"))
+PY
+unsaid="$(everything history)"
+status=0
+out="$(TMPDIR="${work}/tmp" bash "${work}/history/docs/scripts/sync-from-plugins.sh" --relink 2>&1)" || status=$?
+check "a relink of a list that names no release stops" 1 "${status}"
+check "and says why" 1 "$(printf '%s' "${out}" | grep -cF 'has no addedIn for')"
+check "and changes nothing" "${unsaid}" "$(everything history)"
 
 # A family whose plugin.json has a connector section is both, not a second plugin.
 fixture both "$(printf 'reader %s\n' "${reader_manifest}")"
@@ -494,6 +585,15 @@ before="$(everything no-tag)"
 status=0
 out="$(TMPDIR="${work}/tmp" MARFA_PLUGINS_ROOT="${work}/no-tag/plugins" MARFA_PLUGINS_TAG=v9.9.9 bash "${work}/no-tag/docs/scripts/sync-from-plugins.sh" 2>&1)" || status=$?
 refuse "a tag that does not exist" no-tag "No tag v9.9.9"
+
+fixture shallow "${good}"
+publish_shallow="${work}/shallow"
+put shallow "$(printf '%s' "${good}" | sed 's/Sources\./Newer./')"
+publish shallow newer
+git clone -q --depth 1 "file://${publish_shallow}/origin.git" "${publish_shallow}/clone"
+before="$(everything shallow)"
+sync shallow "${publish_shallow}/clone"
+refuse "a shallow checkout" shallow "is a shallow checkout"
 
 fixture bad-arg "${good}"
 before="$(everything bad-arg)"

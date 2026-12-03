@@ -1,3 +1,4 @@
 - **Source:** `rss`, shown as RSS
 - **Types:** `rss.entry`, `rss.picture`
 - **Can carry changes back:** No
+- **Added in:** plugins release 0.0.14

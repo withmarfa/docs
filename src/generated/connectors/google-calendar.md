@@ -1,3 +1,4 @@
 - **Source:** `google-calendar`, shown as Google Calendar
 - **Types:** `google.calendar.calendar`, `google.calendar.event`
 - **Can carry changes back:** Yes, for `google.calendar.event`
+- **Added in:** plugins release 0.0.14
