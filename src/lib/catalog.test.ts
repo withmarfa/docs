@@ -1,10 +1,4 @@
-/**
- * Holds the Catalog tab to what marfa ships. Its type pages take their title,
- * description and example from the synced type catalog, so a type marfa adds,
- * renames or changes fails here until its page follows. The example is checked
- * the way a create request is: the type exists, every required field is there,
- * no field is one the type lacks, and each value fits its field's kind.
- */
+// Holds the Catalog to what marfa ships: a type marfa adds or changes fails until its page follows.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -64,16 +58,12 @@ const contractIndex: { chapters: Record<string, Record<string, string>> } = JSON
   readFileSync(path.join(ROOT, 'src/generated/contract-index.json'), 'utf8'),
 );
 
-/** What the request that creates an item may carry, from the API description. */
 const CREATE_KEYS = new Set<string>(
   Object.keys(spec.paths['/items'].post.requestBody.content['application/json'].schema.properties),
 );
-/** What the request that creates an edge may carry. */
 const EDGE_CREATE_KEYS = new Set<string>(
   Object.keys(spec.paths['/edges'].post.requestBody.content['application/json'].schema.properties),
 );
-
-// ── The example check ────────────────────────────────────────────────────
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // A date, or a date and a time with a zone, as the contract's `types/datetime-value` takes them.
@@ -95,7 +85,6 @@ function isUrl(value: string): boolean {
   }
 }
 
-/** Why a value does not fit a field's kind, or undefined if it does. */
 export function valueError(field: Pick<Field, 'type' | 'enum_values' | 'items_type' | 'status_values'>, value: unknown): string | undefined {
   switch (field.type) {
     case 'string':
@@ -143,7 +132,6 @@ export function valueError(field: Pick<Field, 'type' | 'enum_values' | 'items_ty
   }
 }
 
-/** What is wrong with an example item as the body of a create request. Empty if nothing is. */
 export function exampleErrors(types: CatalogType[], example: unknown): string[] {
   if (typeof example !== 'object' || example === null || Array.isArray(example)) return ['is not an object'];
   const body = example as Record<string, unknown>;
@@ -173,9 +161,6 @@ export function exampleErrors(types: CatalogType[], example: unknown): string[] 
   return errors;
 }
 
-// ── Reading a page ───────────────────────────────────────────────────────
-
-/** The JSON block under `## Example`, as text, or undefined if the page has none. */
 export function exampleBlock(page: string): string | undefined {
   const lines = page.split('\n');
   let fence: string | null = null;
@@ -203,7 +188,6 @@ export function exampleBlock(page: string): string | undefined {
   return undefined;
 }
 
-/** The problems with a page's example: a missing one, a malformed one, or one the catalog refuses. */
 export function pageExampleErrors(types: CatalogType[], page: string): string[] {
   const block = exampleBlock(page);
   if (block === undefined) return ['has no JSON block under "## Example"'];
@@ -221,19 +205,14 @@ function frontmatter(page: string): Record<string, unknown> {
   return (block ? parseYaml(block[1]) : {}) as Record<string, unknown>;
 }
 
-/**
- * The contract's generator turns an em dash into a colon, and a pair around an aside into parentheses.
- * This copy of the sync script's Python `plain` stays because a test in TypeScript cannot import it, and
- * what it must agree with is the description the sync wrote.
- */
+// A copy of the sync script's Python `plain` (a TypeScript test cannot import it): an em dash becomes a colon, and a pair around an aside becomes parentheses.
 function plain(text: string): string {
   const parts = text.split(/\s*—\s*/);
   if (parts.length === 3) return `${parts[0]} (${parts[1]})${/^[.,;:)]/.test(parts[2]) ? '' : ' '}${parts[2]}`;
   return parts.join(': ');
 }
 
-// The Types folder and the two families inside it are folder groups, which add nothing to a page's address.
-// The Edges and Connectors folders are real ones: each index page is the folder's, with a page for each edge type or connector beneath it.
+// The Types folders are folder groups that add nothing to a page's address; Edges and Connectors are real folders with an index page.
 const PAGES = (readdirSync(CATALOG_PAGES, { recursive: true }) as string[])
   .filter((file) => file.endsWith('.mdx'))
   .map((file) => ({
@@ -244,25 +223,18 @@ const PAGES = (readdirSync(CATALOG_PAGES, { recursive: true }) as string[])
   }));
 
 const TOP_LEVEL = catalog.types.filter((type) => !type.parent);
-/** A top-level type's page is its identifier without its family: `core.media` is `media`. */
 const slugOf = (type: CatalogType) => type.id.slice(type.id.indexOf('.') + 1);
 const CORE_TYPES = TOP_LEVEL.filter((type) => type.id.startsWith('core.'));
 const SYSTEM_TYPES = TOP_LEVEL.filter((type) => type.id.startsWith('system.'));
-/** Where a type's page belongs, for the message of a type that has none. */
 const missingPage = (type: CatalogType) =>
   `The catalog ships ${type.id} and no page covers it. Expected content/docs/catalog/(types)/(${type.id.split('.')[0]})/${slugOf(type)}.mdx, titled "${type.label}" with identifier ${type.id}, listed in that folder's meta.json and including src/generated/catalog/${type.id}.md.`;
 const CORE_SLUGS = CORE_TYPES.map(slugOf);
 const SYSTEM_SLUGS = SYSTEM_TYPES.map(slugOf);
-/** The pages that are not the page of one type Marfa ships, such as a plugin's family of common types. */
 const OTHER_PAGES = ['items', 'types', 'field-kinds', 'type-definition', 'tickets', 'edges', 'events', 'permissions', 'connectors'];
-/** The connectors Marfa ships, one page each beneath the Connectors page. */
 const CONNECTORS_DIR = 'connectors';
-// A connector's page is named for it, and the list comes from the plugins repository (scripts/sync-from-plugins.sh).
 const CONNECTOR_SLUGS = readConnectors(ROOT).map((connector) => connector.name);
-/** The edge types Marfa ships, one page each beneath the Edges page, named by the edge type's ID. */
 const EDGES_DIR = 'edges';
 const EDGE_SLUGS = catalog.edge_types.map((edge) => edge.id);
-/** Where the pages about types sit: in the Types folder, with the two families of types inside it. */
 const TYPES_DIR = '(types)';
 const TYPES_PAGES = ['types', 'type-definition', 'field-kinds', 'tickets'];
 
@@ -306,7 +278,6 @@ describe('the tab', () => {
     const typesMeta = readMeta(TYPES_DIR);
     const families = typesMeta.pages.filter((entry: string) => entry.startsWith('('));
     expect(families).toEqual(['(core)', '(system)']);
-    // The Types page is the folder's own page, named by `pagesIndex`, and the folder lists the rest.
     const inTypes = [typesMeta.pagesIndex, ...typesMeta.pages.filter((entry: string) => !entry.startsWith('('))];
     const inFamilies = families.flatMap((family: string) => readMeta(`${TYPES_DIR}/${family}`).pages as string[]);
     const edgesMeta = readMeta(EDGES_DIR);
@@ -453,7 +424,6 @@ describe('a system type page', () => {
 describe('the generated type tables', () => {
   const files = readdirSync(GENERATED).filter((file) => /^(core|system)\.[a-z]+\.md$/.test(file));
 
-  /** Each field row of each table, as its name and whether its Kind cell marks it required. */
   function fieldRows(text: string): [string, string][] {
     const rows: [string, string][] = [];
     let kind = -1;
@@ -510,7 +480,6 @@ describe('the edge type table', () => {
   const rows = lines.slice(2).map(cells);
   const edgesPage = PAGES.find((page) => page.slug === 'edges')!.text;
 
-  /** The contract's wording for an end of an edge type. */
   function wording(constraints: string[]): string {
     if (constraints[0] === '*') return 'Any type';
     return constraints
@@ -569,7 +538,6 @@ describe('the edge sections', () => {
     expect([...sections.keys()]).toEqual(catalog.edge_types.map((edge) => edge.id));
   });
 
-  /** The settings table of a section: setting to value. */
   function settings(section: string): Map<string, string> {
     const rows = section
       .split('\n\n')
@@ -724,7 +692,6 @@ describe('the example check', () => {
 
 describe('the Field kinds page', () => {
   const page = PAGES.find((candidate) => candidate.slug === 'field-kinds')!.text;
-  // A kind is a table row's first cell in the Kinds section; the other tables name keys and formats.
   const section = page.split(/^## Kinds$/m)[1]?.split(/^## /m)[0] ?? '';
   const kinds = [...section.matchAll(/^\|\s*`([a-z]+)`\s*\|/gm)].map((match) => match[1]);
 
@@ -742,9 +709,6 @@ describe('the Field kinds page', () => {
   });
 });
 
-// ── Links ────────────────────────────────────────────────────────────────
-
-// A link to a contract chapter, or to one rule in it.
 const RULE_LINK = /github\.com\/withmarfa\/marfa\/blob\/main\/conformance\/spec\/([a-z-]+)\.md(?:#([a-z0-9-]+))?/g;
 
 // The pages that set out rules name the chapters behind them in a footer, in place of a link on each rule.
@@ -774,7 +738,6 @@ describe('the links', () => {
     expect(missing).toEqual([]);
   });
 
-  /** A heading's id, as the site gives it. */
   const slug = (heading: string) => {
     const custom = /\s*\[#([^\]\s]+)\]$/.exec(heading);
     if (custom) return custom[1];
@@ -786,7 +749,6 @@ describe('the links', () => {
       .replace(/ /g, '-');
   };
 
-  /** The ids of the headings on a page, with those of the files it includes. */
   function headingIds(file: string): Set<string> | undefined {
     const absolute = path.join(ROOT, file);
     if (!existsSync(absolute)) return undefined;

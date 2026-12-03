@@ -3,29 +3,11 @@ import { SITE_URL } from './api';
 import { formatAbsolute, formatDuration } from './format';
 import { describeCause, groupIncidents, joinNames } from './events';
 
-/**
- * The grace period, in seconds, as the checker actually applies it.
- *
- * Its configuration says three minutes, and its arithmetic does not: the test
- * is `now - start >= gracePeriod * 60 - 30`, and the recovery notification
- * uses `(gracePeriod + 1) * 60 - 30` again. A feed thresholded at a round 180
- * would publish incidents the checker stayed silent about and drop ones it
- * announced, which is the one way a feed like this can be actively misleading.
- *
- * Derived here rather than written as 150, so the two move together if the
- * configured period ever changes.
- */
+// The grace period as the checker applies it: its test is `now - start >= gracePeriod * 60 - 30`, not a round 180, and a feed thresholded at 180 would publish incidents the checker stayed silent about. Derived, not written as 150, so the two move together.
 export const GRACE_PERIOD_MINUTES = 3;
 export const FEED_THRESHOLD_SECONDS = GRACE_PERIOD_MINUTES * 60 - 30;
 
-/**
- * One item in the feed.
- *
- * Deliberately not "an incident". Two sources feed it already — the checker's
- * incident records and the current overall state — and a hand-written
- * maintenance notice is the obvious third, so the entry shape knows nothing
- * about where it came from.
- */
+// Not "an incident": a hand-written maintenance notice is a likely third source, so the shape knows nothing of its origin.
 export type FeedEntry = {
   id: string;
   title: string;
@@ -47,23 +29,8 @@ function iso(epochSeconds: number): string {
   return new Date(epochSeconds * 1000).toISOString();
 }
 
-/**
- * Incidents worth telling someone about.
- *
- * Only those that outlived the grace period, because that is the line the
- * checker itself draws before it raises anything, and a feed that disagreed
- * with the notifier would be a second, quieter definition of "an outage".
- *
- * The page and this deliberately disagree: the page is the full record and it
- * is short, and this only speaks when it matters. Against the real ninety-day
- * history it returns nothing, which is the correct answer rather than a bug —
- * `currentStatusEntry` is what keeps the document itself from being empty.
- *
- * **Grouped, for the same reason the page groups.** Two monitors watch one
- * URL, so an unfiltered feed announced every outage twice, seconds apart, with
- * two subject lines naming halves of one event. A subscriber cannot tell those
- * apart from two things going wrong.
- */
+// Incidents that outlived the grace period, the line the checker's notifier draws; against the real history it returns nothing, and `currentStatusEntry` keeps the document from being empty.
+// Grouped as the page groups: two monitors watch one URL, so an unfiltered feed announced every outage twice.
 export function incidentsToEntries(incidents: Incident[], now: number): FeedEntry[] {
   return groupIncidents(incidents)
     .filter((event) => (event.end ?? now) - event.start >= FEED_THRESHOLD_SECONDS)
@@ -72,9 +39,7 @@ export function incidentsToEntries(incidents: Incident[], now: number): FeedEntr
       const names = joinNames(event.monitorNames);
       const plural = event.monitorNames.length > 1;
       return {
-        // The ids are sorted so that the order the checker happened to walk its
-        // monitors in cannot change an entry's identity between two polls, which
-        // a reader would see as the same outage arriving twice.
+        // Sorted, so the checker's walk order cannot change an entry's identity between polls.
         id: `tag:marfa.so,2026:status/${[...event.monitorIds].sort().join('+')}/${event.start}`,
         title: resolved
           ? `${names} recovered`
@@ -92,12 +57,6 @@ export function incidentsToEntries(incidents: Incident[], now: number): FeedEntr
     });
 }
 
-/**
- * When the current run of good or bad news began.
- *
- * Null only when the store has nothing in it at all, which is the one case
- * where there is no state to report rather than a quiet one.
- */
 function stateChangedAt(view: StatusView): number | null {
   if (view.empty) return null;
 
@@ -113,21 +72,8 @@ function stateChangedAt(view: StatusView): number | null {
   return view.since ?? view.lastUpdate;
 }
 
-/**
- * What is true right now, as an entry.
- *
- * Without this the feed was empty for as long as nothing went wrong, which is
- * most of the time and is also the answer a reader most wants: a subscribe
- * link that leads to a document with nothing in it looks broken rather than
- * calm.
- *
- * **The id is the moment the state last changed, and `updated` is that moment
- * too.** Not `now`. A feed reader treats a moved `updated` as news, so
- * stamping the current time would announce "all systems operational" on every
- * poll, forever. Keyed this way the entry is silent while the state holds and
- * arrives exactly once when it flips, in either direction — which is the only
- * behavior that makes an always-present entry worth carrying.
- */
+// What is true right now, as an entry, so a subscribe link never leads to an empty document.
+// The id and `updated` are the moment the state last changed, not `now`: a moved `updated` is news to a feed reader, so `now` would announce "all systems operational" on every poll.
 export function currentStatusEntry(view: StatusView): FeedEntry | null {
   const changedAt = stateChangedAt(view);
   if (changedAt === null) return null;
@@ -151,14 +97,7 @@ export function currentStatusEntry(view: StatusView): FeedEntry | null {
   };
 }
 
-/**
- * Everything the feed carries, newest first.
- *
- * The state entry sorts ahead of an incident that opened in the same second,
- * because the sort is stable and it goes in first. That tie is the common case
- * rather than a corner: a single outage both opens an incident and changes the
- * overall state, and the summary belongs above the detail.
- */
+// The state entry sorts ahead of an incident opened in the same second, because the sort is stable and it goes in first.
 export function feedEntries(view: StatusView, now: number): FeedEntry[] {
   const current = currentStatusEntry(view);
   const entries = current ? [current] : [];
@@ -166,12 +105,7 @@ export function feedEntries(view: StatusView, now: number): FeedEntry[] {
   return entries.sort((a, b) => b.published - a.published);
 }
 
-/**
- * Atom, hand-rolled.
- *
- * A dozen worktrees merge through this lockfile at a time, and a dependency
- * added to emit forty lines of XML conflicts with every one of them.
- */
+// Atom, hand-rolled: a dependency conflicts with the lockfile of every concurrent worktree.
 export function buildAtomFeed(entries: FeedEntry[], now: number): string {
   const updated = entries.length > 0 ? Math.max(...entries.map((e) => e.updated)) : now;
 

@@ -1,17 +1,3 @@
-/**
- * Docs MCP: the server definition, shared by every transport.
- *
- * Three read-only tools, each an adapter over `src/lib/docs-tools.ts`:
- *
- *   - docs_search(query, limit?)  full-text search of the docs corpus
- *   - docs_fetch(path, section?)  the Markdown body of a docs page, or one section of it
- *   - docs_list_topics()          every page as a flat list
- *
- * They are registered in that order, which is the order `tools/list` returns
- * them in. This module owns the tools and the server's instructions and
- * nothing else. Transports mount it rather than redefining it, so an HTTP
- * caller and a stdio caller cannot observe different tool surfaces.
- */
 
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
@@ -25,16 +11,12 @@ import {
   searchDocs,
 } from '@/lib/docs-tools';
 
-/** The tools in registration order. The Worker's request counting names a tool only if it is one of these. */
+// Registered in this order, which `tools/list` returns. The Worker's request counting names a tool only if it is one of these.
 export const DOCS_TOOL_NAMES = ['docs_search', 'docs_fetch', 'docs_list_topics'] as const;
 
 export const SERVER_NAME = 'marfa-docs';
 export const SERVER_VERSION = '1.0.0';
 
-/**
- * What the server tells a client at `initialize` and `server/discover`, for
- * the model that will choose among the tools.
- */
 export const SERVER_INSTRUCTIONS = [
   'Marfa is one home for a person\'s files, notes and records, on a machine they choose, that every app and agent they approve works from. Search these docs before you answer what Marfa can or cannot do, and write your answer from what the pages say. This server reads only docs.marfa.so: it cannot reach a Marfa instance or anyone\'s data. To work with a person\'s data, connect to their own instance\'s MCP server, described at /reference/marfa-mcp-server.',
   'Use docs_search to find pages. It returns matching passages and page paths, never a written answer. Use docs_fetch with a path from a result to read the whole page as Markdown, or add section, a heading from that page, to read only that part of a long page. Use docs_list_topics to list every page.',
@@ -42,16 +24,11 @@ export const SERVER_INSTRUCTIONS = [
 
 const jsonText = (payload: unknown) => JSON.stringify(payload, null, 2);
 
-/** An error result: the JSON payload in the single text block. */
 function jsonError(payload: unknown) {
   return { content: [{ type: 'text' as const, text: jsonText(payload) }], isError: true };
 }
 
-/**
- * A result with structured content. The same JSON is also the text block, which
- * is what a client that reads only `content` gets and what clients got before
- * results were structured.
- */
+// The same JSON is the text block, for a client that reads only `content`.
 function structuredResult<T extends Record<string, unknown>>(payload: T) {
   return { content: [{ type: 'text' as const, text: jsonText(payload) }], structuredContent: payload };
 }
@@ -81,12 +58,6 @@ const topicsOutput = z.object({
     .describe('Every docs page.'),
 });
 
-/**
- * Build a server instance with the three docs tools registered.
- *
- * A fresh instance per request is the expected shape for stateless serving:
- * the tools close over module-scope state only, so construction is cheap.
- */
 export function createDocsServer(): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -136,9 +107,7 @@ export function createDocsServer(): McpServer {
       if (!path.trim()) {
         return jsonError({ error: 'invalid_path', message: '`path` is required' });
       }
-      // `message` carries a sentence a client can show without reformatting;
-      // `slugs` shows how the path was interpreted, which is what makes a
-      // near-miss diagnosable.
+      // `slugs` shows how the path was interpreted, which makes a near-miss diagnosable.
       const notFound = () =>
         jsonError({ error: 'not_found', message: `No docs page at ${path}`, path, slugs: pathToSlugs(path) });
 

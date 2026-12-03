@@ -2,22 +2,8 @@ import type { ReactNode } from 'react';
 import { createOpenAPIPage } from 'fumadocs-openapi/ui';
 import { ResponseBody, ResponseExamples } from './response-codes';
 
-// Non-RSC (TanStack Start) client renderer for an OpenAPI operation. Fed the
-// serializable payload from `page.data.getOpenAPIPageProps()` in the loader.
-//
-// We override the operation layout via the supported `content.renderOperationLayout`
-// option. fumadocs-openapi's default makes the detail column `flex-1`, so it grows
-// unbounded as the layout widens and the body text gets too wide on large screens.
-// Capping it at a readable width here — independent of the overall page width —
-// pins the code rail to the right and keeps the prose at a comfortable measure.
-//
-// Slot order: the operation description renders directly under the page heading,
-// above the request playground — so an endpoint page opens with a sentence of
-// context like every other page, not straight into the POST block. Otherwise the
-// order mirrors fumadocs-openapi's default; keep it in sync when bumping the
-// package (a new slot won't appear automatically).
-// The [1fr | 680px | 1fr] grid shared by operation and webhook pages, so both
-// centre their body like a narrative page and keep the code rail on the right.
+// The default operation layout's detail column is `flex-1` and grows without bound; this caps it at a readable width with the code rail on the right.
+// Slot order mirrors fumadocs-openapi's default, except the description sits under the heading; keep it in sync when bumping the package, since a new slot will not appear by itself.
 function CentredLayout({ main, rail }: { main: ReactNode; rail: ReactNode }) {
   return (
     <div className="@container flex flex-col gap-y-4 @5xl:grid @5xl:grid-cols-[minmax(0,1fr)_minmax(0,680px)_minmax(0,1fr)] @5xl:items-start @5xl:gap-x-12">
@@ -32,16 +18,13 @@ function CentredLayout({ main, rail }: { main: ReactNode; rail: ReactNode }) {
 }
 
 export const APIPage = createOpenAPIPage({
-  // The restore action takes a raw gzip archive as its body, a media type the
-  // renderer does not know. Without an adapter the whole page throws.
+  // The restore action takes a raw gzip archive, a media type the renderer does not know; without an adapter the page throws.
   mediaAdapters: {
     'application/gzip': {
       encode: ({ body }) => body as BodyInit,
       generateExample: () => undefined,
     },
   },
-  // The package draws no "Response body" section: `ResponseBody` takes its place
-  // in both layouts, with the success codes as tabs and the errors in one select.
   showResponseSchema: false,
   content: {
     renderResponseTabs: ({ tabs }) => <ResponseExamples tabs={tabs} />,

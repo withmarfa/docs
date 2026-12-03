@@ -4,19 +4,8 @@ import { asksAboutARelease, createSearchServer, searchDocs } from './docs-tools'
 import changelog from '@/generated/changelog.json';
 import { source } from '@/lib/source';
 
-/**
- * Each row is a query a reader or an agent might type, and the page or pages
- * that answer it. A query passes when one of its pages is among the first three
- * hits. A row lists more than one page only where more than one page really
- * answers the query; a row with one page pins that page.
- *
- * A failure here means a page dropped out of the first three for a query a
- * reader types. Fix the page (name the idea in plain words where it is
- * explained) or the tuning in `docs-tools.ts`, and change a row only when the
- * answer to the query has moved to another page.
- */
+// A query passes when one of its pages is among the first three hits; a row lists more than one page only where more than one really answers. On a failure fix the page or the tuning in `docs-tools.ts`, and change a row only when the answer has moved.
 const EXPECTED: [query: string, pages: string[]][] = [
-  // Ideas an outside reader names differently from the docs.
   ['optimistic concurrency', ['/build/versions']],
   ['etag', ['/build/versions']],
   ['If-Match header', ['/build/versions']],
@@ -25,7 +14,6 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['delete vs purge', ['/build/items-and-types']],
   ['soft delete trash', ['/build/items-and-types']],
 
-  // Errors, headers and writes.
   ['409', ['/reference/errors']],
   ['version_conflict', ['/reference/errors', '/build/write-safely']],
   ['type_not_permitted', ['/reference/errors']],
@@ -39,17 +27,14 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['retry-after', ['/build/connector-without-the-kit', '/build/keep-in-sync']],
   ['CORS', ['/run/settings', '/reference/instance-settings']],
 
-  // Reading and listing.
   ['pagination cursor', ['/reference/api', '/build/list-filter-search']],
   ['next_cursor', ['/build/list-filter-search', '/reference/api']],
   ['list items by tag', ['/build/list-filter-search', '/use/command-line']],
   ['filter items by property', ['/build/list-filter-search']],
 
-  // Webhooks and connectors.
   ['webhook signature', ['/build/connector-without-the-kit', '/build/receive-webhooks']],
   ['hmac', ['/build/receive-webhooks']],
 
-  // Sign-in, keys and the command line.
   ['oauth device flow', ['/build/connect-an-app']],
   ['marfa login', ['/reference/cli', '/run/sign-in-as-the-owner', '/run/troubleshooting/credentials-and-access']],
   ['create type scaffold', ['/reference/cli', '/build/define-a-type']],
@@ -65,7 +50,6 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['edge type', ['/build/edges', '/catalog/edges']],
   ['edge_cycle', ['/build/edges', '/reference/errors']],
 
-  // Running an instance.
   ['environment variables', ['/run/settings', '/reference/instance-settings']],
   ['docker compose', ['/run/install', '/run/run-on-a-server']],
   ['back up to a bucket', ['/run/back-up-and-restore']],
@@ -78,11 +62,9 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['how do I back up my data', ['/run/back-up-and-restore', '/run/export-and-restore']],
   ['restore', ['/run/back-up-and-restore', '/run/restore-a-backup', '/run/export-and-restore']],
 
-  // Files.
   ['blob upload', ['/build/files-upload-download', '/reference/api/blobs/uploadBlob']],
   ['attach a file to a note', ['/build/files-upload-download']],
 
-  // A dotted type key, and a word that is the end of one.
   ['core.task', ['/catalog/task']],
   ['note', ['/catalog/note']],
   ['core.note', ['/catalog/note']],
@@ -97,18 +79,13 @@ const EXPECTED: [query: string, pages: string[]][] = [
   // `/use/from-an-agent` says an agent reads before it writes but never says "overwrite", so the pages that do answer come first.
   ["can't overwrite", ['/build/versions', '/build/write-safely']],
 
-  // A question in a reader's own words, answered by one of the pages that explains it.
   ['install the cli', ['/reference/cli', '/quickstart']],
   ['tables', ['/build/tables', '/catalog/table']],
   ['edge types', ['/build/edges', '/catalog/edges']],
   ['permissions', ['/catalog/permissions', '/build/access']],
 ];
 
-/**
- * Queries a reader brings as a task or a name, and the page that must come first: the guide for the task, not a
- * reference page, an SDK page or the page for one API operation that repeats the word. A query passes when its
- * first hit is one of its pages.
- */
+// Task or name queries where the guide for the task must be the first hit, not a reference, SDK or operation page repeating the word.
 const FIRST: [query: string, pages: string[]][] = [
   ['backup', ['/run/back-up-and-restore']],
   ['back up', ['/run/back-up-and-restore']],
@@ -144,10 +121,7 @@ const FIRST: [query: string, pages: string[]][] = [
   ['webhooks', ['/build/receive-webhooks']],
 ];
 
-/**
- * Queries that ask about a release. The changelog answers them, so it is not
- * moved to the end of the results: it comes first.
- */
+// Release queries: the changelog answers them and is not moved to the end.
 const RELEASE_QUERIES = [
   'what is new in marfa',
   'latest release',
@@ -155,7 +129,6 @@ const RELEASE_QUERIES = [
   'breaking changes',
 ];
 
-/** A query by version number, which only the page's releases can answer, so it exists once a release has been synced. */
 const releaseTag = (changelog as { tag: string }[])[0]?.tag;
 const VERSION_QUERIES = releaseTag ? [releaseTag, releaseTag.slice(1), `version ${releaseTag.slice(1)}`, `what changed in ${releaseTag.slice(1)}`] : [];
 
@@ -229,7 +202,6 @@ describe('a query that names a page', () => {
 });
 
 describe('ties', () => {
-  /** A repeatable shuffle (Fisher-Yates over a small seeded generator), so a failure can be run again. */
   function shuffled<T>(items: T[], seed: number): T[] {
     const out = [...items];
     let state = seed;

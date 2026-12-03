@@ -1,19 +1,8 @@
-/**
- * The Changelog page's release notes. `scripts/sync-changelog.ts` writes the
- * releases to `src/generated/changelog.json`; this module reads their notes
- * and writes the page's Markdown copy and search rows. It imports nothing from
- * the site so that `source.config.ts` can use it.
- *
- * The notes have a fixed shape, which an agent writes after each release: a
- * one-sentence summary, an optional `**Breaking:**` paragraph, a `###` section
- * for each part that changed, and a `**Full changelog:**` link. The parser
- * accepts any Markdown of that kind and never rewrites it.
- */
+// Reads `src/generated/changelog.json` (written by `scripts/sync-changelog.ts`) into the Changelog page's Markdown copy and search rows. Imports nothing from the site so `source.config.ts` can use it.
+// Notes shape: a summary sentence, an optional `**Breaking:**` paragraph, `###` parts, a `**Full changelog:**` link.
 
-/** The parts a release's notes name, in the order the notes list them. */
 export const PARTS = ['Server', 'CLI', 'Core', 'TypeScript SDK', 'Swift SDK'] as const;
 
-/** A release as `src/generated/changelog.json` holds it. */
 export interface Release {
   tag: string;
   publishedAt: string;
@@ -34,25 +23,18 @@ export type Block =
 
 export interface ListItem {
   inline: Inline[];
-  /** A list nested under the item. */
   children: Block[];
 }
 
 export interface Notes {
-  /** What the release changed for a person: everything before the Breaking paragraph, or before the first part when there is none. */
   summary: Block[];
-  /** From the paragraph that starts `**Breaking:**` to the first part, so a list after it stays with it. Empty when the release breaks nothing. */
   breaking: Block[];
   parts: { name: string; blocks: Block[] }[];
-  /** The address the `**Full changelog:**` line names, or `null`. */
   fullChangelog: string | null;
 }
 
-// ── Inline Markdown ─────────────────────────────────────────────────────
-
 const TOKEN = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|(https?:\/\/[^\s<>)]*[^\s<>).,;:!?])/g;
 
-/** Code, bold, links and bare addresses, which is all the notes use. Anything else stays as text. */
 export function parseInline(text: string): Inline[] {
   const nodes: Inline[] = [];
   let last = 0;
@@ -68,12 +50,9 @@ export function parseInline(text: string): Inline[] {
   return nodes;
 }
 
-/** The text of inline nodes with no markup. */
 export function plainText(nodes: Inline[]): string {
   return nodes.map((node) => (node.type === 'text' || node.type === 'code' ? node.value : plainText(node.children))).join('');
 }
-
-// ── Blocks ──────────────────────────────────────────────────────────────
 
 const BULLET = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
@@ -92,20 +71,17 @@ function parseList(lines: string[], start: number): [Block, number] {
     if (!match || indentOf(lines[i]) !== base) break;
     let text = match[3].trim();
     i++;
-    // A wrapped item continues on indented lines.
     while (i < lines.length && lines[i].trim() !== '' && !BULLET.test(lines[i]) && !FENCE.test(lines[i]) && indentOf(lines[i]) > base) {
       text += ` ${lines[i].trim()}`;
       i++;
     }
     const item: ListItem = { inline: parseInline(text), children: [] };
-    // A deeper bullet starts a nested list.
     while (i < lines.length && BULLET.test(lines[i]) && indentOf(lines[i]) > base) {
       const [nested, next] = parseList(lines, i);
       item.children.push(nested);
       i = next;
     }
     items.push(item);
-    // A blank line between items keeps the list going; anything else ends it.
     let peek = i;
     while (peek < lines.length && lines[peek].trim() === '') peek++;
     if (peek < lines.length && BULLET.test(lines[peek]) && indentOf(lines[peek]) === base) i = peek;
@@ -113,7 +89,6 @@ function parseList(lines: string[], start: number): [Block, number] {
   return [{ type: 'list', ordered, items }, i];
 }
 
-/** Paragraphs, bullet lists (nested ones too) and fenced code. */
 export function parseBlocks(lines: string[]): Block[] {
   const blocks: Block[] = [];
   let i = 0;
@@ -151,12 +126,9 @@ export function parseBlocks(lines: string[]): Block[] {
   return blocks;
 }
 
-// ── Release notes ───────────────────────────────────────────────────────
-
 const HEADING = /^#{2,3}\s+(.+?)\s*#*\s*$/;
-/** `**Full changelog:** <address>` or `**Full changelog:** [text](<address>)`, which is what GitHub's generated notes write. */
+// GitHub's generated notes write either form.
 const FULL_CHANGELOG = /^\*\*Full changelog:?\*\*:?\s*(?:\[[^\]]*\]\((\S+)\)|(\S+))\s*$/i;
-/** A line that starts the Breaking paragraph. */
 const BREAKING_LINE = /^\s*\*\*breaking:?\*\*/i;
 
 function isBreaking(block: Block): boolean {
@@ -165,7 +137,6 @@ function isBreaking(block: Block): boolean {
   return first?.type === 'strong' && /^breaking:?$/i.test(plainText(first.children).trim());
 }
 
-/** The notes of one release, split into its summary, Breaking paragraphs, parts and Full changelog link. */
 export function parseNotes(body: string): Notes {
   const sections: { name: string | null; lines: string[] }[] = [{ name: null, lines: [] }];
   let fullChangelog: string | null = null;
@@ -196,35 +167,26 @@ export function parseNotes(body: string): Notes {
   };
 }
 
-/** The part names across releases that the filter offers: the known parts in their order, then any other. */
 export function partsOf(notes: Notes[]): string[] {
   const names = new Set(notes.flatMap((n) => n.parts.map((part) => part.name)));
   const known = PARTS.filter((name) => names.has(name));
   return [...known, ...[...names].filter((name) => !(PARTS as readonly string[]).includes(name))];
 }
 
-// ── The page ────────────────────────────────────────────────────────────
-
-/** A release's date as the page shows it: `October 31, 2026`. */
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 }
 
-/** The id of a release's heading, which is what Fumadocs makes of the same text: `v0.0.51` becomes `v0051`. */
+// The id Fumadocs makes of the same text: `v0.0.51` becomes `v0051`.
 export function headingId(tag: string): string {
   return tag.toLowerCase().replace(/[^a-z0-9_ -]/g, '').replace(/ /g, '-');
 }
 
-/** The "On this page" entries for the releases, which the page's headings cannot supply because a component draws them. */
 export function releaseToc(releases: Release[]): { title: string; url: string; depth: number }[] {
   return releases.map((release) => ({ title: release.tag, url: `#${headingId(release.tag)}`, depth: 2 }));
 }
 
-/**
- * The Markdown copy of the page's releases, which agents read. Every release
- * and every line of its notes is kept; only a heading above level 3 moves
- * down, so that no notes heading outranks the release's own.
- */
+// Only a heading above level 3 moves down, so no notes heading outranks the release's own.
 export function changelogMarkdown(releases: Release[]): string {
   return releases
     .map((release) => {
@@ -250,12 +212,7 @@ export function changelogMarkdown(releases: Release[]): string {
 // while a link whose text holds one is still matched as a link.
 const DOCS_LINK_OR_CODE = /\[((?:`[^`]*`|[^\]`])*)\]\(https:\/\/docs\.marfa\.so(\/[^\s)]*)\)|`[^`]*`/g;
 
-/**
- * Older notes link pages the site has since removed. The page shows such a
- * link as its text, so the Markdown copy does the same: a Markdown link to a
- * docs address that is not in `pages` becomes its text. Code spans and fenced
- * code stay as written.
- */
+// Older notes link removed pages; the page shows such a link as its text, so the Markdown copy does too.
 export function unlinkMissingPages(markdown: string, pages: ReadonlySet<string>): string {
   let fence: string | null = null;
   return markdown
@@ -279,11 +236,7 @@ export function unlinkMissingPages(markdown: string, pages: ReadonlySet<string>)
     .join('\n');
 }
 
-// ── Search ──────────────────────────────────────────────────────────────
-
-/** A passage of the page's text for the search index: the words of one block, or of one item with the part it belongs to. */
 export interface IndexRow {
-  /** The id of the release's heading, which the passage's search result links to. */
   heading: string;
   content: string;
 }
@@ -303,12 +256,7 @@ function blockTexts(block: Block): string[] {
   }
 }
 
-/**
- * The text of the releases as search passages. The page draws its releases from
- * a data file, so its MDX holds nothing to index; these are what a reader
- * could find there: each release's version and date, its summary and Breaking
- * paragraphs, and each change under the part it names.
- */
+// The page draws its releases from data, so its MDX has nothing to index.
 export function releaseRows(releases: Release[]): IndexRow[] {
   return releases.flatMap((release) => {
     const heading = headingId(release.tag);
@@ -322,7 +270,6 @@ export function releaseRows(releases: Release[]): IndexRow[] {
   });
 }
 
-/** The part of an MDX syntax tree node that the search step reads. */
 interface TreeNode {
   type: string;
   name?: string | null;
@@ -330,13 +277,7 @@ interface TreeNode {
   data?: object;
 }
 
-/**
- * A remark plugin that puts the releases into the Changelog page's search
- * index. Fumadocs indexes the text of each page's MDX, and `<Changelog />` has
- * no text there. Fumadocs's structure step reads `data.structuredData` from a
- * node it stringifies, so the step runs after this one and takes the rows from
- * the component's node. The page itself is unchanged.
- */
+// Fumadocs indexes each page's MDX text and `<Changelog />` has none. Runs before its structure step, which reads `data.structuredData` from the stringified node.
 export function remarkChangelogIndex(read: () => Release[]) {
   return () => {
     let rows: IndexRow[] | undefined;

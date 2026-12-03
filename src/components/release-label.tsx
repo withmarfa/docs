@@ -2,9 +2,7 @@ import type { ComponentProps } from 'react';
 import Link from 'fumadocs-core/link';
 import release from '@/generated/marfa-release.json';
 
-// The Marfa release these docs describe. The version comes from the
-// monorepo's latest tag (scripts/sync-from-marfa.sh), because the API
-// description's version is the contract version, not the product version.
+// The version comes from the monorepo's latest tag, because the API description's version is the contract version.
 export function ReleaseLabel() {
   return (
     <Link
@@ -16,9 +14,6 @@ export function ReleaseLabel() {
   );
 }
 
-// The way back to withmarfa.com: the Marfa mark, small and gray, at the end
-// of the release line, darkening on hover. The tile takes the text color and
-// the arrow is cut out of it in the canvas color, as on the website.
 function WebsiteLink() {
   return (
     <a
@@ -49,11 +44,7 @@ function WebsiteLink() {
   );
 }
 
-// Fumadocs hides the default sidebar footer on desktop, so a plain footer node
-// only ever shows in the phone menu. This function form renders the label and
-// the website link in a row of their own, visible at every width, and keeps
-// the default footer (icon links and theme switch in the phone menu) beneath
-// it.
+// Fumadocs hides the default sidebar footer on desktop; this function form shows the label at every width and keeps the default footer beneath it.
 export function SidebarFooter(props: ComponentProps<'div'>) {
   return (
     <>

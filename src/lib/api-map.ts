@@ -1,12 +1,4 @@
-/**
- * The API map on /reference/api: every operation in the API description,
- * grouped by tag and the tags gathered into a few areas. The component draws
- * it and `source.config.ts` writes the same map into the page's Markdown copy,
- * so both come from `openapi.json` and neither is written by hand.
- *
- * This module imports no JSON and nothing from `@/`, because `source.config.ts`
- * loads it outside Vite: callers pass the description and the areas in.
- */
+// Imports no JSON and nothing from `@/`, because `source.config.ts` loads it outside Vite.
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
@@ -22,9 +14,7 @@ export type Spec = {
 export type Areas = { areas: { name: string; tags: string[] }[] };
 
 export type MapOperation = {
-  /** `GET`, `POST` and so on, or `WEBHOOK` for a request Marfa sends. */
   method: string;
-  /** The path, or the webhook's name for a webhook, which has none. */
   path: string;
   title: string;
   href: string;
@@ -34,13 +24,11 @@ export type MapOperation = {
 export type MapGroup = { name: string; description: string; href: string; operations: MapOperation[] };
 export type MapArea = { name: string; groups: MapGroup[]; count: number };
 
-/** A tag's folder in the reference, as fumadocs-openapi names it: lowercase, hyphens for spaces. */
+// A tag's folder in the reference, as fumadocs-openapi names it.
 export const tagSlug = (name: string) => name.replace(/\s+/g, '-').toLowerCase();
 
-/** The address of an operation's page. */
 export const operationHref = (tag: string, operationId: string) => `/reference/api/${tagSlug(tag)}/${operationId}`;
 
-/** Every operation in the description, paths first and then webhooks, with the tag it is filed under. */
 function operations(spec: Spec): (MapOperation & { tag: string; id: string })[] {
   const found: (MapOperation & { tag: string; id: string })[] = [];
   const read = (entries: Record<string, PathItem> | undefined, webhook: boolean) => {
@@ -66,7 +54,6 @@ function operations(spec: Spec): (MapOperation & { tag: string; id: string })[] 
   return found;
 }
 
-/** The tags of the description that no area holds, and the area tags it doesn't have. */
 export function unmappedTags(spec: Spec, areas: Areas): { missing: string[]; unknown: string[]; repeated: string[] } {
   const declared = new Set([...(spec.tags ?? []).map((tag) => tag.name), ...operations(spec).map((op) => op.tag)]);
   const placed = areas.areas.flatMap((area) => area.tags);
@@ -77,11 +64,7 @@ export function unmappedTags(spec: Spec, areas: Areas): { missing: string[]; unk
   };
 }
 
-/**
- * The map: each area in the order `areas` lists it, its groups in that order,
- * and each group's operations in its tag's `x-operation-order`. An operation
- * the order leaves out goes last, as it does in the sidebar.
- */
+// An operation the order leaves out goes last, as it does in the sidebar.
 export function buildApiMap(spec: Spec, areas: Areas): MapArea[] {
   const all = operations(spec);
   const tags = new Map((spec.tags ?? []).map((tag) => [tag.name, tag]));
@@ -106,14 +89,8 @@ export function buildApiMap(spec: Spec, areas: Areas): MapArea[] {
 
 const plural = (count: number) => `${count} ${count === 1 ? 'operation' : 'operations'}`;
 
-/** Link text with backslashes and any bracket that would end it escaped. */
 const linkText = (text: string) => text.replace(/[\\[\]]/g, '\\$&');
 
-/**
- * The map as the Markdown copy writes it: an area in bold, then each group with
- * its description, and under it each operation's method and path linked to its
- * page. Agents read this copy, so it holds every operation the page draws.
- */
 export function apiMapMarkdown(map: MapArea[]): string {
   return map
     .map((area) => {

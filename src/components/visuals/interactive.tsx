@@ -1,25 +1,12 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type ToggleEvent } from 'react';
 
-/**
- * The controls an interactive figure has: a row of buttons, and at most one
- * menu at its right. In a narrow figure the menu always sits on its own line
- * under the buttons, so the layout never depends on the choice. The buttons
- * never wrap; when they can't fit, their row scrolls sideways. A figure opens
- * with a choice already made and always has one, so it needs no label, no
- * prompt and no reset.
- */
 export function Controls({ children }: { children: ReactNode }) {
   return <div className="marfa-ix-controls">{children}</div>;
 }
 
 export type Option<T extends string> = { id: T; label: ReactNode };
 
-/**
- * Buttons of which exactly one is pressed. Each says what it does, so the
- * group's name is for assistive technology only. Pressing one changes only
- * which is filled, never a button's size.
- */
 export function Choices<T extends string>({
   label,
   options,
@@ -48,24 +35,13 @@ export function Choices<T extends string>({
   );
 }
 
-/** The space a menu's list keeps from the edge of the viewport. */
 const EDGE = 8;
 
-/**
- * Where a menu's list starts: at its button's left edge, moved left as far as
- * it needs to end inside the viewport, and never past the viewport's left edge.
- */
 export function menuLeft(buttonLeft: number, listWidth: number, viewportWidth: number): number {
   return Math.max(EDGE, Math.min(buttonLeft, viewportWidth - EDGE - listWidth));
 }
 
-/**
- * A second choice, as a compact menu. Its button is always as wide as its
- * longest option, so choosing one moves nothing. The list opens in the top
- * layer as a popover, which the scrolling row can't clip; it closes on a
- * click outside, on Escape, on a choice and when the page scrolls, and
- * Escape or a choice puts focus back on the button.
- */
+// The list opens as a popover in the top layer, which the scrolling button row cannot clip.
 export function Menu<T extends string>({
   label,
   options,
@@ -94,9 +70,7 @@ export function Menu<T extends string>({
     };
   }, [open]);
 
-  // Placed under the button and at least as wide. The list has no width until
-  // it is shown, so it is kept inside the viewport in the next frame, which
-  // comes before it is first painted.
+  // The list has no width until shown, so it is kept inside the viewport in the next frame, before first paint.
   function place(event: ToggleEvent<HTMLDivElement>) {
     if (event.newState !== 'open' || !button.current || !list.current) return;
     const rect = button.current.getBoundingClientRect();
@@ -201,7 +175,6 @@ export function Menu<T extends string>({
   );
 }
 
-/** Text with `code` spans between backticks, drawn as inline code. */
 export function Inline({ text }: { text: string }) {
   return (
     <>
@@ -210,11 +183,6 @@ export function Inline({ text }: { text: string }) {
   );
 }
 
-/**
- * One of several things in the same place, all laid in one grid cell so the
- * place is as wide and as tall as the largest. Changing the current one
- * changes nothing around it.
- */
 export function Swap<T extends string>({
   values,
   current,
@@ -235,11 +203,6 @@ export function Swap<T extends string>({
   );
 }
 
-/**
- * The sentence under the controls that says what the current choice shows,
- * in plain text with `code` spans. It is as tall as the longest message at
- * any width, and a screen reader hears the current one announced.
- */
 export function Result<T extends string>({ messages, current }: { messages: Record<T, string>; current: T }) {
   const values = Object.fromEntries(
     (Object.keys(messages) as T[]).map((key) => [key, <Inline key={key} text={messages[key]} />]),

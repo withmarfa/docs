@@ -3,7 +3,6 @@ import { useState, type ReactNode } from 'react';
 import { Arrow, Box, Figure } from './figure';
 import { Choices, Controls, Result, Swap } from './interactive';
 
-/** The three items the figure draws: a note, its child note and a book it is about. */
 export type ItemId = 'note' | 'child' | 'book';
 
 export type OnDelete = 'cascade' | 'orphan';
@@ -16,7 +15,6 @@ export const items: Record<ItemId, Item> = {
   book: { id: 'book', title: 'Book', type: 'core.media.book' },
 };
 
-/** The note's two edges, drawn from it. `onDelete` is the edge type's `cascade_on_delete`. */
 export const edges: readonly { type: string; onDelete: OnDelete; to: ItemId }[] = [
   { type: 'parent-of', onDelete: 'cascade', to: 'child' },
   { type: 'about', onDelete: 'orphan', to: 'book' },
@@ -28,14 +26,7 @@ export const choices: readonly { id: ItemId; label: string }[] = [
   { id: 'book', label: 'Bin the book' },
 ];
 
-/**
- * What trashing one item does to the others. A cascading edge, which only
- * `parent-of` is among the shipped types, takes its to item into the bin with
- * its from item, at every depth (`items/trash-cascade`), and never the other way,
- * because the walk follows outbound edges only. An edge that orphans leaves the
- * other end active, whichever end is trashed, and the edge stays
- * (`edges/orphan-shipped`).
- */
+// Facts from marfa's conformance: items/trash-cascade (the walk follows outbound edges only) and edges/orphan-shipped.
 export function trashed(root: ItemId): ItemId[] {
   return root === 'note' ? ['note', 'child'] : [root];
 }
@@ -64,12 +55,6 @@ function ItemBox({ item, root }: { item: Item; root: ItemId }) {
   );
 }
 
-/**
- * One note with a child note and a book, and what trashing each of them does
- * to the others: the `parent-of` edge cascades and the `about` edge orphans.
- * It opens with the note in the bin. Only highlights, borders and text
- * change, so the layout never moves.
- */
 export function BinCascade({ caption }: { caption?: ReactNode }) {
   const [root, setRoot] = useState<ItemId>('note');
 

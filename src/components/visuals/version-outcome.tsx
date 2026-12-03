@@ -1,14 +1,8 @@
 import type { ReactNode } from 'react';
 import { Box, Figure } from './figure';
 
-/** What Marfa does with the write. */
 export type Outcome = 'merged' | 'conflict' | 'copy';
 
-/**
- * The three cases. You read a note at version 3 and send a new body. Another
- * app changed the note's title meanwhile, or its body; in the last case you
- * send your write with `conflict=auto`.
- */
 export type Case = 'title' | 'body' | 'auto';
 
 export const cases: readonly { id: Case; label: ReactNode }[] = [
@@ -24,26 +18,13 @@ export const cases: readonly { id: Case; label: ReactNode }[] = [
   },
 ];
 
-/**
- * If the other app left the body alone, nothing collides and both changes
- * stand (`versions/merge-stale`); a title your write doesn't carry never
- * collides (`versions/collision-omitted`). If it changed the body, a plain
- * write is refused `409 version_conflict` (`versions/stale-collision`), and
- * a write sent with `conflict=auto` is settled by the type's merge policy:
- * `core.note` keeps both copies of its `body`, so the note keeps the body it
- * holds and yours goes into a conflicted copy (`versions/auto-keep-both`,
- * `versions/copy-written`).
- */
+// Facts from marfa's conformance: versions/merge-stale, collision-omitted, stale-collision, auto-keep-both, copy-written and refused-keeps-history.
 export function outcome(current: Case): Outcome {
   return current === 'title' ? 'merged' : current === 'body' ? 'conflict' : 'copy';
 }
 
 const theirs = 'Theirs';
 
-/**
- * What Marfa answers and what the note and a conflicted copy hold after. A
- * refused write changes nothing (`versions/refused-keeps-history`).
- */
 export function answer(current: Case) {
   const result = outcome(current);
   return {
@@ -54,11 +35,6 @@ export function answer(current: Case) {
   };
 }
 
-/**
- * The three cases side by side, each with what Marfa answers and what the
- * note holds after. The accent marks the one thing the page is about, where
- * your body ends up; the refused write is dashed.
- */
 export function VersionOutcome({ caption }: { caption?: ReactNode }) {
   return (
     <Figure

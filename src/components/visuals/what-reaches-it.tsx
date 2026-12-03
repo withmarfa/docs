@@ -4,10 +4,6 @@ import { Arrow, Box, Branches, Chip, Figure, Flow, Group } from './figure';
 
 type Layer = { title: string; subtitle: string; icon: LucideIcon };
 
-/**
- * What a native client is built on, top to bottom: the Swift SDK or the CLI,
- * over the Rust core that sends their requests and can keep a working copy.
- */
 export const native: { clients: readonly Layer[]; core: Layer } = {
   clients: [
     { title: 'Swift SDK', subtitle: 'In an iPhone or Mac app', icon: Monitor },
@@ -16,19 +12,11 @@ export const native: { clients: readonly Layer[]; core: Layer } = {
   core: { title: 'Rust core', subtitle: 'Sends requests, and can keep a working copy', icon: Cpu },
 };
 
-/** An online client sends each request itself, usually through the TypeScript SDK. */
 export const online: Layer = { title: 'TypeScript SDK', subtitle: 'In connectors, scripts and apps', icon: Package };
 
-/** Where every request arrives, and what the instance keeps its data in. */
 export const api: Layer = { title: 'HTTP API', subtitle: 'Every request carries a credential', icon: Globe };
 export const keeps = ['One SQLite database', 'A folder of files'] as const;
 
-/**
- * Everything that reaches an instance, drawn as the layers a request passes
- * through: a native client's SDK or the CLI over the Rust core, or an online
- * client's TypeScript SDK, then the HTTP API, then the instance. After the
- * architecture drawing in withmarfa/marfa's README.
- */
 export function WhatReachesIt({ caption }: { caption?: ReactNode }) {
   return (
     <Figure label="What reaches an instance: native and online clients, through the HTTP API" caption={caption} className="marfa-wr">

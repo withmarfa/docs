@@ -6,7 +6,6 @@ import areas from '@/lib/api-map-areas.json';
 import { buildApiMap, type MapArea, type Spec } from '@/lib/api-map';
 import { ApiMethod, parseApiMethod } from './api-method';
 
-/** A tag's description, with its code spans drawn as code. */
 function Description({ text }: { text: string }) {
   return (
     <>
@@ -15,7 +14,6 @@ function Description({ text }: { text: string }) {
   );
 }
 
-/** A path that may break after each slash, with its parameters quieter than the fixed segments. */
 function Path({ path }: { path: string }) {
   const parts: ReactNode[] = [];
   path.split('/').forEach((segment, index) => {
@@ -34,14 +32,7 @@ function Path({ path }: { path: string }) {
   return <code className="marfa-apimap-path">{parts}</code>;
 }
 
-/**
- * Every operation of the HTTP API on one figure: an area for each part of
- * Marfa, a group for each tag, and a row for each operation that opens its
- * page. A group opens on a press to show its rows, and the server render holds
- * every row, so the links are there without script. With script, one button
- * above the map opens every group or closes them all; the groups stay closed
- * until it or a press opens them.
- */
+// The server render holds every row, so the links work without script; the groups stay closed until opened.
 export function ApiMapView({ map }: { map: MapArea[] }) {
   const total = map.reduce((sum, area) => sum + area.count, 0);
   const figure = useRef<HTMLElement>(null);
@@ -130,7 +121,6 @@ export function ApiMapView({ map }: { map: MapArea[] }) {
   );
 }
 
-/** The map of the API description this build carries. */
 export function ApiMap() {
   return <ApiMapView map={buildApiMap(spec as Spec, areas)} />;
 }

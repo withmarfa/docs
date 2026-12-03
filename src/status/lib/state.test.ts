@@ -15,16 +15,11 @@ import {
 import type { CompactedState, PageMeta } from './types';
 
 const CAPTURED = JSON.stringify(capturedState);
-/** The moment the fixture was taken, so nothing here depends on the clock. */
 const CAPTURED_AT = 1788651670;
 
-/** Observed for the whole retention window, so uptime spans all of it. */
 const FULLY_OBSERVED = CAPTURED_AT - 90 * 24 * 60 * 60;
 
-// The labels as the checker last wrote them. The captured store still holds
-// state and labels for monitors that are no longer configured, which is what
-// the public-set tests below rely on: the page has to leave them out because
-// of its own list, not because the store stopped carrying them.
+// The captured store still holds retired monitors: the page must leave them out by its own list.
 const META: PageMeta = {
   title: 'Marfa Status',
   since: FULLY_OBSERVED,
@@ -36,7 +31,6 @@ const META: PageMeta = {
   maintenances: [],
 };
 
-/** Hex-pack a latency series the way the checker does: LE Uint32, LE Uint16. */
 function packLatency(samples: { time: number; ping: number; loc: string }[]) {
   const hex = (bytes: Uint8Array) =>
     Array.from(bytes)
@@ -92,7 +86,6 @@ describe('parsing what the checker wrote', () => {
 
     const series = latencySeries(state, 'api');
     expect(series).toHaveLength(242);
-    // Times are seconds and ascending; the span is the retention window.
     const span = series[series.length - 1].time - series[0].time;
     expect(span).toBeGreaterThan(11 * 60 * 60);
     expect(span).toBeLessThanOrEqual(12 * 60 * 60);
@@ -106,9 +99,6 @@ describe('parsing what the checker wrote', () => {
     expect(lastLatency(state, 'docs')).toEqual(series[series.length - 1]);
   });
 
-  // A store that is empty, truncated or from a shape this reader does not know
-  // has to render as "no data". An outage is when this page is read, and it is
-  // also when the store is most likely to be odd.
   it.each([
     ['nothing stored', null],
     ['not JSON', '{{'],
@@ -128,9 +118,6 @@ describe('parsing what the checker wrote', () => {
     expect(parseMeta(JSON.stringify(META))?.monitors).toHaveLength(3);
   });
 
-  // Only `since` is normalized on a monitor, because only `since` is
-  // arithmetic: it propagates into every day cell and the uptime denominator,
-  // where `undefined` already means "cannot vouch for it".
   it.each([
     ['a string', '"2026-01-01"'],
     ['zero', '0'],
@@ -148,9 +135,7 @@ describe('parsing what the checker wrote', () => {
   });
 });
 
-// The failure this exists to stop: the deployment-wide start is one number for
-// the whole store, so a monitor added later inherits it and gets ninety days of
-// green for days it did not exist.
+// The failure to stop: a monitor added later inherits the deployment-wide start and gets ninety days of green.
 describe('when each monitor started being watched', () => {
   const DAY = 24 * 60 * 60;
 
@@ -180,8 +165,7 @@ describe('when each monitor started being watched', () => {
     expect(viewFor(undefined).monitors[0].observedDays).toBe(UPTIME_BAR_DAYS);
   });
 
-  // A monitor added an hour ago has nothing to show, and grey is the honest
-  // answer. A confident 100% over ninety days would be the worst one.
+  // Grey is the honest answer for a monitor added an hour ago, not 100%.
   it('greys out a monitor added minutes ago rather than claiming uptime', () => {
     const view = viewFor(CAPTURED_AT - 600);
     expect(view.monitors[0].days.filter((day) => day.status === 'up')).toHaveLength(1);
@@ -189,9 +173,7 @@ describe('when each monitor started being watched', () => {
     expect(view.monitors[0].observedDays).toBe(1);
   });
 
-  // The document-level value is a statement about the store, and the feed
-  // dates "nothing has ever gone wrong here" from it. One monitor's start must
-  // not move it.
+  // The document-level value is about the store, and the feed dates "nothing has ever gone wrong" from it: one monitor's start must not move it.
   it('leaves the view\'s own start as the deployment\'s', () => {
     expect(viewFor(CAPTURED_AT - 3 * DAY).since).toBe(META.since);
   });
@@ -216,8 +198,7 @@ describe('what counts as down', () => {
     expect(view.downCount).toBe(1);
   });
 
-  // The checker re-seeds this placeholder on every tick, so it is not a
-  // one-off that could be tolerated in the history.
+  // The checker re-seeds this placeholder on every tick, so it cannot be tolerated as a one-off.
   it('keeps the re-seeded placeholder out of the history without reading it as an outage', () => {
     const state = syntheticState({
       incident: {
@@ -234,15 +215,12 @@ describe('what counts as down', () => {
     expect(view.monitors[0].uptime).toBe(1);
   });
 
-  // A confident 100% is the worst possible answer when nothing was watched.
   it('gives no uptime figure at all when the store cannot say when it started', () => {
     const view = buildView(syntheticState(), { ...META, since: undefined }, ['api'], CAPTURED_AT);
     expect(view.monitors[0].uptime).toBeNull();
     expect(view.monitors[0].observedDays).toBe(0);
   });
 
-  // `start` grows when the error text changes inside one open incident, which
-  // reads like a second outage and is not.
   it('dates a multi-start incident from its first start and reports its last error', () => {
     const incident = {
       start: [CAPTURED_AT - 600, CAPTURED_AT - 300],
@@ -262,8 +240,6 @@ describe('what counts as down', () => {
     expect(view.incidents[0].durationSeconds).toBe(600);
   });
 
-  // The upstream accessor slices unguarded and throws here, which is a 500 on
-  // the whole page rather than one row without a number.
   it('renders a monitor that has no latency samples yet', () => {
     const state = syntheticState({ latency: {} });
     expect(latencyCount(state, 'api')).toBe(0);
@@ -324,9 +300,6 @@ describe('uptime over the window that was watched', () => {
     expect(view.monitors[0].uptime).toBeCloseTo(1 - 3600 / HISTORY_WINDOW_SECONDS, 10);
   });
 
-  // The denominator is what was watched, not what is retained. Dividing by
-  // ninety days when a week was watched produces a figure that disagrees with
-  // the bar printed beside it.
   it('divides by the observed window, not the retention window', () => {
     const week = 7 * 24 * 60 * 60;
     const state = syntheticState({
@@ -380,13 +353,10 @@ describe('the uptime bar', () => {
     expect(days[days.length - 1].start).toBe(Math.floor(NOON / DAY) * DAY);
   });
 
-  // The whole reason the checker records when it started. A bar that paints
-  // unwatched days green is a claim about days nobody watched.
   it('greys out every day before the checker was watching', () => {
     const since = NOON - 3 * DAY;
     const days = cells(syntheticState(), since);
     const unknown = days.filter((d) => d.status === 'unknown');
-    // Today plus the three full days the checker can account for.
     expect(days.length - unknown.length).toBe(4);
     expect(days.slice(0, unknown.length).every((d) => d.status === 'unknown')).toBe(true);
   });
@@ -420,12 +390,10 @@ describe('the uptime bar', () => {
     const days = cells(withIncident({ start: NOON - 1800, end: null }), NOON - 10 * DAY);
     const today = days[days.length - 1];
     expect(today.downSeconds).toBe(1800);
-    // Today is half over, so its observed window is midnight to noon.
     expect(today.observedSeconds).toBe(12 * 3600);
   });
 
-  // The first observed day is partial, so its denominator has to start at
-  // `since` rather than at midnight, or a short outage reads as a long one.
+  // The first observed day is partial: its denominator starts at `since`, or a short outage reads as a long one.
   it('counts the first observed day only from the moment watching began', () => {
     const since = NOON - 6 * 3600;
     const days = cells(syntheticState(), since);
@@ -449,10 +417,7 @@ describe('the public set', () => {
   });
 
   it('reports on the rendered monitors rather than on everything the store holds', () => {
-    // A stored monitor that is no longer configured, still down. The banner
-    // must not say anything is wrong: the overall counts in the store span
-    // every monitor it holds, which is why they are not what the banner is
-    // built from.
+    // A retired monitor still down must not raise the banner: the store's overall counts span every monitor it holds.
     const state = parseState(CAPTURED);
     state.incident.api.end[state.incident.api.end.length - 1] = null;
     state.overallDown = 1;

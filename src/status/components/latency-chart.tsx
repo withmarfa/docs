@@ -1,14 +1,4 @@
-/**
- * Response time over the window the checker retains.
- *
- * Hand-drawn SVG rather than a charting library: this repository's lockfile is
- * merged through by a dozen worktrees at a time, and a dependency added for one
- * chart conflicts with every one of them.
- *
- * The gridlines and the labels below it are the point. Without them the line
- * showed a shape with no scale and no clock, which reads as decoration; with
- * them it answers when a spike happened and how big it was.
- */
+// Hand-drawn SVG, not a charting library: a dependency conflicts with the lockfile of every concurrent worktree.
 export function LatencyChart({ series, seconds }: { series: number[]; seconds: number }) {
   if (series.length < 2) return null;
 

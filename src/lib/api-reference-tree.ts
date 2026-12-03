@@ -10,16 +10,10 @@ import { ApiMethod, parseApiMethod } from '@/components/api-method';
 import { tagSlug } from './api-map';
 import spec from '../../openapi.json';
 
-// The title of the Reference tab's folder, from its meta.json, lowercased. The
-// API's tag folders are the only folders in that tab.
+// The Reference tab folder's title from `meta.json`, lowercased; the API's tag folders are its only folders.
 const REFERENCE_TITLE = 'reference';
 
-// The description's tags: the groups in the order it lists them, each with the
-// order of its operations. An operation page lives at
-// /reference/api/<tag-slug>/<operationId>, with the slug fumadocs-openapi
-// makes from the tag's name, so a folder is matched to its tag by that slug and
-// not by the folder's display name, which the loader derives from the slug
-// ("Api keys" for the tag "API keys").
+// Folders match tags by the slug fumadocs-openapi makes from the tag name, not the display name the loader derives ("Api keys" for "API keys").
 type Tag = { name: string; 'x-operation-order'?: string[] };
 
 const TAGS = new Map(
@@ -42,8 +36,7 @@ function tagRank(node: PageTree.Node): number {
   return folderTag(node)?.index ?? TAGS.size;
 }
 
-// An operation the tag's x-operation-order leaves out sorts last, in the order
-// the loader gave it. The tests name it.
+// An operation the tag's x-operation-order leaves out sorts last.
 function orderOperations(folder: PageTree.Folder): PageTree.Node[] {
   const order = folderTag(folder)?.order;
   const rank = (node: PageTree.Node) =>
@@ -51,8 +44,6 @@ function orderOperations(folder: PageTree.Folder): PageTree.Node[] {
   return [...folder.children].sort((a, b) => rank(a) - rank(b));
 }
 
-// A folder of operations generated for one tag. The Reference tab may hold
-// other folders, which keep their place and their pages' order.
 export function isTagFolder(node: PageTree.Node): node is PageTree.Folder {
   return (
     node.type === 'folder' &&
@@ -60,8 +51,6 @@ export function isTagFolder(node: PageTree.Node): node is PageTree.Folder {
   );
 }
 
-// Orders the tag folders and leaves every other entry, such as the index and
-// errors pages, where the folder's meta.json put it.
 function sortTagFoldersInPlace(
   nodes: PageTree.Node[],
   rank: (node: PageTree.Node) => number,
@@ -112,12 +101,6 @@ function decorateOperation(node: PageTree.Node): PageTree.Node {
     : node;
 }
 
-/**
- * Return a copy of the page tree where each tag folder in the Reference tab is
- * collapsed by default, ordered and named as the description lists its tags,
- * lists its operations in the tag's `x-operation-order` (webhooks included), and
- * shows a method badge beside every operation.
- */
 export function regroupApiReference(tree: PageTree.Root): PageTree.Root {
   return {
     ...tree,

@@ -2,13 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-/**
- * Icons are drawn from two pinned Iconify sets, read while the pages are
- * compiled, so a built page carries only the few icons it shows and nothing
- * asks an icon service at runtime. Marfa's contract (`types/icon-name`) accepts
- * an ID only from these two sets at these versions, so the same name draws the
- * same icon here as in an app.
- */
+// Icons come from two pinned Iconify sets at build time; marfa's contract (`types/icon-name`) accepts an ID only from these at these versions.
 export const ICON_SETS = {
   lucide: { package: '@iconify-json/lucide', version: '1.2.153' },
   'simple-icons': { package: '@iconify-json/simple-icons', version: '1.2.102' },
@@ -16,7 +10,6 @@ export const ICON_SETS = {
 
 export type IconSetName = keyof typeof ICON_SETS;
 
-/** What an `Icon` draws: the inside of an SVG and the size it is drawn on. */
 export interface IconData {
   body: string;
   width: number;
@@ -42,11 +35,7 @@ function loadSet(name: IconSetName): IconifySet {
   return set;
 }
 
-/**
- * The icon an ID names, as `<set>:<name>`. An ID outside the two sets, a name
- * the set lacks, an alias and an icon the set marks hidden all throw, as the
- * contract refuses them: a page never quietly shows no icon where one was meant.
- */
+// An unknown set, name, alias or hidden icon throws, as the contract refuses them: a page never quietly shows no icon where one was meant.
 export function resolveIcon(id: string): IconData {
   const [setName, name, ...rest] = id.split(':');
   if (!name || rest.length > 0 || !Object.hasOwn(ICON_SETS, setName)) {

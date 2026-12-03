@@ -1,13 +1,4 @@
-/**
- * Holds the Glossary page to marfa's GLOSSARY.md, which decides every term
- * (STYLE.md, "Vocabulary"). The page defines each word briefly for a reader, so
- * its text can't be compared with GLOSSARY.md's word for word. Instead,
- * `glossary-sources.json` names, for each word on the page, the GLOSSARY.md
- * entry that settles it and a fingerprint of the two definitions as they were
- * when someone last read them side by side. A sync that changes the row, or
- * an edit that changes the page's definition, fails here until both are read
- * again and the fingerprint is renewed. A word with no entry says why.
- */
+// `glossary-sources.json` names each page word's GLOSSARY.md entry and a fingerprint of both definitions when last read side by side; a change to either fails until both are read again and the fingerprint renewed.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -33,14 +24,12 @@ function rows(text: string, pattern: RegExp): Map<string, string> {
   return found;
 }
 
-/** The bullets of GLOSSARY.md's word lists, `- **word**: meaning`, which end where "Banned" begins. */
 function glossaryRows(): Map<string, string> {
   const text = readFileSync(GLOSSARY, 'utf8');
   const words = text.slice(text.indexOf('## The words'), text.indexOf('## Banned'));
   return rows(words, /^- \*\*(.+?)\*\*: (.+)$/);
 }
 
-/** The page's rows, `| [**word**](/link) | meaning |`, or a row whose word has no link. */
 function pageRows(): Map<string, string> {
   return rows(readFileSync(PAGE, 'utf8'), /^\| \[?\*\*(.+?)\*\*(?:\]\([^)]*\))? \| (.+) \|$/);
 }

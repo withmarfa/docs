@@ -1,9 +1,4 @@
-/**
- * Request handlers for the JSON addresses under `/api/docs/`.
- *
- * Kept apart from the route files so a test can call them without a router.
- * A page is not served here: a client fetches `/<path>.md`.
- */
+// Kept apart from the route files so a test can call the handlers without a router.
 
 import { listTopics, MAX_SEARCH_LIMIT, searchDocs } from '@/lib/docs-tools';
 
@@ -14,10 +9,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/**
- * The answer to a client over its limit, in the same `{ error, message }` shape
- * as the other errors here. `Retry-After` is in seconds.
- */
+// The same `{ error, message }` shape as the other errors; `Retry-After` is in seconds.
 export function rateLimited(retryAfterSeconds: number): Response {
   const response = json(
     { error: 'rate_limited', message: `Too many requests. Try again in ${retryAfterSeconds} seconds.` },
@@ -27,7 +19,6 @@ export function rateLimited(retryAfterSeconds: number): Response {
   return response;
 }
 
-/** `GET /api/docs/search?q=<query>&limit=<n>` */
 export async function handleDocsSearch(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
 
@@ -51,7 +42,6 @@ export async function handleDocsSearch(request: Request): Promise<Response> {
   return json(await searchDocs(query, limit));
 }
 
-/** `GET /api/docs/topics` */
 export function handleDocsTopics(): Response {
   return json(listTopics());
 }

@@ -3,15 +3,7 @@ import { baseOptions, DOCS_URL } from '../layout';
 import { ErrorPage, reportError } from '@withmarfa/docs-kit';
 import type { ErrorComponentProps } from '@tanstack/react-router';
 
-/**
- * The status page's version, which has to say more than the documentation
- * site's.
- *
- * A generic apology here is actively misleading: someone who cannot load this
- * page must not conclude that the services it watches are fine. So the message
- * says what the page cannot tell them, and points at the JSON endpoint, which
- * is a different route and will often still be serving.
- */
+// A generic apology would mislead: someone who cannot load this page must not conclude the watched services are fine, so it points at the JSON endpoint, a different route that often still serves.
 export function StatusError({ error }: ErrorComponentProps) {
   if (typeof console !== 'undefined') console.error(error);
   // And to error tracking, which is the half nobody is watching.
@@ -30,7 +22,6 @@ export function StatusError({ error }: ErrorComponentProps) {
   );
 }
 
-/** An unknown path on the status page. */
 export function StatusNotFound() {
   return (
     <HomeLayout {...baseOptions()}>

@@ -1,25 +1,13 @@
 import { env } from 'cloudflare:workers';
 
-/**
- * The only module that touches the binding.
- *
- * Everything else takes strings, so the decoder and the page can be tested
- * without a Workers runtime — the test config loads no Cloudflare plugin, and
- * anything importing this module would fail at collection rather than at
- * assertion.
- */
+// The only module that touches the binding: the test config loads no Cloudflare plugin, so anything importing it would fail at collection.
 
 export type RawStore = {
   state: string | null;
   meta: string | null;
 };
 
-/**
- * A short cache, because this is a public page bots will hit and every
- * uncached view is a sixteen-kilobyte read of the whole blob. Well under the
- * checker's write cooldown, so it cannot make the page meaningfully staler
- * than the store already is.
- */
+// A short cache: a public page bots hit, each uncached view reading the whole blob, and well under the checker's write cooldown.
 const CACHE_TTL_MS = 30_000;
 
 let cached: { at: number; value: RawStore } | null = null;
@@ -36,9 +24,7 @@ async function readKey(key: string): Promise<string | null> {
 export async function readStore(now = Date.now()): Promise<RawStore> {
   if (cached && now - cached.at < CACHE_TTL_MS) return cached.value;
 
-  // Both keys or neither. A page rendered from a fresh state and a stale set
-  // of labels would show the right numbers against the wrong names, which is
-  // worse than showing nothing.
+  // Both keys or neither: fresh state with a stale set of labels shows the right numbers against the wrong names.
   const [state, meta] = await Promise.all([readKey('state'), readKey('meta')]);
   const value: RawStore = { state, meta };
   cached = { at: now, value };
