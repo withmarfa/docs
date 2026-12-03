@@ -48,7 +48,7 @@ let copy = try await WorkingCopy.open(store: storeURL, server: server)
 | `credential()` | The kept sign-in, or `nil`. |
 | `signIn(presentingFrom:prefersEphemeralWebBrowserSession:)`, `signIn(using:)` | The browser sign-in, from a window or SwiftUI's `webAuthenticationSession`. |
 | `startDeviceSignIn()` | A `DeviceSignIn` for a device with no browser: show its `userCode` and `verificationURL`, then wait on its `credential()`. |
-| `signOut()` | Deletes the sign-in, then revokes it. Returns `.endedAtServer`, `.nothingKept` or `.notConfirmed`. |
+| `signOut()` | Deletes the sign-in's tokens from the keychain, then ends the grant at the server. Returns a [`SignOutOutcome`](#sign-out). |
 
 A sign-in throws a `SignInError`: `.canceled`, `.denied` or `.expired` for the person's choice, `.stateMismatch` or `.issuerMismatch` for an approval it didn't ask for, `.notSignedIn`, `.otherServer`, `.notAServer` or `.noRedirect` for an unusable address or keychain, `.refused`, `.unavailable` or `.unreadable` for the server's answer, `.discoveryTransport(reason:)` with `.dnsFailure`, `.connectionFailed` or `.untrustedCertificate` when its sign-in metadata can't be fetched, `.heldElsewhere` when another process held the keychain, and `.keptSignInChanged` when [another sign-in was kept meanwhile](#sign-in-again-for-more-access).
 
@@ -63,7 +63,19 @@ Once the server ends a sign-in, calls throw `signedOut`. [Connect an app with OA
 - **The approval can offer a scope the client didn't register,** such as a type the owner made since. It leaves out a scope the instance can't grant. The device flow refuses one with `SignInError.refused` and the code `invalid_scope`.
 - **A sign-in on the kept client throws `keptSignInChanged`** when a sign-in on another client was kept while it ran, in this process or another sharing the keychain. It keeps nothing, and the keychain holds the other sign-in.
 
-**A renewal whose new tokens the keychain can't keep signs the app out,** and calls throw `signedOut`. The grant, and what the app made under it, stand at the server. The next sign-in registers a new client, which doesn't reach what the old client made. The old grant stays until the owner removes it from the connected apps.
+**A renewal whose new tokens the keychain can't keep signs the app out,** and calls throw `signedOut`. The grant, and what the app made under it, stand at the server. The next sign-in reuses the client where the keychain could keep it. Otherwise it registers a new client, which doesn't reach what the old client made, and the old grant stays until the owner removes it from the connected apps.
+
+## Sign out
+
+`signOut()` deletes the tokens from the keychain whatever the server answers. **It keeps the app's OAuth client,** under the keychain account `<origin> client`, so the next sign-in reuses it while the server still knows it. The app then keeps its webhooks, jobs, `app.<vendor>` namespace and the keys it minted. A sign-in started while a sign-out is still asking the server registers a client of its own.
+
+| `SignOutOutcome` | Means |
+| --- | --- |
+| `.endedAtServer` | The server's answers prove the grant ended. |
+| `.nothingKept` | The keychain held no sign-in, so nothing was revoked. |
+| `.notConfirmed` | The tokens are deleted, but nothing proves the grant ended. Tell the person to remove the app from the [connected apps](/use/see-and-revoke-access). |
+
+**To prove the end, `signOut()` exchanges the refresh token and revokes the new one.** An expired refresh token, a grant the owner already removed, a server that takes more than a minute and a canceled task all return `.notConfirmed`. It throws `SignInError.heldElsewhere`, changing nothing, when another process holds the keychain too long.
 
 ## Confirm it's you
 
@@ -73,6 +85,8 @@ Some acts need a sign-in from the last fifteen minutes: restoring an archive or 
 let server = try Server(url: serverURL, credential: credential).confirming(from: { window })
 ```
 
-**A server made with `confirming(from:)` or `confirming(using:)` signs the owner in again and resends the call,** one sheet at a time. Without it, or at a second challenge, the call throws `confirmationRequired`. **A key can't make these calls** and throws `appSignInRequired`, except guidance: a key the owner made writes it, and a key an app made throws `forbidden`.
+**A server made with `confirming(from:)` or `confirming(using:)` signs the owner in again and resends the call,** one sheet at a time. Without it, or at a second challenge, the call throws `confirmationRequired`.
+
+**A challenged call is sent again as it was,** over any change made while the sheet showed. Where a write rests on what the app read, call `confirmSignIn(maxAgeSeconds:)` on that server first, then read, then write. It has the owner confirm through the same sheet and sends no call. With the default `0` the owner signs in again however recently they did, and a larger value accepts a browser sign-in no older than that. Keep it well under 900 seconds, the age at which the server challenges a call. It throws `invalid` on a server not set up with `confirming`, `canceled` when the owner closes the sheet and `forbidden` when they decline. **A key can't make these calls** and throws `appSignInRequired`, except guidance: a key the owner made writes it, and a key an app made throws `forbidden`.
 
 The rules are in the [keys and sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md) chapter of the contract.
