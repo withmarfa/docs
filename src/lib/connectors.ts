@@ -17,10 +17,7 @@ export interface Connector {
   addedIn: string | null;
 }
 
-/**
- * The synced copy of the list (`scripts/sync-from-plugins.sh`), in the order the
- * sidebar lists the pages: by file name.
- */
+// The synced copy of the list, in the sidebar's order: by file name.
 export function readConnectors(root: string = process.cwd()): Connector[] {
   const file = path.join(root, 'src/generated/connectors/connectors.json');
   const list = JSON.parse(readFileSync(file, 'utf8')) as { connectors: Connector[] };

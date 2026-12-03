@@ -6,9 +6,7 @@ import { gitConfig } from '../lib/shared';
 
 export const DOCS_URL = 'https://docs.marfa.so';
 
-// The docs site's top bar with this site's own links. No section switcher:
-// those navigate into the site this page reports on, and would be dead links
-// at the moment someone is here.
+// No section switcher: it links into the site this page reports on, which may be down.
 function StatusHeader(props: ComponentProps<'header'>) {
   return (
     <header {...props} className="sticky top-0 z-40 bg-fd-background/80 backdrop-blur-sm">

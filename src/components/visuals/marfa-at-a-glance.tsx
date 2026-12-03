@@ -14,13 +14,8 @@ import { Arrow, Box, Branches, Chip, Figure, Flow, Group } from './figure';
 
 type Thing = { title: string; subtitle?: string; icon: LucideIcon };
 
-/** Examples of what one instance holds: one person's data, in shared types. */
 export const holds = ['Files', 'Notes', 'Tasks', 'Bookmarks'] as const;
 
-/**
- * The routes in, each named for the route and shown with a real example. The
- * first two keep a working copy on the device; the rest call the instance.
- */
 export const routes: readonly { label: string; things: readonly Thing[] }[] = [
   {
     label: 'Keep a copy on the device',
@@ -39,7 +34,6 @@ export const routes: readonly { label: string; things: readonly Thing[] }[] = [
   },
 ];
 
-/** Each connector and the service it reads, drawn below the instance. */
 export const connectors: readonly (readonly [Thing, Thing])[] = [
   [
     { title: 'Todoist connector', subtitle: 'Tasks, both ways', icon: Plug },
@@ -51,12 +45,6 @@ export const connectors: readonly (readonly [Thing, Thing])[] = [
   ],
 ];
 
-/**
- * Marfa on one screen, drawn with real examples: one instance in the middle,
- * holding one person's data. The routes in reach it from above, grouped by
- * whether they keep a copy on the device; connectors reach it from below, each
- * joined to its service.
- */
 export function MarfaAtAGlance({ caption }: { caption?: ReactNode }) {
   return (
     <Figure

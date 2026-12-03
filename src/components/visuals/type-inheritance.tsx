@@ -3,17 +3,11 @@ import { Box, Figure } from './figure';
 
 export type TreeNode = {
   id: string;
-  /** The types whose `parent` is this one. */
   children?: readonly TreeNode[];
-  /** A type above the listing's type, which the listing leaves out. */
   left?: boolean;
 };
 
-/**
- * Two listings, each with the types it returns. A listing of a type returns
- * every type whose chain of `parent` reaches it (`types/listing-subtree`),
- * and not the type's own parent.
- */
+// Fact from marfa's conformance: types/listing-subtree.
 export const listings: readonly { title: string; nodes: readonly TreeNode[] }[] = [
   {
     title: 'List files',
@@ -25,12 +19,7 @@ export const listings: readonly { title: string; nodes: readonly TreeNode[] }[] 
   },
 ];
 
-/**
- * A type, with the types beneath it in a list nested in its own, so a screen
- * reader hears each one's depth. Safari drops the list semantics of a list
- * drawn without markers, so each list names its role. A type the listing
- * returns is marked with the accent; one it leaves out is dashed.
- */
+// Each nested list names its role, because Safari drops the list semantics of a list drawn without markers.
 function Node({ node }: { node: TreeNode }): ReactNode {
   return (
     <li>
@@ -49,11 +38,6 @@ function Node({ node }: { node: TreeNode }): ReactNode {
   );
 }
 
-/**
- * Two small trees side by side: what listing files returns, the type and
- * every type beneath it, and what listing images returns, which leaves out
- * the file type above it.
- */
 export function TypeInheritance({ caption }: { caption?: ReactNode }) {
   return (
     <Figure label="Which types a listing of a type returns" caption={caption} className="marfa-ti">

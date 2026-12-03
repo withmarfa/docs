@@ -1,10 +1,4 @@
-/**
- * Holds every page to its kind (STYLE.md, "Page types"): a word ceiling, caps
- * on code blocks, sample output and headings, and a `job` line. The rules and
- * how a page is measured are in `@withmarfa/docs-kit/page-limits`, which tests
- * them over bad samples; the numbers are in `page-limits.json`. This runs the
- * check over the real pages.
- */
+// Runs the kit's page-limits check over the real pages; the rules are the kit's, the numbers are `page-limits.json`.
 
 import { fileURLToPath } from 'node:url';
 import * as vitest from 'vitest';

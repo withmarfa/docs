@@ -2,19 +2,13 @@ import { Children, isValidElement, type CSSProperties, type ReactNode } from 're
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@withmarfa/docs-kit';
 
-/**
- * A static figure: boxes, groups and the lines between them, laid out by flex
- * and grid on the theme's tokens. Everything renders on the server and needs no
- * script. Below 34rem of figure width, every horizontal layout
- * turns into a column, so a figure fits a phone without scrolling sideways.
- */
+// Static and server-rendered; below 34rem of figure width every horizontal layout becomes a column.
 export function Figure({
   label,
   caption,
   children,
   className,
 }: {
-  /** Names the figure for assistive technology when there is no caption. */
   label?: string;
   caption?: ReactNode;
   children: ReactNode;
@@ -30,10 +24,6 @@ export function Figure({
 
 export type Tone = 'default' | 'accent' | 'dashed';
 
-/**
- * One thing in a figure. `subtitle` is a few words on one line; `children`
- * holds anything the box contains, such as chips or rows.
- */
 export function Box({
   title,
   subtitle,
@@ -48,11 +38,9 @@ export function Box({
   subtitle?: ReactNode;
   icon?: LucideIcon;
   tone?: Tone;
-  /** Set at the end of the title row, such as a version. */
   aside?: ReactNode;
   children?: ReactNode;
   className?: string;
-  /** For an interactive figure: lights the box without changing its size. */
   highlight?: boolean;
 }) {
   return (
@@ -68,7 +56,6 @@ export function Box({
   );
 }
 
-/** A labeled container holding boxes, or anything else. */
 export function Group({
   label,
   subtitle,
@@ -98,7 +85,6 @@ export function Group({
   );
 }
 
-/** A small label inside a box, such as one kind of thing it holds. */
 export function Chip({ children, icon: Icon }: { children: ReactNode; icon?: LucideIcon }) {
   return (
     <span className="marfa-fig-chip">
@@ -108,19 +94,10 @@ export function Chip({ children, icon: Icon }: { children: ReactNode; icon?: Luc
   );
 }
 
-/**
- * Which way an arrow points along its axis: `forward` is right or down, `back`
- * is left or up. `none` draws a plain line.
- */
 export type ArrowDirection = 'forward' | 'back' | 'both' | 'none';
 
-/**
- * How a line lies. `auto` follows the flow it sits in: across while the figure
- * is wide, down once it turns into a column.
- */
 export type Axis = 'auto' | 'across' | 'down';
 
-/** An arrowhead that points right as drawn; the stylesheet turns it where it sits. */
 export function ArrowHead({ end = 'end' }: { end?: 'start' | 'end' }) {
   return (
     <svg className="marfa-fig-head" data-end={end} viewBox="0 0 8 8" aria-hidden="true" focusable="false">
@@ -129,10 +106,6 @@ export function ArrowHead({ end = 'end' }: { end?: 'start' | 'end' }) {
   );
 }
 
-/**
- * A line between two neighbors in a `Flow`, with an optional label of a few
- * words. It stretches to fill the room its flow gives it.
- */
 export function Arrow({
   label,
   direction = 'forward',
@@ -163,10 +136,6 @@ export function Arrow({
   );
 }
 
-/**
- * Boxes and arrows in a line. `auto` lays them across while the figure is
- * wide and down once it is narrow; the arrows inside turn with it.
- */
 export function Flow({
   axis = 'auto',
   align = 'center',
@@ -174,7 +143,6 @@ export function Flow({
   className,
 }: {
   axis?: Axis;
-  /** How items line up across the flow. `stretch` gives them all one height. */
   align?: 'center' | 'stretch' | 'start';
   children: ReactNode;
   className?: string;
@@ -186,27 +154,14 @@ export function Flow({
   );
 }
 
-/**
- * One child of `Branches` that needs its own line: an arrowhead that differs
- * from the rest, or a label. Both are drawn on the bus, so a set of branches
- * that has them should keep `stack="never"`.
- */
+// A branch with its own arrowhead or label draws it on the bus, so keep `stack="never"` on branches that have one.
 export function Branch({ children }: { head?: BranchHead; label?: ReactNode; children: ReactNode }) {
   return <>{children}</>;
 }
 
-/**
- * Where a branch's arrowhead points: at the root, at the child, or nowhere.
- */
 export type BranchHead = 'root' | 'child' | 'none';
 
-/**
- * One root joined to several children by a bus, like a tree. While the figure
- * is wide, the children sit side by side and the bus runs across; once it is
- * narrow, they stack under the root and the bus becomes a rail down their
- * left. Without a `root`, the stem joins whatever sits just before (or after)
- * the branches in the figure.
- */
+// Without a `root`, the stem joins whatever sits just before (or after) the branches.
 export function Branches({
   root,
   rootAt = 'top',
@@ -216,11 +171,8 @@ export function Branches({
   className,
 }: {
   root?: ReactNode;
-  /** `bottom` draws the children first and joins them down into the root. */
   rootAt?: 'top' | 'bottom';
-  /** The arrowhead every branch gets unless a `Branch` says otherwise. */
   head?: BranchHead;
-  /** `never` keeps the children side by side at every width. */
   stack?: 'auto' | 'never';
   children: ReactNode;
   className?: string;

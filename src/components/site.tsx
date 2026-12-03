@@ -13,15 +13,7 @@ import type { ErrorComponentProps } from '@tanstack/react-router';
 import { appName, gitConfig } from '@/lib/shared';
 import { StatusIndicator } from './status-indicator';
 
-// Every page's address starts with its tab's segment (`/use/sync-a-folder`,
-// `/reference/cli`). Home's segment is the root, so a page that starts with no
-// other tab's segment belongs to Home: `/`, `/quickstart`, `/glossary`.
-//
-// The top-level sections, drawn as pills in the middle of the top bar and, below
-// 1024px, at the top of the sidebar and the phone drawer (the kit's `sidebar`
-// slot). `href` is the first page in the section's sidebar. The layout's own tab
-// dropdown is off (`tabs={false}`), but the page tree's root folders still scope
-// the sidebar by URL.
+// A page with no other tab's segment belongs to Home, whose segment is the root. The layout's own tab dropdown is off (`tabs={false}`), but the page tree's root folders still scope the sidebar by URL.
 export const SECTIONS = createSections([
   { label: 'Home', href: '/' },
   { label: 'Use', href: '/use/from-an-agent', prefix: '/use' },
@@ -36,7 +28,6 @@ const links: HeaderLink[] = [
   { label: 'GitHub', href: `https://github.com/${gitConfig.user}/${gitConfig.repo}`, icon: <GitHubIcon /> },
 ];
 
-/** What the docs put in the top bar. The status dot comes first, then the icon links. */
 export const headerSite: DocsHeaderSite = {
   title: appName,
   sections: SECTIONS,
@@ -46,7 +37,6 @@ export const headerSite: DocsHeaderSite = {
 
 export const { DocsHeader, DocsHomeHeader, sidebar } = createDocsHeaders(headerSite);
 
-/** The options the layouts take: the phone menu's footer shows the npm link and the appearance control. */
 export function layoutOptions() {
   return baseOptions({
     title: appName,

@@ -8,18 +8,10 @@ const index = createIndexBuilders({
   siteUrl,
   slugsToMarkdownPath,
   hasMarkdown,
-  // The API reference's groups in the description's order, each tag a heading of its own.
   transformTree: regroupApiReference,
   isGroupFolder: isTagFolder,
 });
 
-/**
- * A hierarchical index of the docs (Anthropic claude_code_docs_map.md pattern),
- * read from the page tree so it has the same tabs, groups and order as the
- * sidebar: each tab is an H2, each sidebar group or API tag an H3, and each
- * page a Markdown link. Served at `/docs-map.md` for agents that want one fetch with every page
- * and its address.
- */
 export function buildDocsMap(): string {
   return index.docsMap(
     [
@@ -31,12 +23,7 @@ export function buildDocsMap(): string {
   );
 }
 
-/**
- * `/llms.txt` in the llmstxt.org shape: the project's name, a one-line summary,
- * how to read the docs, then every page by tab and sidebar group. A written
- * page links to its Markdown copy. An API operation links to its HTML page,
- * because its Markdown copy holds only its title and description.
- */
+// An API operation links to its HTML page, because its Markdown copy holds only its title and description.
 export function buildLlmsTxt(): string {
   return index.llmsTxt(
     [

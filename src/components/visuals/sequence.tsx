@@ -2,11 +2,6 @@ import { Children, cloneElement, isValidElement, type ReactElement, type ReactNo
 
 type Element = ReactElement<{ children?: ReactNode; className?: string }>;
 
-/**
- * The ordered list a `Sequence` wraps and its items, or `null` when its
- * children are anything but one ordered list, in which case the sequence shows
- * them as they are.
- */
 export function findSteps(children: ReactNode): { list: Element; steps: Element[] } | null {
   const nodes = Children.toArray(children).filter(
     (node) => typeof node !== 'string' || node.trim() !== '',
@@ -19,11 +14,7 @@ export function findSteps(children: ReactNode): { list: Element; steps: Element[
   return steps.length > 1 ? { list: list as Element, steps } : null;
 }
 
-/**
- * An ordered list shown as a numbered timeline, every step visible at once, so
- * a reader sees the whole story and order in time is the shape. The MDX holds
- * a plain `1.` list, so the page's Markdown copy keeps every step.
- */
+// The MDX holds a plain `1.` list, so the page's Markdown copy keeps every step.
 export function Sequence({ title, children }: { title: string; children: ReactNode }) {
   const found = findSteps(children);
   if (!found) return <div className="marfa-seq-plain">{children}</div>;

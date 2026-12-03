@@ -2,13 +2,7 @@ import { Database, FileText, FolderOpen, Image, ListChecks, ListFilter, Trash2 }
 import type { ReactNode } from 'react';
 import { Arrow, Box, Chip, Figure, Flow, Group } from './figure';
 
-/**
- * How Marfa works, on one example: inside the instance, a view lists two
- * items, a photo attached to a note; a kept task moves in from the feed; a
- * deleted item moves out to the bin. Under it, a directory on the computer
- * syncs both ways with the library. The page passes `label`, its text form,
- * which the Markdown copy keeps; the page's prose carries every fact.
- */
+// The page passes `label`, the figure's text form, which the Markdown copy keeps; the page's prose carries every fact.
 export function MarfaModel({ label, caption }: { label: string; caption?: ReactNode }) {
   return (
     <Figure label={label} caption={caption} className="marfa-model">

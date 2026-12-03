@@ -1,23 +1,5 @@
-/**
- * Turning a Cloudflare edge code into a place a reader recognizes.
- *
- * The checker records the colo it ran in, which is an IATA airport code —
- * Cloudflare names its locations after the nearest airport. `CDG` says nothing
- * to anyone who does not already know that, and worse, it invites a reader to
- * think it describes where Marfa is hosted rather than where the observation
- * was made from.
- *
- * The map is deliberately partial. Cloudflare adds locations continually and
- * an exhaustive list here would be wrong within months, so anything unmapped
- * falls through to the code itself. That is the behavior the page had before
- * this module existed, which makes an unfamiliar edge a mild regression in
- * wording rather than a blank space or a thrown error.
- *
- * Imported only from `state.ts`, which is reached through a server function, so
- * the table is resolved during the render and never ships to the browser.
- */
+// Partial on purpose: Cloudflare adds locations continually, so an unmapped colo falls through to its code. Imported only from `state.ts`, so the table never ships to the browser.
 const CITIES: Record<string, string> = {
-  // Europe
   AMS: 'Amsterdam', ARN: 'Stockholm', ATH: 'Athens', BCN: 'Barcelona',
   BEG: 'Belgrade', BER: 'Berlin', BRU: 'Brussels', BTS: 'Bratislava',
   BUD: 'Budapest', CDG: 'Paris', CPH: 'Copenhagen', DUB: 'Dublin',
@@ -33,7 +15,6 @@ const CITIES: Record<string, string> = {
   TLL: 'Tallinn', VIE: 'Vienna', VNO: 'Vilnius', WAW: 'Warsaw',
   ZAG: 'Zagreb', ZRH: 'Zurich',
 
-  // North America
   ABQ: 'Albuquerque', ANC: 'Anchorage', ATL: 'Atlanta', BNA: 'Nashville',
   BOS: 'Boston', BUF: 'Buffalo', CLE: 'Cleveland', CLT: 'Charlotte',
   CMH: 'Columbus', DEN: 'Denver', DFW: 'Dallas', DTW: 'Detroit',
@@ -48,14 +29,12 @@ const CITIES: Record<string, string> = {
   YWG: 'Winnipeg', YYC: 'Calgary', YYZ: 'Toronto',
   GDL: 'Guadalajara', MEX: 'Mexico City', QRO: 'Querétaro',
 
-  // South and Central America
   ASU: 'Asunción', BOG: 'Bogotá', BSB: 'Brasília', CCS: 'Caracas',
   CWB: 'Curitiba', EZE: 'Buenos Aires', FOR: 'Fortaleza', GIG: 'Rio de Janeiro',
   GRU: 'São Paulo', LIM: 'Lima', LPB: 'La Paz', MDE: 'Medellín',
   MVD: 'Montevideo', POA: 'Porto Alegre', PTY: 'Panama City', REC: 'Recife',
   SCL: 'Santiago', SJO: 'San José', UIO: 'Quito',
 
-  // Asia
   AMD: 'Ahmedabad', BKK: 'Bangkok', BLR: 'Bangalore', BOM: 'Mumbai',
   CAN: 'Guangzhou', CCU: 'Kolkata', CGK: 'Jakarta', CMB: 'Colombo',
   COK: 'Kochi', DAC: 'Dhaka', DEL: 'Delhi', HAN: 'Hanoi',
@@ -66,7 +45,6 @@ const CITIES: Record<string, string> = {
   PNH: 'Phnom Penh', PVG: 'Shanghai', RGN: 'Yangon', SGN: 'Ho Chi Minh City',
   SIN: 'Singapore', SZX: 'Shenzhen', TPE: 'Taipei', VTE: 'Vientiane',
 
-  // Middle East, Caucasus and Central Asia
   ALA: 'Almaty', AMM: 'Amman', AUH: 'Abu Dhabi', BAH: 'Bahrain',
   BEY: 'Beirut', BGW: 'Baghdad', DME: 'Moscow', DOH: 'Doha',
   DXB: 'Dubai', EVN: 'Yerevan', GYD: 'Baku', JED: 'Jeddah',
@@ -74,7 +52,6 @@ const CITIES: Record<string, string> = {
   MSQ: 'Minsk', RUH: 'Riyadh', SVO: 'Moscow', TAS: 'Tashkent',
   TBS: 'Tbilisi', TLV: 'Tel Aviv',
 
-  // Africa
   ABJ: 'Abidjan', ACC: 'Accra', ADD: 'Addis Ababa', ALG: 'Algiers',
   CAI: 'Cairo', CMN: 'Casablanca', CPT: 'Cape Town', DAR: 'Dar es Salaam',
   DKR: 'Dakar', DUR: 'Durban', GBE: 'Gaborone', HRE: 'Harare',
@@ -82,21 +59,13 @@ const CITIES: Record<string, string> = {
   MPM: 'Maputo', MRU: 'Mauritius', NBO: 'Nairobi', RAK: 'Marrakesh',
   RUN: 'Réunion', TNR: 'Antananarivo', TUN: 'Tunis', WDH: 'Windhoek',
 
-  // Oceania
   ADL: 'Adelaide', AKL: 'Auckland', BNE: 'Brisbane', CBR: 'Canberra',
   CHC: 'Christchurch', GUM: 'Guam', HBA: 'Hobart', MEL: 'Melbourne',
   NAN: 'Nadi', NOU: 'Nouméa', PER: 'Perth', POM: 'Port Moresby',
   SYD: 'Sydney', WLG: 'Wellington',
 };
 
-/**
- * A place name for a colo code, or the code itself.
- *
- * `ERROR` is the checker's own value for a check whose location it could not
- * determine, and it is the one code that must not be printed: "measured from
- * ERROR" reads as a failure of the thing being measured. Null instead, which
- * the caller renders as no location at all.
- */
+// `ERROR` is the checker's value for an unknown location and must not print ("measured from ERROR"): null, rendered as no location.
 export function resolveLocation(colo: string | null): string | null {
   if (!colo) return null;
   const code = colo.trim().toUpperCase();

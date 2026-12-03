@@ -12,9 +12,7 @@ export type ItemType = 'core.file.image' | 'core.event' | 'core.media.book';
 export type Key = {
   id: KeyId;
   label: string;
-  /** The key's type map. A key made with permissions alone has none. */
   types: Partial<Record<ItemType, Level>> | null;
-  /** What a key with no type map holds instead. */
   permission?: string;
 };
 
@@ -27,21 +25,11 @@ export const keys: readonly Key[] = [
 
 export const itemTypes: readonly ItemType[] = ['core.file.image', 'core.event', 'core.media.book'];
 
-/** Why the answer is what it is, which also says which rule decided it. */
 export type Reason = 'no-map' | 'out-of-reach' | 'read-only' | 'write';
 
 export type Answer = { status: 200 | 403 | 404; code?: 'type_not_permitted' | 'item_not_found' };
 
-/**
- * What a key is answered for an item it names by id, by what its type map
- * holds for the item's type. A key with permissions and no type map reaches
- * no item, so every item operation is `403 type_not_permitted`
- * (`keys-and-oauth/permissions-no-content`). A type the key may not read
- * answers as an item no row holds, `404 item_not_found`, for a read and a
- * write alike (`keys-and-oauth/unreadable-as-missing`). A type the key may
- * read and not write is `403 type_not_permitted` on a write
- * (`keys-and-oauth/readable-not-writable`). A grant of write covers read.
- */
+// Facts from marfa's conformance: keys-and-oauth/permissions-no-content, unreadable-as-missing and readable-not-writable; a grant of write covers read.
 export function reasonFor(key: Key, type: ItemType): Reason {
   if (!key.types) return 'no-map';
   const level = key.types[type];
@@ -84,19 +72,12 @@ const statuses = {
   missing: <code>404 item_not_found</code>,
 };
 
-/** An answer, laid over the others so a row never changes height. */
 function Status({ answer }: { answer: Answer }) {
   return <Swap values={statuses} current={answer.status === 200 ? 'allowed' : answer.status === 403 ? 'forbidden' : 'missing'} />;
 }
 
 export const initial = { key: 'photos' as KeyId, type: 'core.file.image' as ItemType };
 
-/**
- * One key, one kind of item, and the answer Marfa gives to reading it and to
- * changing it. The key's own reach is drawn as its type map, with the row for
- * the chosen type lit. Only highlights and text change, so the layout never
- * moves.
- */
 export function KeyReach({ caption }: { caption?: ReactNode }) {
   const [state, setState] = useState(initial);
   const key = keys.find((candidate) => candidate.id === state.key)!;

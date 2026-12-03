@@ -12,23 +12,7 @@ import { cn } from '@withmarfa/docs-kit';
 import { statusLabel } from '@withmarfa/docs-kit/mdx';
 import { ERRORS_PAGE, isErrorCode, splitResponseCodes } from '@/lib/response-codes';
 
-// An operation's response codes as two controls: a tab for each success code
-// and one select, "Errors", for every error code, with a link to the Errors
-// page. fumadocs-openapi draws a row of one tab for each code instead, which
-// is fifteen tabs on the widest operation. Two places show the codes, and each
-// goes through a route the package documents:
-//
-// - The example responses beside the request: `content.renderResponseTabs`
-//   (`ResponseExamples`).
-// - The "Response body" section: the page sets `showResponseSchema: false`, so
-//   the package draws none, and `content.renderOperationLayout` puts
-//   `ResponseBody` where the section went. It reads the operation through the
-//   headless `useOperation()` of `fumadocs-openapi/operation` and draws each
-//   schema with the page's own `SchemaUI`, `Markdown` and `Heading`
-//   (`useComponents()`), as the package's "Headless" page describes.
-//
-// A select is a native control, so the keyboard reaches it with nothing added.
-// A chosen error code shows in the select and picks that code's panel.
+// Response codes as two controls: success codes as tabs and every error code in one "Errors" select, where fumadocs-openapi draws a tab for each code. The routes into the package are in `src/AGENTS.md`.
 
 type Pick = { value: string; onValueChange: (code: string) => void };
 
@@ -61,7 +45,6 @@ function ErrorsSelect({ errors, value, onValueChange }: Pick & { errors: string[
   );
 }
 
-/** The content of a `TabsList`: a trigger for each success code and the Errors select. */
 function CodeTriggers({ codes, value, onValueChange }: Pick & { codes: string[] }) {
   const { success, errors } = splitResponseCodes(codes);
   return (
@@ -76,7 +59,6 @@ function CodeTriggers({ codes, value, onValueChange }: Pick & { codes: string[] 
   );
 }
 
-/** The example responses beside the request, as `content.renderResponseTabs` draws them. */
 export function ResponseExamples({ tabs }: { tabs: ResponseTab[] }) {
   const { Markdown, CodeBlock } = useComponents();
   const [value, setValue] = useState(tabs[0].code);
@@ -114,10 +96,9 @@ export function ResponseExamples({ tabs }: { tabs: ResponseTab[] }) {
   );
 }
 
-/** An anchor segment, as the package makes one: lowercase, spaces to hyphens, other punctuation dropped. */
+// Matches the anchors fumadocs-openapi 12.4.1 builds (github-slugger over "response", the status and the media type), so a link to a property shows its panel.
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s/g, '-');
 
-/** The anchor of a response's schema, which the properties inside it extend. */
 const anchorOf = (code: string, mediaType: string) => `response.${slug(code)}.${slug(mediaType)}`;
 
 function currentHash() {
@@ -129,7 +110,7 @@ function currentHash() {
   }
 }
 
-/** Calls `onLink` on load and on each hash change that links into `anchor`, so a link to a property shows its panel. */
+// Calls `onLink` on load and on each hash change that links into `anchor`, so a link to a property shows its panel.
 function useAnchorLink(anchor: string, onLink: () => void) {
   useEffect(() => {
     const check = () => {
@@ -139,7 +120,7 @@ function useAnchorLink(anchor: string, onLink: () => void) {
     check();
     window.addEventListener('hashchange', check);
     return () => window.removeEventListener('hashchange', check);
-    // The link handler only sets state.
+    // The link handler only sets state, so `onLink` stays out of the dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anchor]);
 }
@@ -159,7 +140,6 @@ function CopyTypeScript({ code }: { code: string }) {
   );
 }
 
-/** Names the media type of a response, and picks one when it has several. */
 function MediaTypeSelector({ items, value, onValueChange }: { items: string[]; value: string; onValueChange: (mediaType: string) => void }) {
   if (items.length === 1) return <code className="min-w-0 px-1.5 font-medium">{items[0]}</code>;
   return (
@@ -178,7 +158,6 @@ function MediaTypeSelector({ items, value, onValueChange }: { items: string[]; v
   );
 }
 
-/** The schema of one response in one media type. */
 function MediaSchema({ code, mediaType, media, selector }: { code: string; mediaType: string; media: OperationResponse['content'][string]; selector: ReactNode }) {
   const { SchemaUI, Markdown, CodeBlock } = useComponents();
   const { schemaUI } = useRenderContext();
@@ -231,7 +210,6 @@ function MediaPanel({ code, mediaType, media, mediaTypes, selected, onSelect }: 
   return <MediaSchema code={code} mediaType={mediaType} media={media} selector={<MediaTypeSelector items={mediaTypes} value={selected} onValueChange={onSelect} />} />;
 }
 
-/** The "Response body" section: success codes as tabs, every error code in one select. */
 export function ResponseBody({ headingLevel = 2 }: { headingLevel?: number }) {
   const { Heading } = useComponents();
   const { responses } = useOperation();

@@ -1,12 +1,6 @@
 import type { HastNode } from '@withmarfa/docs-kit/config';
 
-/**
- * A rehype plugin that marks a field table: a table whose header starts with
- * Field and Kind, which is how every generated field table on a Catalog page
- * begins. The stylesheet gives those two columns one fixed width, so the tables
- * on one page line up and the description column starts at the same place in
- * each.
- */
+// Marks a table whose header starts with Field and Kind; the stylesheet fixes those two columns' width so tables on one page line up.
 export const FIELD_TABLE_CLASS = 'marfa-field-table';
 
 function text(node: HastNode): string {

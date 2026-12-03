@@ -1,8 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import { RootProvider } from 'fumadocs-ui/provider/tanstack';
-// The docs site's stylesheet, verbatim. Sharing it is the whole reason this
-// page is built from this repository: the two sites read as one product
-// without either one owning a copy of the other's theme.
+// The docs site's stylesheet, shared so the two sites read as one product.
 import appCss from '../../styles/app.css?url';
 import { Analytics, PointerFocus } from '@withmarfa/docs-kit';
 
@@ -18,9 +16,6 @@ export const Route = createRootRoute({
       },
     ],
     links: [
-      // The same three files the documentation site serves: one `public/`
-      // directory feeds both build targets, so the two sites cannot end up
-      // wearing different marks.
       { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
       { rel: 'icon', href: '/favicon.png', type: 'image/png', sizes: '96x96' },
       { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
@@ -37,10 +32,7 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body className="flex min-h-screen flex-col">
-        {/* No search index here, and the provider ships a search dialog with a
-            full Markdown pipeline behind it by default. Turning it off is worth
-            about 600 kB on the one page whose job is to load when other things
-            are not. */}
+        {/* Search stays off: the provider's default dialog brings a full Markdown pipeline to the page that must load when others do not. */}
         <RootProvider search={{ enabled: false }}>
           <Outlet />
         </RootProvider>

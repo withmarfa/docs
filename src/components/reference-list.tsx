@@ -9,13 +9,12 @@ function elements(node: ReactNode): WithChildren[] {
 // Cells that tell a reader nothing to act on: a setting with no default, or one that takes any text.
 const SILENT = new Set(['', 'None', 'Any text']);
 
-// A blank Markdown cell, or one that says only None or Any text, gets no label.
 function isEmpty(cell: ReactNode): boolean {
   const children = Children.toArray(cell);
   return children.every((child) => typeof child === 'string') && SILENT.has(children.join('').trim());
 }
 
-/** Every table row under `node`, in order, as the contents of its cells. A second table's rows, its header included, follow the first's. */
+// A second table's rows, its header included, follow the first's.
 export function tableRows(node: ReactNode): ReactNode[][] {
   const rows: ReactNode[][] = [];
   for (const element of elements(node)) {
@@ -28,21 +27,12 @@ export function tableRows(node: ReactNode): ReactNode[][] {
   return rows;
 }
 
-/**
- * A Markdown table drawn as a list of entries: the first column is each
- * entry's name, `description` names the column shown under it, and every
- * other column is a labeled detail beside the name.
- *
- * The page source keeps the plain table, so the page's Markdown copy and the
- * docs tools carry a table an agent reads as one. Only the HTML changes, for
- * a catalogue whose names are long and whose rows hold a sentence each.
- */
+// The page source keeps the plain table so the Markdown copy and the docs tools carry a table; only the HTML changes.
 export function ReferenceList({
   children,
   description = 1,
 }: {
   children: ReactNode;
-  /** The column, counted from 0, that holds each entry's description. */
   description?: number;
 }) {
   const [header, ...entries] = tableRows(children);

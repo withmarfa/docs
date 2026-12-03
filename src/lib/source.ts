@@ -24,12 +24,7 @@ const operationTags = new Map(
   ),
 );
 
-/**
- * The name in browser tabs and search results of an operation page whose
- * summary another page shares: the summary with its tag. An operation page has
- * no frontmatter to set `headTitle` in, and two operations under different
- * tags may share a summary.
- */
+// An operation page has no frontmatter to hold `headTitle`, and operations under different tags may share a summary, so the title adds the tag.
 export function operationHeadTitle(page: (typeof source)['$inferPage']): string | undefined {
   if (page.type !== 'openapi') return undefined;
   const title = page.data.title ?? '';

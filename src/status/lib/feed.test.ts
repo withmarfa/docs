@@ -57,9 +57,7 @@ function view(over: Partial<StatusView> = {}): StatusView {
 }
 
 describe('what reaches the feed', () => {
-  // The checker's configuration says three minutes and its arithmetic says
-  // 150 seconds. A feed at the round number would publish incidents it stayed
-  // silent about and drop ones it announced.
+  // The checker's configuration says three minutes but its arithmetic says 150 seconds.
   it('uses the threshold the checker actually applies, not the configured one', () => {
     expect(FEED_THRESHOLD_SECONDS).toBe(150);
   });
@@ -83,9 +81,7 @@ describe('what reaches the feed', () => {
     expect(entries[0].updated).toBe(NOW);
   });
 
-  // Every public incident in the real ninety-day history is one of these, so
-  // this filter is why no incident has ever been published. The state entry is
-  // what keeps the document itself from being empty.
+  // Every public incident in the real history is one of these, so this filter is why none has been published.
   it('says nothing about a single failed check', () => {
     const entries = incidentsToEntries(
       [incident({ start: NOW - 60, end: NOW, durationSeconds: 60 })],
@@ -173,9 +169,7 @@ describe('the state of things, as an entry', () => {
     expect(entry?.published).toBe(NOW - 400);
   });
 
-  // The whole reason the entry is keyed on the change rather than on the poll.
-  // A moved `updated` is news to a reader, so stamping `now` would announce
-  // "all systems operational" every five minutes for the rest of time.
+  // A moved `updated` is news to a reader: stamping `now` would announce "all systems operational" on every poll.
   it('holds its id and its timestamp still while the state does', () => {
     const settled = view({ incidents: [incident({ end: NOW - 300 })] });
     const first = currentStatusEntry(settled);
@@ -202,8 +196,7 @@ describe('the state of things, as an entry', () => {
 });
 
 describe('the document a subscriber actually receives', () => {
-  // The complaint this answers: the feed was well-formed, valid and completely
-  // empty, because no public incident has ever outlived the grace period.
+  // The feed was valid and completely empty, because no public incident has outlived the grace period.
   it('is never empty while the checker is running', () => {
     const xml = buildAtomFeed(feedEntries(view(), NOW), NOW);
     expect(xml.match(/<entry>/g)).toHaveLength(1);

@@ -6,9 +6,7 @@ export function getRouter() {
   return createTanStackRouter({
     routeTree,
     scrollRestoration: true,
-    // Without both of these the router falls back to its own components, which
-    // print the thrown message verbatim and answer an unknown path with a bare
-    // paragraph. The first of those published the store's table name.
+    // Without these the router's default error component prints the thrown message verbatim, which can include the store's table name.
     defaultErrorComponent: StatusError,
     defaultNotFoundComponent: StatusNotFound,
   });

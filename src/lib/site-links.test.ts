@@ -9,9 +9,7 @@ import { source } from './source';
 const ROOT = path.resolve(__dirname, '../..');
 const DOCS = path.join(ROOT, 'content/docs');
 
-// The site code's own links to pages: the header, the section pills, the
-// error pages and the sidebar footer. The content lint covers the pages' links;
-// these sit outside any page, so a renamed page could leave one behind.
+// The content lint covers links inside pages; these sit outside any page, so a renamed page could leave one behind.
 const LINK = /\b(?:href|primaryHref|secondaryHref|url)\s*[=:]\s*["'`](\/[^"'`]*)["'`]/g;
 const STATIC_FILE = /\.[a-z0-9]+$/i;
 

@@ -2,18 +2,6 @@ import type { StatusView } from '../lib/state';
 import { formatAge } from '../lib/format';
 import { StatusDot } from './status-rows';
 
-/**
- * The answer, in a card whose tint carries it as well as the dot does.
- *
- * There is no page title above it. The navbar already says what this site is,
- * and repeating it in the largest type on the page spent that position on
- * something the reader could see in three other places.
- *
- * So the state is the heading, in both senses: it is the `h1`, and it is the
- * first thing on the page. The tint is a second channel for the same fact
- * rather than decoration — at a glance across a room the panel turning red is
- * legible when a ten-pixel dot is not.
- */
 export function StatusHeader({ view, now }: { view: StatusView; now: number }) {
   const up = view.allUp;
 
@@ -32,11 +20,7 @@ export function StatusHeader({ view, now }: { view: StatusView; now: number }) {
             ? 'All systems operational'
             : `${view.downCount} of ${view.monitors.length} systems down`}
         </h1>
-        {/*
-          The check time is the point of this card, not a footnote. A stopped
-          checker and a healthy fleet both produce a page full of green, and
-          this line is the only thing that separates them.
-        */}
+        {/* The only line that tells a stopped checker from a healthy fleet: both show green. */}
         <p className="text-sm text-fd-muted-foreground">
           Checked {formatAge(view.lastUpdate, now)}
         </p>
@@ -45,13 +29,7 @@ export function StatusHeader({ view, now }: { view: StatusView; now: number }) {
   );
 }
 
-/**
- * What the page says when the store has nothing in it.
- *
- * Deliberately not a quiet empty state. Nothing recorded is not the same as
- * nothing wrong, and this is the one case where the page cannot answer its own
- * question at all.
- */
+// Not a quiet empty state: nothing recorded is not the same as nothing wrong.
 export function EmptyStore() {
   return (
     <header>

@@ -13,14 +13,8 @@ import {
 import type { ReactNode } from 'react';
 import { Arrow, ArrowHead, Box, Figure, Flow } from './figure';
 
-
 export type Kept = { name: string; icon: LucideIcon };
 
-/**
- * What the instance keeps for one connector, by the contract's names: the
- * registration and its runs, the hold on it, and, under the connector's
- * source, the state document, the agreements and the items it writes.
- */
 export const kept: readonly Kept[] = [
   { name: 'Registration and runs', icon: ClipboardList },
   { name: 'Hold', icon: Lock },
@@ -29,12 +23,6 @@ export const kept: readonly Kept[] = [
   { name: 'Items under its source', icon: Inbox },
 ];
 
-/**
- * A connector between its vendor and the instance. It talks to both, with the
- * vendor's API on one side and a key of its own on the other; the vendor can
- * also post to an inbound endpoint on the instance, which keeps each delivery
- * for the connector to read.
- */
 export function ConnectorParts({ caption }: { caption?: ReactNode }) {
   return (
     <Figure label="A connector between its vendor and your instance" caption={caption} className="marfa-cp">
