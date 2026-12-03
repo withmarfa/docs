@@ -23,12 +23,12 @@
 
 ### Origin
 
-| Field               | Kind     | Description                                                                                                      |
-| ------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
-| `source`            | `string` | The source the item was written under: the writer's own, or one its key claims. It never changes.                |
-| `source_id`         | `string` | The item's identifier at its source. With `source`, it is the item's natural key. Absent if the writer set none. |
-| `capture_latitude`  | `number` | The latitude where the item was captured. Absent if the writer set none.                                         |
-| `capture_longitude` | `number` | The longitude where the item was captured. Absent if the writer set none.                                        |
+| Field               | Kind     | Description                                                                                                                            |
+| ------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`            | `string` | The source the item was written under: the writer's own, one its key claims, or an import source of the item's type. It never changes. |
+| `source_id`         | `string` | The item's identifier at its source. With `source`, it is the item's natural key. Absent if the writer set none.                       |
+| `capture_latitude`  | `number` | The latitude where the item was captured. Absent if the writer set none.                                                               |
+| `capture_longitude` | `number` | The longitude where the item was captured. Absent if the writer set none.                                                              |
 
 ### State
 
