@@ -1,7 +1,7 @@
 | Code | Meaning |
 | --- | --- |
 | 0 | Done. |
-| 1 | The server refused the request (a wrong or spent setup code included), the CLI refused it before sending, the answer came from another contract, a docs page does not exist, or the archive of an export or a restore lacks blobs it names; a retry does not change it. |
+| 1 | The server refused the request (a wrong or spent setup code included), the CLI refused it before sending, the answer came from another contract, a docs page does not exist, the archive of an export or a restore lacks blobs it names, or an import left records unsaved (refused, changed after the preview, failed or not tried); a retry does not change it. |
 | 2 | The command line or the profile file was wrong, or named no store or server. |
 | 3 | The environment failed (unreachable, timed out, a 5xx, a 408, a 425, a 429, an answer naming no contract, full local storage, a working copy another program was writing to, a folder `folders forget` could not read or change, a docs site that cannot be read, a new build installed under `folders watch --exit-on-new-build`, a sign-in code that is no longer valid); try again. |
 | 4 | The working copy or the queue refused under the device rules, a folder's server answers as another Marfa instance, the keychain cannot be used (locked, missing, unreadable, or none on this system), or the core stopped on a fault of its own. |

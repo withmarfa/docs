@@ -146,7 +146,7 @@ Runs from the message to its thread. When saving a message, in-thread names the 
 
 ## parent-of
 
-Runs from the parent to the child. Each child has one parent. When saving an item, parent-of names its children. To give this item a parent, save the parent and name this item.
+Runs from the parent to the child. Each child has one parent. When saving a parent, parent-of names its children. When saving a child with marfa_create or marfa_bulk_save, child-of names its parent.
 
 | Setting             | Value         |
 | ------------------- | ------------- |
