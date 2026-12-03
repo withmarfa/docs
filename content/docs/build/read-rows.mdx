@@ -1,0 +1,118 @@
+---
+title: Read a table's rows
+description: Read a table's rows a page at a time, choose which columns come back, and get totals for the whole table or for each group of rows.
+job: A builder reads a table's rows, a page or a column at a time, and its totals by group.
+---
+
+A [table](/build/tables) can hold many rows, so a read answers one page, only the columns you name, or totals in place of rows. The examples read a trip budget, a `core.table` item whose one table is named `table`. In the TypeScript examples, `marfa` is a client made as [the TypeScript SDK](/reference/typescript-sdk#create-a-client) shows.
+
+## Read a page of rows
+
+[List table rows](/reference/api/tables/listTableRows) takes a `filter`, a `sort` and a `limit`:
+
+```bash tab="CLI" tab-group="client"
+marfa rows list <id> table --filter 'values.category eq "food"' --sort values.day
+```
+
+```http tab="HTTP"
+GET /items/<id>/tables/table/rows?filter=values.category%20eq%20%22food%22&sort=values.day
+Authorization: Bearer <key>
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.GET("/items/{id}/tables/{table}/rows", {
+  params: {
+    path: { id, table: "table" },
+    query: { filter: 'values.category eq "food"', sort: "values.day" },
+  },
+});
+```
+
+- **A page holds 100 rows, or up to 1,000 with `limit`.** Send the answer's `next_cursor` back as `cursor` for the next page, until it is `null`.
+- **A `filter` uses the [item filter grammar](/build/list-filter-search#filter-by-properties).** A column is `values.<column>`, and `id` and `updated_at` are the row's own.
+- **`sort` takes `id`, `updated_at` or `values.<column>`,** with `direction`. Without it, rows come in the table's own `order`, or by `id` when the table names none. An `item` column sorts as no value, so its pages come in `id` order.
+
+## Choose the columns
+
+A row can hold up to 64 KiB of values. **Name `columns` and each row carries only those,** so a list that shows two columns doesn't fetch the rest:
+
+<Terminal>
+
+```bash
+marfa rows list <id> table --filter 'values.category eq "food"' --columns item,amount
+```
+
+```text
+id                                    updated                   values
+01a2394f-0f72-748b-ad84-2b309109a0c4  2026-12-03T00:36:06.869Z  {"item":"Dinner","amount":48.5}
+01a2394f-0f72-748b-ad84-2b31f229606a  2026-12-03T00:30:12.335Z  {"item":"Lunch","amount":21}
+```
+
+</Terminal>
+
+Over HTTP it is the query parameter `columns=item,amount`, on a page of rows and on [one row](/reference/api/tables/getTableRow). A row's `id` and `updated_at` always come back. A `filter` or a `sort` may name a column you left out, and a cursor works with or without `columns`. A name the table doesn't declare, an empty list or more than 64 names is refused `400 validation_error` naming `columns`.
+
+## Total the rows
+
+[Get table totals](/reference/api/tables/getTableTotals) answers how many rows a `filter` selects, and the total of each column that [adds up](/catalog/field-kinds#columns):
+
+<Terminal>
+
+```bash
+marfa rows totals <id> table --filter 'values.day gte "2026-05-01" AND values.day lt "2026-06-01"'
+```
+
+```text
+row_count          3
+totals.amount.sum  570.9
+```
+
+</Terminal>
+
+A total counts only values the column's type takes. A value that a forced type change left behind, such as a fraction in an `integer` column, is left out.
+
+## Total by group
+
+[Get table totals by group](/reference/api/tables/getTableGroups) answers the same totals for each group of rows that share a column's value. This totals the budget by month:
+
+```bash tab="CLI" tab-group="client"
+marfa rows groups <id> table --group values.day:month
+```
+
+```http tab="HTTP"
+POST /items/<id>/tables/table/groups
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "group": [{ "by": "values.day", "bucket": "month" }] }
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.POST("/items/{id}/tables/{table}/groups", {
+  params: { path: { id, table: "table" } },
+  body: { group: [{ by: "values.day", bucket: "month" }] },
+});
+```
+
+```json title="Response"
+{
+  "row_count": 4,
+  "totals": { "amount": { "sum": 591.9 } },
+  "groups": [
+    { "key": "2026-05-01", "row_count": 3, "totals": { "amount": { "sum": 570.9 } } },
+    { "key": "2026-06-01", "row_count": 1, "totals": { "amount": { "sum": 21 } } }
+  ]
+}
+```
+
+- **`group` holds one grouping or two.** With two, each group carries the second grouping's groups in its own `groups`, with exact subtotals.
+- **A `bucket` groups a `date` or `datetime` column** by `day`, `week`, `month` or `year`. The key is the first date of the span, and a week starts on Monday.
+- **`time_zone`, an IANA name such as `Europe/Lisbon`, decides which date a `datetime` falls on for a `bucket`.** Without it the server reads UTC.
+- **Groups come in ascending order of `key`, and the `null` group last.** It holds the rows with no value in the column, or with a value the column's type doesn't take.
+- **An answer is never cut.** A `filter` that selects more than 100,000 rows is refused `400 validation_error` naming `filter`, and more than 1,000 groups naming `group`.
+
+## Read rows in a working copy
+
+`marfa device rows list`, `get`, `totals` and `groups` take the same options. A [working copy](/build/write-in-a-working-copy#keep-it-current) answers from a table it holds whole and asks the server otherwise, and `held` in the answer says which. Where a read names no time zone, a device groups by its own.
+
+The rules are in the contract's [tables](https://github.com/withmarfa/marfa/blob/main/conformance/spec/tables.md#reading-rows) chapter.
