@@ -4,7 +4,7 @@
 //   node scripts/check-comments.mjs --all                         every line of the checked files counts as added
 //
 // Banned: our own issue or pull request numbers, the two markers for work left undone, and the two phrases that describe history,
-// and a TSDoc paragraph of more than four prose lines. The cases are in `check-comments.test.mjs`.
+// and a TSDoc paragraph of more than four prose lines. The cases are in `src/lib/check-comments.test.ts`.
 // A `#` and three or four digits passes only as a hex colour: after a colour word, or in CSS as a declaration value. A trailing comment is not read.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'

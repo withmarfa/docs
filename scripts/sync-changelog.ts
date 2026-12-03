@@ -7,6 +7,7 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// Earlier releases are not in the release-notes shape and stay on GitHub.
 export const FIRST_VERSION = 'v0.0.81';
 
 const REPOSITORY = 'withmarfa/marfa';

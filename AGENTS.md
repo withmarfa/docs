@@ -89,13 +89,12 @@ node --experimental-strip-types scripts/sync-changelog.ts   # GITHUB_TOKEN is us
 
 The code is the source of truth. A comment says only what the code cannot, and when in doubt, it goes.
 
-A comment stays for these three reasons only, each in as few lines as it needs:
+A comment stays for these four reasons only, each in as few lines as it needs:
 
 1. **A constraint from outside:** Fumadocs, TanStack Start, Vite, React, Cloudflare Workers or wrangler, Orama, GitHub Actions, MDX or remark, or a browser. Check the claim for the version in `pnpm-lock.yaml` (the package source, its docs or a quick test) before you write it, and name the version or link the source. A claim that cannot be settled cheaply is not written, unless it guards working code. Then one line says what not to replace that code with, and the claim goes to an issue.
-2. **A trap the code cannot carry:** an ordering, a race, a guard, a retry, a fallback, or why a CI step or filter is shaped as it is (a held Dependabot run, no `paths` filter, a deploy pointer) that a competent agent reading only the code would "fix" and break. Try a name, a type, an assertion or a test first. In tests, this includes why a wait is needed and the witness of a test that asserts absence.
-3. **A comment a tool requires,** such as a lint, `@ts-expect-error` or `shellcheck` reason, or a license header, and a sync script's short header, which lists what it writes and refuses.
-
-The site is not a published package, so its internal items get no doc comment. The kit's exports are documented in `@withmarfa/docs-kit`.
+2. **A trap the code cannot carry:** an ordering, a race, a guard, a retry, a fallback, or why a CI job, step or filter is shaped as it is (a held Dependabot run, no `paths` filter, a deploy pointer) that a competent agent reading only the code would "fix" and break. Try a name, a type, an assertion or a test first. In tests, this includes why a wait is needed and the witness of a test that asserts absence.
+3. **Documentation of a public API:** the site has none, so an internal item gets no doc comment, and a trap there is a plain `//` line. The kit's exports are documented in `@withmarfa/docs-kit`.
+4. **A comment a tool requires,** such as a lint, `@ts-expect-error` or `shellcheck` reason, or a license header, and a sync script's short header, which lists what it writes and refuses.
 
 Everything else has a better home, and one fact lives in one place:
 
@@ -111,7 +110,7 @@ Everything else has a better home, and one fact lives in one place:
 
 So never: narration or restating, history ("previously", "no longer", "used to"), our issue or pull request numbers, people, `TODO` or `FIXME` (file an issue), a paragraph where one line does, or text repeated from this file. Generated files under `src/generated/` and `openapi.json` are never edited by hand.
 
-`scripts/check-comments.mjs`, run by the `Build and type-check` job in `ci.yml`, fails a change whose added whole-line comments carry one of our issue or pull request numbers, `TODO` or `FIXME`, "previously" or "used to be", or that leave a TSDoc paragraph of more than four prose lines. Lists, tags and code blocks do not count as paragraphs. `src/generated/`, Markdown, MDX and agent files are not checked, and `src/lib/check-comments.test.ts` pins the rules. A pattern cannot catch everything this section bans, so review holds the rest.
+`scripts/check-comments.mjs`, run by the `Build and type-check` job in `ci.yml` on a pull request, fails a change whose added whole-line comments carry one of our issue or pull request numbers, `TODO` or `FIXME`, "previously" or "used to be", or that leave a TSDoc paragraph of more than four prose lines. Lists, tags and code blocks do not count as paragraphs. It reads only JavaScript, TypeScript, CSS, YAML, shell and Python files, and skips `src/generated/`, built output and agent files; `src/lib/check-comments.test.ts` pins the rules, and `node scripts/check-comments.mjs --all` checks every line. A pattern cannot catch everything this section bans, so review holds the rest.
 
 ## Docs pass at each release
 
