@@ -133,6 +133,7 @@ const cases: [string, string, string, string[]][] = [
     [],
   ],
   ['a star list line in a template string', 'a.ts', 'const s = `\n* see %123\n`', []],
+  ['a TODO in a wrangler config', 'wrangler.jsonc', '@@ TODO', ['wrangler.jsonc:1']],
   ['a generated file', 'site/src/routeTree.gen.ts', '@@ TODO', []],
   ['a generated source file', 'src/generated/a.ts', '@@ TODO', []],
   ['a built file', 'dist/a.js', '@@ TODO', []],
