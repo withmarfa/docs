@@ -29,14 +29,12 @@ runs() {
   fi
 }
 
-# What needs no CI.
 runs "the agent instructions" false AGENTS.md CLAUDE.md
 runs "the root readme and the licence" false README.md LICENSE
 runs "skills and agent settings" false .agents/skills/x/SKILL.md .claude/settings.json .codex/config.toml .githooks/pre-push
 runs "a script inside an agent directory" false .agents/skills/x/helper.py
 runs "the issue and pull request templates" false .github/ISSUE_TEMPLATE/bug.yml .github/PULL_REQUEST_TEMPLATE.md
 
-# What must run.
 runs "a docs page, which is built into the site" true content/docs/build/items.mdx
 runs "Markdown under content, which is built too" true content/docs/notes.md
 runs "a sidebar file" true content/docs/build/meta.json
@@ -49,6 +47,7 @@ runs "a workflow" true .github/workflows/ci.yml
 runs "a workflow the build does not read" true .github/workflows/publish.yml
 runs "a script CI runs" true .github/scripts/read-live-commit.sh
 runs "the classifier" true .github/scripts/ci-changes.sh
+runs "the comment check" true scripts/check-comments.mjs
 runs "Dependabot's settings" true .github/dependabot.yml
 runs "a path no rule names" true tools/new.ts
 runs "a readme below the root" true src/status/README.md
@@ -80,15 +79,14 @@ syncs "another script" false scripts/staleness-report.ts
 syncs "a page beside the sync script" true content/docs/index.mdx scripts/sync-from-marfa.sh
 syncs "an empty change" true
 
-# The gate on the job, read from the workflow.
 workflow="${root}/.github/workflows/ci.yml"
 held="github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'"
 gate="if: \${{ !(${held}) && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}"
 check "Build and type-check reads the answer" "$(grep -cF "${gate}" "${workflow}")" 1
-# A job without the hold would run for Dependabot.
 jobs="$(awk '/^jobs:$/{f=1;next} f&&/^  [a-z_-]+:$/{n++} END{print n+0}' "${workflow}")"
 check "every job is held for Dependabot" "$(grep -cF "if: \${{ !(${held})" "${workflow}")" "${jobs}"
 check "Build and type-check keeps its name" "$(grep -cF "name: Build and type-check" "${workflow}")" 1
+check "the comment check runs on every pull request" "$(grep -cF "run: node scripts/check-comments.mjs" "${workflow}")" 1
 check "the classifier runs in CI" "$(grep -cF "run: bash .github/scripts/ci-changes.sh" "${workflow}")" 1
 check "the classifier's own test runs in CI" "$(grep -cF "run: bash .github/scripts/ci-changes.test.sh" "${workflow}")" 1
 check "the sync tests run only when their inputs changed" "$(grep -cF "if: \${{ needs.changes.outputs.sync != 'false' }}" "${workflow}")" 2
@@ -99,7 +97,6 @@ check "marking a draft ready runs the workflow" "$(grep -cF "types: [opened, syn
 check "the roll-up is named for a held, a draft and a ready pull request" "$(grep -cF "name: \${{ ${held} && 'Held CI' || (github.event.pull_request.draft && 'Draft CI' || 'Full CI') }}" "${workflow}")" 1
 check "only a pull request's run is cancelled" "$(grep -cF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "${workflow}")" 1
 
-# As CI runs it, against a repository with real commits.
 repo="$(mktemp -d)"
 bin="$(mktemp -d)"
 trap 'rm -rf "${repo}" "${bin}"' EXIT

@@ -1,39 +1,24 @@
 #!/usr/bin/env bash
-# Whether a change can affect `Build and type-check`.
+# Whether a change can affect `Build and type-check`. Writes code=true|false and
+# sync=true|false to GITHUB_OUTPUT; `-` reads NUL-separated paths on stdin and
+# prints the `code` answer, and `sync -` prints the `sync` answer.
 #
-#   .github/scripts/ci-changes.sh        # in CI: writes code=true|false and sync=true|false to GITHUB_OUTPUT
-#   .github/scripts/ci-changes.sh -      # prints the `code` answer for NUL-separated paths on stdin
-#   .github/scripts/ci-changes.sh sync - # prints the `sync` answer for them
+# No `paths` filter in the workflow: a filtered-out run leaves the required check
+# pending, while a job skipped by `if:` satisfies it.
 #
-# The job is a required check, so the workflow carries no `paths` filter: a
-# filtered-out workflow leaves the check pending and blocks the merge, while a
-# job skipped by `if:` reports as skipped and satisfies it.
+# Every uncertain case answers true, including a push whose parent has no green run
+# of this workflow: a push that skips the build reports success, so classifying
+# against a red parent would let a documentation commit make `main` look green.
 #
-# Every uncertain case answers true. That covers a manual run, an
-# empty diff, a diff that cannot be read, a path no rule names, and a push whose
-# parent commit has no green run of this workflow. The last one matters because
-# a push run that skips the build reports success: classifying a push against
-# a red parent would let a documentation commit make `main` look green.
-#
-# `sync` answers whether the sync script's own test, the longest step of the
-# job, can be affected: only a change to the script, to the test or to the
-# workflow that runs it. That test builds its own fixtures and reads nothing
-# else in the tree. It is a step condition inside the same job, so the required
-# check stays one job.
-#
-# `content/` is built into the site, so Markdown and MDX there are never
-# skipped. Only the named root files and the agent directories are.
-# `.github/scripts/ci-changes.test.sh` pins the rules.
+# `content/` is built into the site, so Markdown and MDX there are never skipped.
+# `ci-changes.test.sh` pins the rules.
 set -euo pipefail
 
 CI_WORKFLOW="ci.yml"
 
-# Whether one changed path can affect the job. A path no rule names can.
 affects() {
   case "$1" in
-    # Agent instructions and repository metadata that nothing builds or reads.
-    # Root files are named one by one: a `*.md` rule would also match
-    # `content/**`, which the build reads.
+    # Named one by one: a `*.md` rule would also match `content/**`.
     AGENTS.md | CLAUDE.md | README.md | LICENSE) return 1 ;;
     .agents/* | .claude/* | .codex/* | .githooks/*) return 1 ;;
     .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE.md) return 1 ;;
@@ -41,7 +26,6 @@ affects() {
   esac
 }
 
-# Whether one changed path can affect the sync script's test.
 affects_sync() {
   case "$1" in
     scripts/sync-from-marfa.sh | .github/scripts/sync-from-marfa.test.sh | scripts/sync-from-plugins.sh | .github/scripts/sync-from-plugins.test.sh | .github/workflows/ci.yml) return 0 ;;
@@ -49,8 +33,6 @@ affects_sync() {
   esac
 }
 
-# Reads NUL-separated paths and prints true when any satisfies the rule named
-# by the first argument (`affects` by default).
 answer() {
   local rule="${1:-affects}" path seen=false
   while IFS= read -r -d '' path; do
@@ -60,11 +42,10 @@ answer() {
       return
     fi
   done
-  # An empty diff cannot be told apart from one that was not read.
+  # An empty diff looks like one that was not read.
   if [[ "${seen}" == true ]]; then echo false; else echo true; fi
 }
 
-# Whether this workflow finished green on the commit a push replaced.
 previous_green() {
   local count
   count="$(gh api "repos/${GITHUB_REPOSITORY:?}/actions/workflows/${CI_WORKFLOW}/runs?head_sha=${BASE}&branch=main&event=push&status=success&per_page=1" \

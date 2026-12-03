@@ -1,30 +1,15 @@
 #!/usr/bin/env node
 /**
- * Lists the hand-written pages that cite something which changed between two
- * commits of this repository, so a docs pass knows which pages to read again.
+ * Lists the hand-written pages that cite a rule, chapter or operation that changed
+ * between two commits (STYLE.md, "Truth"), as a Markdown report on stdout.
  *
  *   node --experimental-strip-types scripts/staleness-report.ts <base> <head>
- *
- * It compares `src/generated/contract-index.json` and `openapi.json` at the two
- * commits, then scans every page under `content/docs/` at `<head>` for the
- * three ways a page cites them (STYLE.md, "Truth"):
- *
- *   - a rule, by a link to its heading in the contract chapter;
- *   - a chapter, by the same link without a heading;
- *   - an operation, by a link to its page in the API reference.
- *
- * The output is a Markdown report on stdout. It is a list for a person or an
- * agent to read, never a request to write: a page it names may need no change.
- * Only node built-ins are used, so it runs without installing anything.
  */
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-// ── The two sources ──────────────────────────────────────────────────────
-
-/** Rule IDs and the hash of their statements, grouped by chapter. */
 export interface ContractIndex {
   chapters: Record<string, Record<string, string>>;
 }
@@ -49,13 +34,9 @@ export interface ChapterChange {
 }
 
 export interface ContractDiff {
-  /** Rules whose statement changed. */
   changed: Set<string>;
-  /** Rules in the base that the head no longer has. */
   removed: Set<string>;
-  /** Every rule ID either side has, by chapter, to resolve a link's anchor. */
   known: Map<string, Set<string>>;
-  /** Every chapter in which a rule changed, went away or arrived. */
   chapters: Map<string, ChapterChange>;
 }
 
@@ -119,7 +100,6 @@ function resolvePointer(root: unknown, ref: string): unknown {
   return node;
 }
 
-/** Every `$ref` string in a value. */
 function refsIn(value: unknown, into: Set<string>): void {
   if (Array.isArray(value)) {
     for (const item of value) refsIn(item, into);
@@ -132,13 +112,9 @@ function refsIn(value: unknown, into: Set<string>): void {
 }
 
 /**
- * A fingerprint for each operation, by `operationId`.
- *
- * An operation object names its request and response shapes by `$ref`, so the
- * object alone does not change when a field is added to a shape. The
- * fingerprint therefore covers the method, the path, the operation object, the
- * path's shared parameters and every schema, parameter or response the
- * operation reaches through a `$ref`, however deep.
+ * A fingerprint for each operation, by `operationId`. An operation names its shapes by
+ * `$ref`, so the object alone does not change when a field is added to a shape: the
+ * fingerprint covers everything the operation reaches through a `$ref`.
  */
 export function fingerprintOperations(spec: unknown): Map<string, string> {
   const result = new Map<string, string>();
@@ -188,14 +164,9 @@ export function diffOperations(
   return { changed, removed };
 }
 
-// ── Citations ────────────────────────────────────────────────────────────
-
 export interface Citations {
-  /** Links to a rule's heading, as the chapter and the anchor. */
   rules: { chapter: string; anchor: string }[];
-  /** Links to a chapter with no heading, or with one that is not a rule. */
   chapters: string[];
-  /** Operation IDs from links into the API reference. */
   operations: string[];
 }
 
@@ -203,7 +174,6 @@ const CONTRACT_LINK =
   /https:\/\/github\.com\/withmarfa\/marfa\/blob\/[^/\s)"'<>]+\/conformance\/spec\/([a-z0-9-]+)\.md(?:#([A-Za-z0-9_-]+))?/g;
 const OPERATION_LINK = /\/reference\/api\/[a-z0-9-]+\/([A-Za-z0-9_]+)/g;
 
-/** What a page cites. A rule's anchor is its ID without the slash. */
 export function scanCitations(mdx: string): Citations {
   const rules: Citations['rules'] = [];
   const chapters = new Set<string>();
@@ -216,8 +186,6 @@ export function scanCitations(mdx: string): Citations {
   for (const match of mdx.matchAll(OPERATION_LINK)) operations.add(match[1]);
   return { rules, chapters: [...chapters], operations: [...operations] };
 }
-
-// ── Findings ─────────────────────────────────────────────────────────────
 
 export interface PageFinding {
   path: string;
@@ -238,9 +206,7 @@ export interface Findings {
 }
 
 export interface Comparison {
-  /** Absent when the contract index could not be compared. */
   contract?: ContractDiff;
-  /** Absent when the API description could not be compared. */
   operations?: OperationDiff;
 }
 
@@ -263,7 +229,6 @@ export function findStale(pages: Record<string, string>, comparison: Comparison)
         const id = [...(contract.known.get(chapter) ?? [])].find(
           (known) => known.replace('/', '') === anchor,
         );
-        // A link to a heading that is not a rule cites the chapter as a whole.
         if (id === undefined) chapters.add(chapter);
         else if (contract.removed.has(id)) rulesRemoved.add(id);
         else if (contract.changed.has(id)) rulesChanged.add(id);
@@ -293,8 +258,6 @@ export function findStale(pages: Record<string, string>, comparison: Comparison)
   }
   return findings;
 }
-
-// ── The report ───────────────────────────────────────────────────────────
 
 const codes = (ids: string[]) => ids.map((id) => `\`${id}\``).join(', ');
 
@@ -355,8 +318,6 @@ export function renderReport(
   }
   return `${out.join('\n').trimEnd()}\n`;
 }
-
-// ── Reading git ──────────────────────────────────────────────────────────
 
 function git(args: string[]): string {
   return execFileSync('git', args, {

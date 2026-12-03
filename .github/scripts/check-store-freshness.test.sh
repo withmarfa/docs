@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Exercises the freshness guard against a real HTTP server.
-#
-# This guard exists because nothing else notices a checker that stops, so a
-# guard that silently stops working reproduces exactly the failure it was
-# written to close. It runs from a manual dispatch and its own classification is
-# never otherwise executed, which is the same gap `read-live-commit.test.sh`
-# was written to fill.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,13 +25,10 @@ BODIES = {
     "float":     (200, "application/json", '{"updatedAt":1788700000.7}'),
     "nokey":     (200, "application/json", '{"up":3,"down":0}'),
     "nullkey":   (200, "application/json", '{"updatedAt":null}'),
-    # A string that would satisfy the shape check if the type guard were not
-    # there, carrying a second line the runner would parse as a workflow
-    # command. The guard is what stops it, so the fixture has to offer it.
+    # Passes the shape check without the type guard, with a second line the runner would parse as a command.
     "injected":  (200, "application/json", '{"updatedAt":"1788700000\\n::error title=INJECTED::hi"}'),
     "html":      (200, "text/html", "<!doctype html><html><body>not json</body></html>"),
     "blank":     (200, "application/json", ""),
-    # What the endpoint itself answers when the store holds nothing at all.
     "no_data":   (500, "application/json", '{"error":"No data available"}'),
     "server_err":(500, "text/html", "<html>upstream exploded</html>"),
     "notfound":  (404, "text/html", "<html>no such route</html>"),
@@ -57,15 +48,12 @@ class H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(raw)
     def log_message(self, *a): pass
 class Server(http.server.HTTPServer):
-    # No reverse-DNS lookup on bind. Nothing reads server_name, and a fixture
-    # that can stall on the network before it binds reports a DNS problem as a
-    # broken guard.
+    # No reverse-DNS lookup on bind: a stall there would read as a broken guard.
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
-# Port zero, published to a file. Four runners share the self-hosted machine,
-# so a fixed port means the second job's requests reach the first job's server.
+# Port zero, published to a file: a fixed port would let a concurrent run reach this server.
 srv = Server(("127.0.0.1", 0), H)
 tmp = os.path.join(WORK, "port.tmp")
 with open(tmp, "w") as fh:
@@ -109,17 +97,13 @@ check "a 404 is unreachable"                        unreachable "$(reads notfoun
 check "a 403 is unreachable"                        unreachable "$(reads forbidden)"
 check "a redirect is not followed"                  unreachable "$(reads redirect)"
 
-# The injection the type guard exists to stop. Whatever the endpoint returns,
-# the value handed to an `::error` annotation may never carry a second line,
-# which the runner would parse as a workflow command of its own.
+# The value reaching an `::error` annotation may never carry a second line.
 echo injected > "$work/mode"
 check "the value is always a single line" 0 "$(read_store_updated_at | wc -l | tr -d ' ')"
 check "no annotation text survives the read" 0 \
   "$(read_store_updated_at | grep -c '::error' || true)"
 
-# Set inside the substitution: an assignment prefixed to `check` would not be
-# in scope for the `$(...)` that produces its argument, and the test would
-# quietly measure the fixture's URL instead.
+# Set inside the substitution: a prefix assignment is not in scope for the `$(...)` that produces the argument.
 check "a trailing slash is not doubled" 0 \
   "$(STATUS_SITE_URL='https://example.test/'; store_data_url | grep -c 'example.test//' || true)"
 check "the URL carries a cache-buster" 1 \
@@ -139,7 +123,6 @@ check "a write at the window edge is fresh" fresh \
 check "one second past the window is stale" stale \
   "$(describe_store_age $((NOW - STORE_MAX_AGE_SECONDS - 1)) "$NOW")"
 check "a long-dead checker is stale" stale "$(describe_store_age $((NOW - 86400)) "$NOW")"
-# Two clocks disagreeing by a few seconds is ordinary and is not a finding.
 check "a slightly future timestamp is still fresh" fresh \
   "$(describe_store_age $((NOW + 30)) "$NOW")"
 check "a wildly future timestamp is a clock problem" ahead-of-clock \
@@ -157,8 +140,7 @@ check "an empty store fails"        1 "$(status empty)"
 check "an unreachable endpoint fails" 1 "$(status unreachable)"
 check "an unreadable body fails"    1 "$(status unreadable)"
 check "a future timestamp fails"    1 "$(status $((NOW + 4000)))"
-# An unhandled verdict must fail rather than fall through to success, which is
-# how a guard reports green about a question it did not answer.
+# An unhandled verdict must fail, not fall through to success.
 check "an unrecognized verdict fails" 1 "$(status wat)"
 
 check "a stale report names the age and the window" 1 \

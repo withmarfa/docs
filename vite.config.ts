@@ -16,17 +16,12 @@ export default defineConfig({
     tailwindcss(),
     cloudflare({ viteEnvironment: { name: 'ssr' } }),
     tanstackStart({
-      // Prerender starts at the landing page, `/`, and crawls its links. No
-      // page links to the sitemap, so it is listed for prerender to write.
+      // No page links to the sitemap, so prerender is told to write it.
       pages: [{ path: '/' }, { path: '/sitemap.xml' }],
       prerender: {
         enabled: true,
-        // /version.json, /mcp and everything under /api/ must stay Worker
-        // routes rather than being frozen into the asset store. Prerender
-        // crawls links, so a docs page that links to one of them would otherwise
-        // turn it into a static asset: /version.json would answer from a cache
-        // instead of the route's `no-store`, and the JSON and MCP addresses
-        // would answer from a frozen file, ignoring the query.
+        // Prerender crawls links, so a page linking to /version.json, /mcp or
+        // /api/ would freeze it into a static asset that ignores `no-store` and the query.
         filter: prerenderFilter({ files: ['version.json'], trees: ['/api'], paths: ['/mcp'] }),
       },
     }),
@@ -34,15 +29,14 @@ export default defineConfig({
   ],
   resolve: {
     tsconfigPaths: true,
-    // Force a single React instance — fumadocs-openapi's UI otherwise pulls a
-    // second copy under the workerd SSR environment, nulling React's dispatcher.
+    // fumadocs-openapi's UI otherwise pulls a second React under workerd SSR, nulling the dispatcher.
     dedupe: ['react', 'react-dom'],
     alias: {
       tslib: 'tslib/tslib.es6.js',
     },
   },
   ssr: {
-    // Bundle the OpenAPI UI into the SSR build so it shares the app's React.
+    // Shares the app's React.
     noExternal: ['fumadocs-openapi'],
   },
 });

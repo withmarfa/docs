@@ -1,92 +1,18 @@
 #!/usr/bin/env bash
-# Sync what the docs take from the plugins repository, as that repository lists
-# its own plugins (scripts/release/plugins.ts): a connector is
-# connectors/<name>/plugin/plugin.json, and a common type family is a folder
-# types/<name>/ that holds a plugin.json. A folder of types/ with no plugin.json,
-# a file of types/ other than README.md, and two folders that name one plugin
-# are refused, as that list refuses them.
+# Syncs what the docs take from withmarfa/plugins, as that repository lists its own
+# plugins (scripts/release/plugins.ts). Reads the sibling checkout at ../plugins, or
+# MARFA_PLUGINS_ROOT; MARFA_PLUGINS_TAG syncs a tag. `--relink` rewrites only the
+# indexes and headers from the list already held.
 #
-#   src/generated/connectors/connectors.json  the list the docs hold, derived from
-#                                             each connector's plugin.json: its
-#                                             name, title, description, source,
-#                                             mark, types and the types it carries
-#                                             back. The build reads it for each
-#                                             connector's mark and for the pages
-#                                             it must have. Each entry, and each
-#                                             family in families.json, holds
-#                                             `addedIn`: the first release that
-#                                             held the plugin, or null.
-#   src/generated/connectors/source.json      where that list came from: the
-#                                             withmarfa/plugins commit and the tag
-#                                             that names it, if one does
-#   src/generated/connectors/index.md         the connector index: a table of each
-#                                             connector's mark, name and what it
-#                                             brings in, in the order the sidebar
-#                                             lists the pages (by file name)
-#   src/generated/connectors/<name>.md        one connector's header: its source,
-#                                             its types, whether it carries
-#                                             changes back and the release that
-#                                             added it. Its page includes it.
-#                                             A connector that is no longer listed
-#                                             loses its header.
-#   content/docs/catalog/connectors/<name>.mdx  a page for a connector that has
-#                                             none, holding only that header, with
-#                                             a description and a `job` line
-#                                             written from the connector's title
-#                                             and source name, not copied from its
-#                                             long description. A page that exists
-#                                             is never touched. The folder's
-#                                             `meta.json` is never touched: with no
-#                                             `pages` list the sidebar orders the
-#                                             pages by file name.
-#   src/generated/plugins/families.json       each family's types, status words,
-#                                             guidance and display hints, as the
-#                                             plugin declares them
-#   src/generated/plugins/<name>.md           one family's header: the family, its
-#                                             version (the release tag on the
-#                                             commit, without the leading v; no
-#                                             line when no tag names it), the
-#                                             release that added it, its types
-#                                             with their kinds or groups, status
-#                                             words and guidance. Its page includes
-#                                             it.
-#   src/generated/plugins/index.md            every plugin WithMarfa publishes,
-#                                             one row each: a connector, a type
-#                                             family, or both. The list gives no
-#                                             count.
-#   content/docs/catalog/(types)/<name>.mdx   a page for a family that has none,
-#                                             holding only that header. A page that
-#                                             exists is never touched, and neither
-#                                             is the folder's meta.json.
+# Writes:
+#   src/generated/connectors/{connectors.json,source.json,index.md,<name>.md}
+#   src/generated/plugins/{families.json,index.md,<name>.md}
+#   a stub page for a connector or family that has none, under content/docs/catalog/
 #
-# Reads each connector manifest and each family, as committed at HEAD of a
-# checkout of withmarfa/plugins, by default the sibling at ../plugins. Set
-# MARFA_PLUGINS_ROOT to use another. Nothing is generated or run there: the
-# repository's own check keeps each manifest current. A connector carries
-# changes back when one of its kinds has the direction `out` or `both`, and it
-# carries those kinds' types. A manifest holds no field that says which setting
-# turns that off, so the header does not say. The script fetches `origin` and
-# stops unless HEAD is the commit of `origin/main`, so a stale or unmerged
-# checkout never reaches the docs. To sync a release instead, set
-# MARFA_PLUGINS_TAG to its tag: HEAD must be that tag's commit.
-#
-# The release that added a plugin is the lowest `v<x>.<y>.<z>` tag merged into
-# HEAD whose tree holds the plugin's `plugin.json`, because that repository's
-# release publishes the bundle of every plugin folder in its tag. A plugin that
-# no such tag holds is in no release yet. A shallow checkout cannot say which
-# tags are merged, so it is refused.
-#
-# `--relink` rewrites only the indexes and the headers, from the lists already
-# in src/generated/connectors and src/generated/plugins and the current type
-# catalog, and reads no checkout.
-# scripts/sync-from-marfa.sh runs it after it writes the catalog, because a type
-# links to its Catalog page when the shipped type catalog
-# (src/generated/catalog) has one, and a catalog change moves those links.
-#
-# Everything is checked before anything is written. A checkout with no connector,
-# a manifest that is not JSON or of a shape the Catalog does not write, a family
-# the plugins list would refuse, and a checkout that is not where it should be,
-# stop the script with one line and leave the committed files as they were.
+# Everything is checked before anything is written: it stops with one line, leaving
+# the committed files as they were, on a checkout that is not at origin/main (or the
+# tag), a shallow checkout, a manifest that is not JSON or lacks a field, and a
+# types/ folder the plugins list would refuse.
 
 set -euo pipefail
 
@@ -143,14 +69,11 @@ else
     exit 1
   fi
 
-  # The committed list, never a working copy with edits in it.
   if ! git -C "$PLUGINS_ROOT" rev-parse --git-dir > /dev/null 2>&1; then
     echo "Not a git checkout: $PLUGINS_ROOT. Nothing has changed." >&2
     exit 1
   fi
 
-  # The checkout must be the commit the list is published at, never a branch
-  # that is behind, ahead or unmerged. The check reads origin as it is now.
   if ! git -C "$PLUGINS_ROOT" fetch --quiet --tags origin 2> /dev/null; then
     echo "Could not fetch origin in $PLUGINS_ROOT, so it cannot be checked against origin/main. Nothing has changed." >&2
     exit 1
@@ -177,12 +100,10 @@ else
       echo "$PLUGINS_ROOT is not at origin/main: check out an up-to-date main, or set MARFA_PLUGINS_TAG to sync a tag. Nothing has changed." >&2
       exit 1
     fi
-    # The release tag that names this commit, if there is one.
     TAG="$(git -C "$PLUGINS_ROOT" tag --points-at HEAD --list 'v[0-9]*' | sort -V | tail -n 1)"
   fi
 
-  # Which release first held each plugin, one "<name> <version>" line for each
-  # plugin of each release tag, lowest version first.
+  # One "<name> <version>" line per plugin per release tag, lowest version first.
   if [ "$(git -C "$PLUGINS_ROOT" rev-parse --is-shallow-repository)" != false ]; then
     echo "$PLUGINS_ROOT is a shallow checkout, so its release tags cannot be read: fetch its whole history. Nothing has changed." >&2
     exit 1
@@ -200,7 +121,7 @@ else
     printf '%s\n' "$held" | sed -nE "s#^(connectors/([^/]+)/plugin|types/([^/]+))/plugin\.json\$#\2\3 ${release_tag#v}#p" >> "$RELEASED"
   done <<< "$release_tags"
 
-  # Each manifest as committed, never a working copy with edits in it.
+  # Committed files only: a working copy with edits is never read.
   mkdir "$MANIFESTS"
   while IFS= read -r path; do
     folder="${path#connectors/}"
@@ -210,7 +131,6 @@ else
       exit 1
     fi
   done < <(git -C "$PLUGINS_ROOT" ls-tree -r --name-only HEAD -- connectors | grep -E '^connectors/[^/]+/plugin/plugin\.json$' || true)
-  # A connector's plugin folder with no plugin.json is refused, as the plugins list refuses it.
   while IFS= read -r folder; do
     [ -n "$folder" ] || continue
     if ! git -C "$PLUGINS_ROOT" cat-file -e "HEAD:$folder/plugin.json" 2> /dev/null; then
@@ -223,7 +143,6 @@ else
     exit 1
   fi
 
-  # Each family's files as committed, never a working copy with edits in it.
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     dest="$TYPES_COPY/$path"
@@ -305,10 +224,7 @@ for file in sorted(os.listdir(manifests)):
     entry.update({"types": types, "carriesBack": bool(carried), "carriedTypes": carried})
     entry["addedIn"] = added_in.get(manifest["name"])
     connectors.append(entry)
-# A common type family, as scripts/release/plugins.ts finds one: a folder of
-# types/ with a plugin.json. README.md is the folder's own note, and the list
-# skips a name that starts with a dot. Anything else directly in types/ is a
-# family the list cannot see, so it is refused.
+# README.md is the folder's note and a dot-name is skipped, as the plugins list does; anything else directly in types/ is refused.
 PLUGIN_NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 EDGE = re.compile(r"^[a-z0-9]+([.-][a-z0-9]+)*$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -579,8 +495,7 @@ for index, c in enumerate(connectors):
     if not says_release(c):
         refuse(f"has no addedIn for {c['name']} that is a version or null")
 
-# A type links to its Catalog page when the shipped catalog has one: the top-level
-# types, at /catalog/<name after the family>. A connector's own types have none.
+# Only top-level types have a Catalog page.
 catalog = json.load(open(catalog_path, encoding="utf-8"))
 pages = {t["id"]: "/catalog/" + t["id"].split(".")[1] for t in catalog["types"] if t["id"].count(".") == 1}
 
@@ -593,11 +508,9 @@ def cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-# The sidebar orders the pages by file name, so the index does too.
 connectors.sort(key=lambda c: c["name"] + ".mdx")
 
-# The index. The mark column holds the mark's ID as code; the build draws the icon
-# in its place, and the Markdown copy keeps the ID.
+# The build draws the mark's ID as an icon; the Markdown copy keeps the ID.
 rows = [
     (f"`{c['mark']}`" if "mark" in c else "", f"[{cell(c['title'])}](/catalog/connectors/{c['name']})", cell(c["description"]))
     for c in connectors
@@ -623,11 +536,7 @@ for c in connectors:
     ]
     open(os.path.join(out, c["name"] + ".md"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
-# A page for each connector that has none: its header and nothing else, for the
-# page's hand-written sections to be added to. Its description and `job` line are
-# written from the connector's title and source name, because a connector's own
-# description can be longer than a page's limit. Written beside the header files and moved into the content
-# folder with them. A relink writes none.
+# Pages are written beside the headers and moved into the content folder; a relink writes none.
 os.makedirs(os.path.join(out, "pages"))
 for c in connectors:
     if mode == "relink" or os.path.exists(os.path.join(pages_dir, c["name"] + ".mdx")):
@@ -787,8 +696,6 @@ open(os.path.join(plugin_dir, "index.md"), "w", encoding="utf-8").write(
     aligned(("Mark", "Plugin", "What it is", "Brings in"), [row for _, row in listed]) + "\n"
 )
 
-# A page for each family that has none. A relink writes none, and a page that
-# exists is left to the person writing it. The folder's meta.json is not touched.
 os.makedirs(os.path.join(out, "family-pages"))
 for family in families:
     if mode == "relink" or os.path.exists(os.path.join(family_pages, family["name"] + ".mdx")):

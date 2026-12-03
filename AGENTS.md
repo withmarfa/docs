@@ -16,7 +16,7 @@ The source of the public documentation site at `docs.marfa.so` and the status pa
 - Make worktrees in `.claude/worktrees/` (`git worktree add .claude/worktrees/<name> -b <branch> origin/main`). Once the work is merged, remove the worktree and its local branch (`git worktree remove`, then `git branch -D`, because git sees a squash-merged branch as unmerged) and run `git pull --ff-only` on `main`. If git refuses a removal, report it rather than forcing it.
 - TypeScript and ESM. pnpm with the committed lockfile, on Node 22.22.2 or later (24.15 or later on Node 24), which jsdom, the component tests' DOM, requires; TanStack Start, Vite and Vitest need only 22.12. CI uses Node 22.
 - This repository is public. Commit no internal hostname, private IP address, personal path, key or token, in a page or anywhere else.
-- A comment says only what the code cannot: the reason, the constraint or the trade-off. It never names a tracker, ticket number or project phase.
+- Comments follow [Comments](#comments): a comment says only what the code cannot.
 - The telemetry page (`/run/telemetry`) starts with what Marfa shows its owner itself (`marfa attention`, the server's log, a webhook on `attention.raised`) and comes to destinations last. PostHog is one optional route for a power user (a free PostHog Cloud project and two settings), never part of Marfa: Marfa sends nothing about itself until its owner sets where.
 - A code change in another repository opens a docs issue here, not a docs pull request. Pages are rewritten from those issues after each Marfa release ("Docs pass at each release").
 - Each page has a kind and a `job` line. `pnpm test` fails a page over its kind's word ceiling or caps, and a page with no `job` line. `STYLE.md`, "Page types", says what each kind holds, and `src/lib/page-limits.json` sets the numbers. It also lists each page with a bigger budget and its reason.
@@ -85,6 +85,33 @@ node --experimental-strip-types scripts/sync-changelog.ts   # GITHUB_TOKEN is us
 - Run it after each Marfa release's notes are written, and open a pull request with the file. The release notes have a fixed shape, which `src/lib/changelog.ts` reads: a summary, an optional `**Breaking:**` paragraph, a `###` section for each part (Server, CLI, Core, TypeScript SDK, Swift SDK) and a `**Full changelog:**` link. Fix a wrong note on the release in GitHub and run the script again.
 - `source.config.ts` writes the same releases into the page's Markdown copy and, through `remarkChangelogIndex`, into its search index.
 
+## Comments
+
+The code is the source of truth. A comment says only what the code cannot, and when in doubt, it goes.
+
+A comment stays for these four reasons only, each in as few lines as it needs:
+
+1. **A constraint from outside:** Fumadocs, TanStack Start, Vite, React, Cloudflare Workers or wrangler, Orama, GitHub Actions, MDX or remark, or a browser. Check the claim for the version in `pnpm-lock.yaml` (the package source, its docs or a quick test) before you write it, and name the version or link the source. A claim that cannot be settled cheaply is not written, unless it guards working code. Then one line says what not to replace that code with, and the claim goes to an issue.
+2. **A trap the code cannot carry:** an ordering, a race, a guard, a retry, a fallback, or why a CI job, step or filter is shaped as it is (a held Dependabot run, no `paths` filter, a deploy pointer) that a competent agent reading only the code would "fix" and break. Try a name, a type, an assertion or a test first. In tests, this includes why a wait is needed and the witness of a test that asserts absence.
+3. **Documentation of a public API:** the site has none, so an internal item gets no doc comment, and a trap there is a plain `//` line. The kit's exports are documented in `@withmarfa/docs-kit`.
+4. **A comment a tool requires,** such as a lint, `@ts-expect-error` or `shellcheck` reason, or a license header, and a sync script's short header, which lists what it writes and refuses.
+
+Everything else has a better home, and one fact lives in one place:
+
+| What                                                      | Where                                  |
+| --------------------------------------------------------- | -------------------------------------- |
+| What the code does                                        | The code: names, types and structure   |
+| What must stay true                                       | A type, an assertion or a test         |
+| How to write a page                                       | `STYLE.md`                             |
+| A convention or trap across the repository                | This file                              |
+| Why it was built, and what is left to do                  | The issue                              |
+| A page that a code change makes wrong                     | An issue on withmarfa/docs             |
+| How a change was made, and a reviewer's question answered | The pull request and its commits       |
+
+So never: narration or restating, history ("previously", "no longer", "used to"), our issue or pull request numbers, people, `TODO` or `FIXME` (file an issue), a paragraph where one line does, or text repeated from this file. Generated files under `src/generated/` and `openapi.json` are never edited by hand.
+
+`scripts/check-comments.mjs`, run by the `Build and type-check` job in `ci.yml` on a pull request, fails a change whose added whole-line comments carry one of our issue or pull request numbers, `TODO` or `FIXME`, "previously" or "used to be", or that leave a TSDoc paragraph of more than four prose lines. Lists, tags and code blocks do not count as paragraphs. It reads only JavaScript, TypeScript, CSS, JSONC, YAML, shell and Python files, and skips `src/generated/`, built output and agent files; `src/lib/check-comments.test.ts` pins the rules, and `node scripts/check-comments.mjs --all` checks every line. A pattern cannot catch everything this section bans, so review holds the rest.
+
 ## Docs pass at each release
 
 After each Marfa release, the release agent works every open docs issue whose change is released, whichever release or repository carried it, to `STYLE.md`. It closes an issue that can never ship, with the reason. It reads and changes the pages those issues touch and their close neighbors, not the whole site, and splits, adds or moves pages when a change calls for it. Nobody else edits a page for a code change. A second reader who did not write the changes reads them for clarity and lost meaning before they merge. The staleness report is the backstop: it finds the pages that cite something a release changed and that no issue named. It names passages to check again, never asks for a change, and "no change needed" is a normal answer.
@@ -124,4 +151,5 @@ Report only a problem you can show: name the page, input or step, and what goes 
 - **Publishing weakened.** Flag a `paths` filter on `ci.yml`, a deploy that can run where both targets were built, a self-hosted runner, or a publish job that no longer checks `/version.json`.
 - **Worker route frozen.** Flag a change to the prerender filter in `vite.config.ts` that freezes `/version.json`, `/mcp` or anything under `/api/` as a static file.
 - **Private detail committed.** Flag a token, key, account ID, internal hostname or personal path in a tracked file.
+- **Comments.** Flag a comment that [Comments](#comments) bans, and an explanation added to answer a review: the answer belongs in the pull request. Flag a cut comment that guarded a trap or an outside constraint.
 - **Stale instructions.** Flag a change that leaves an `AGENTS.md`, `STYLE.md`, the README or a comment untrue, and fix it in the same pull request.

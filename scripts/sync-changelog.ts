@@ -1,56 +1,35 @@
 #!/usr/bin/env node
 /**
- * Writes the Changelog page's data from the published releases of
- * withmarfa/marfa.
- *
- *   node --experimental-strip-types scripts/sync-changelog.ts
- *
- * It reads the releases through the GitHub REST API and writes
- * `src/generated/changelog.json`: for each release from `FIRST_VERSION` on,
- * newest first, its tag, publication date, address on GitHub and notes in
- * Markdown. The notes are kept as written; the page parses them
- * (`src/lib/changelog.ts`). Drafts and pre-releases are left out.
- *
- * `GITHUB_TOKEN` is sent when set, and the script works without it. Only node
- * built-ins are used, so it runs without installing anything.
+ * Writes `src/generated/changelog.json` from the releases of withmarfa/marfa.
+ * `GITHUB_TOKEN` is sent when set.
  */
 
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** The first release the page shows. Earlier releases were not written in the release notes shape and stay on GitHub. */
+// Earlier releases are not in the release-notes shape and stay on GitHub.
 export const FIRST_VERSION = 'v0.0.81';
 
 const REPOSITORY = 'withmarfa/marfa';
 const PAGE_SIZE = 100;
 const OUTPUT = fileURLToPath(new URL('../src/generated/changelog.json', import.meta.url));
 
-/** One release as the page needs it. */
 export interface ChangelogRelease {
   tag: string;
-  /** An ISO 8601 timestamp. */
   publishedAt: string;
   url: string;
-  /** The release notes, in Markdown, with Unix line endings. */
   body: string;
 }
 
-/** The numbers of a `vMAJOR.MINOR.PATCH` tag, or `null` for any other tag. */
 export function parseVersion(tag: string): [number, number, number] | null {
   const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
 }
 
-/** Negative when `a` is the older version, positive when it is the newer. */
 export function compareVersions(a: [number, number, number], b: [number, number, number]): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
-/**
- * The releases the page shows, newest first, from what the API returned. A
- * draft, a pre-release, a tag that is not a version and a release before
- * `first` are left out; so is a release with no date or address.
- */
 export function selectReleases(raw: unknown, first: string = FIRST_VERSION): ChangelogRelease[] {
   if (!Array.isArray(raw)) throw new Error('The releases response is not a list.');
   const start = parseVersion(first);
@@ -78,7 +57,6 @@ export function selectReleases(raw: unknown, first: string = FIRST_VERSION): Cha
   return found.sort((a, b) => compareVersions(b.version, a.version)).map(({ release }) => release);
 }
 
-/** Every page of the repository's releases, as the API returns them. */
 export async function fetchReleases(fetchPage: typeof fetch = fetch, token = process.env.GITHUB_TOKEN): Promise<unknown[]> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
