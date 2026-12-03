@@ -13,6 +13,8 @@ export interface Connector {
   types: string[];
   carriesBack: boolean;
   carriedTypes: string[];
+  /** The first withmarfa/plugins release that held it, or null for none yet. */
+  addedIn: string | null;
 }
 
 /**

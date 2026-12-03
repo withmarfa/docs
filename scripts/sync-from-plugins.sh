@@ -12,7 +12,10 @@
 #                                             mark, types and the types it carries
 #                                             back. The build reads it for each
 #                                             connector's mark and for the pages
-#                                             it must have.
+#                                             it must have. Each entry, and each
+#                                             family in families.json, holds
+#                                             `addedIn`: the first release that
+#                                             held the plugin, or null.
 #   src/generated/connectors/source.json      where that list came from: the
 #                                             withmarfa/plugins commit and the tag
 #                                             that names it, if one does
@@ -21,8 +24,9 @@
 #                                             brings in, in the order the sidebar
 #                                             lists the pages (by file name)
 #   src/generated/connectors/<name>.md        one connector's header: its source,
-#                                             its types and whether it carries
-#                                             changes back. Its page includes it.
+#                                             its types, whether it carries
+#                                             changes back and the release that
+#                                             added it. Its page includes it.
 #                                             A connector that is no longer listed
 #                                             loses its header.
 #   content/docs/catalog/connectors/<name>.mdx  a page for a connector that has
@@ -41,7 +45,8 @@
 #   src/generated/plugins/<name>.md           one family's header: the family, its
 #                                             version (the release tag on the
 #                                             commit, without the leading v; no
-#                                             line when no tag names it), its types
+#                                             line when no tag names it), the
+#                                             release that added it, its types
 #                                             with their kinds or groups, status
 #                                             words and guidance. Its page includes
 #                                             it.
@@ -64,6 +69,12 @@
 # stops unless HEAD is the commit of `origin/main`, so a stale or unmerged
 # checkout never reaches the docs. To sync a release instead, set
 # MARFA_PLUGINS_TAG to its tag: HEAD must be that tag's commit.
+#
+# The release that added a plugin is the lowest `v<x>.<y>.<z>` tag merged into
+# HEAD whose tree holds the plugin's `plugin.json`, because that repository's
+# release publishes the bundle of every plugin folder in its tag. A plugin that
+# no such tag holds is in no release yet. A shallow checkout cannot say which
+# tags are merged, so it is refused.
 #
 # `--relink` rewrites only the indexes and the headers, from the lists already
 # in src/generated/connectors and src/generated/plugins and the current type
@@ -104,9 +115,10 @@ LIST="$(mktemp "${TMPDIR:-/tmp}/marfa-plugins.XXXXXX")"
 FAMILIES="$(mktemp "${TMPDIR:-/tmp}/marfa-plugins-families.XXXXXX")"
 MANIFESTS="$(mktemp -u "${TMPDIR:-/tmp}/marfa-plugins-manifests.XXXXXX")"
 TYPES_COPY="$(mktemp -d "${TMPDIR:-/tmp}/marfa-plugins-types.XXXXXX")"
+RELEASED="$(mktemp "${TMPDIR:-/tmp}/marfa-plugins-released.XXXXXX")"
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/marfa-plugins-out.XXXXXX")"
 FAMILY_PAGES="$DOCS_ROOT/content/docs/catalog/(types)"
-cleanup() { rm -rf "$LIST" "$OUT" "$MANIFESTS" "$FAMILIES" "$TYPES_COPY"; }
+cleanup() { rm -rf "$LIST" "$OUT" "$MANIFESTS" "$FAMILIES" "$TYPES_COPY" "$RELEASED"; }
 trap cleanup EXIT
 
 COMMIT=""
@@ -169,6 +181,25 @@ else
     TAG="$(git -C "$PLUGINS_ROOT" tag --points-at HEAD --list 'v[0-9]*' | sort -V | tail -n 1)"
   fi
 
+  # Which release first held each plugin, one "<name> <version>" line for each
+  # plugin of each release tag, lowest version first.
+  if [ "$(git -C "$PLUGINS_ROOT" rev-parse --is-shallow-repository)" != false ]; then
+    echo "$PLUGINS_ROOT is a shallow checkout, so its release tags cannot be read: fetch its whole history. Nothing has changed." >&2
+    exit 1
+  fi
+  if ! release_tags="$(git -C "$PLUGINS_ROOT" tag --merged HEAD --sort=version:refname --list 'v[0-9]*')"; then
+    echo "Could not list the release tags in $PLUGINS_ROOT. Nothing has changed." >&2
+    exit 1
+  fi
+  while IFS= read -r release_tag; do
+    [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    if ! held="$(git -C "$PLUGINS_ROOT" ls-tree -r --name-only "refs/tags/$release_tag" -- connectors types)"; then
+      echo "Could not read ${release_tag} in $PLUGINS_ROOT. Nothing has changed." >&2
+      exit 1
+    fi
+    printf '%s\n' "$held" | sed -nE "s#^(connectors/([^/]+)/plugin|types/([^/]+))/plugin\.json\$#\2\3 ${release_tag#v}#p" >> "$RELEASED"
+  done <<< "$release_tags"
+
   # Each manifest as committed, never a working copy with edits in it.
   mkdir "$MANIFESTS"
   while IFS= read -r path; do
@@ -203,10 +234,16 @@ else
     fi
   done < <(git -C "$PLUGINS_ROOT" ls-tree -r --name-only HEAD -- types || true)
 
-  if ! python3 - "$MANIFESTS" "$LIST" "$TYPES_COPY" "$FAMILIES" <<'PY'
+  if ! python3 - "$MANIFESTS" "$LIST" "$TYPES_COPY" "$FAMILIES" "$RELEASED" <<'PY'
 import json, os, re, sys
 
-manifests, list_path, types_copy, families_path = sys.argv[1:5]
+manifests, list_path, types_copy, families_path, released_path = sys.argv[1:6]
+
+# The first line for a name is the lowest release that held it.
+added_in = {}
+for row in open(released_path, encoding="utf-8").read().splitlines():
+    plugin, release = row.rsplit(" ", 1)
+    added_in.setdefault(plugin, release)
 
 
 def refuse(reason):
@@ -266,6 +303,7 @@ for file in sorted(os.listdir(manifests)):
     if "mark" in manifest:
         entry["mark"] = manifest["mark"]
     entry.update({"types": types, "carriesBack": bool(carried), "carriedTypes": carried})
+    entry["addedIn"] = added_in.get(manifest["name"])
     connectors.append(entry)
 # A common type family, as scripts/release/plugins.ts finds one: a folder of
 # types/ with a plugin.json. README.md is the folder's own note, and the list
@@ -463,6 +501,7 @@ if os.path.isdir(types_root):
             "connector": has_connector,
             "types": declared,
             "edgeTypes": edge_types,
+            "addedIn": added_in.get(manifest["name"]),
         })
 
 json.dump({"schema": 2, "connectors": connectors}, open(list_path, "w", encoding="utf-8"), indent=2)
@@ -501,6 +540,21 @@ if not isinstance(connectors, list) or not connectors:
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MARK = re.compile(r"^(simple-icons|lucide):[a-z0-9]+(-[a-z0-9]+)*$")
 TYPE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+RELEASE = re.compile(r"^\d+\.\d+\.\d+$")
+
+
+def says_release(entry):
+    if "addedIn" not in entry:
+        return False
+    release = entry["addedIn"]
+    return release is None or (isinstance(release, str) and bool(RELEASE.match(release)))
+
+
+def added_line(entry):
+    release = f"plugins release {entry['addedIn']}" if entry["addedIn"] else "no plugins release yet"
+    return f"- **Added in:** {release}"
+
+
 seen = set()
 for index, c in enumerate(connectors):
     where = f"has connector {index + 1}, which"
@@ -522,6 +576,8 @@ for index, c in enumerate(connectors):
             refuse(f"has {key} for {c['name']} that is not a list of type IDs")
     if not isinstance(c.get("carriesBack"), bool):
         refuse(f"has carriesBack for {c['name']} that is not true or false")
+    if not says_release(c):
+        refuse(f"has no addedIn for {c['name']} that is a version or null")
 
 # A type links to its Catalog page when the shipped catalog has one: the top-level
 # types, at /catalog/<name after the family>. A connector's own types have none.
@@ -563,6 +619,7 @@ for c in connectors:
         "- **Types:** " + ", ".join(type_ref(t) for t in c["types"]),
         "- **Can carry changes back:** "
         + ("Yes, for " + ", ".join(type_ref(t) for t in c["carriedTypes"]) if c["carriesBack"] and c["carriedTypes"] else "Yes" if c["carriesBack"] else "No"),
+        added_line(c),
     ]
     open(os.path.join(out, c["name"] + ".md"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
@@ -614,6 +671,8 @@ for family in families:
             refuse_families(f"has no {key} for {family['name']}")
     if not isinstance(family.get("types"), list) or not family["types"]:
         refuse_families(f"has no types for {family['name']}")
+    if not says_release(family):
+        refuse_families(f"has no addedIn for {family['name']} that is a version or null")
 
 
 def aligned(head, rows):
@@ -655,6 +714,7 @@ for family in families:
     if version:
         header.append(f"- **Version:** {version}")
     header += [
+        added_line(family),
         f"- **Mark:** `{family['mark']}`",
         f"- **Maker:** {family['maker']}",
         f"- **Oldest Marfa:** {family['marfa']}",

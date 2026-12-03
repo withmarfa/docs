@@ -1,3 +1,4 @@
 - **Source:** `todoist`, shown as Todoist
 - **Types:** `todoist.task`
 - **Can carry changes back:** Yes, for `todoist.task`
+- **Added in:** plugins release 0.0.14

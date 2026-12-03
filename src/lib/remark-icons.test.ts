@@ -13,6 +13,7 @@ const connector = (name: string, source: string, mark?: string): Connector => ({
   types: [],
   carriesBack: false,
   carriedTypes: [],
+  addedIn: null,
 });
 
 const sources: IconSources = {
