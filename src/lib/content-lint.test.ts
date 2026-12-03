@@ -1,13 +1,4 @@
-/**
- * Lints every page under content/docs against the rules that a reader or a
- * review would otherwise have to catch by eye.
- *
- * Each rule is a function over one page's text that returns violations, and the
- * suite runs those same functions twice: over the real pages, and over a small
- * bad sample per rule (the witness tests). A rule that stops firing, because a
- * pattern broke or a parse came back empty, therefore fails a test instead of
- * passing everything.
- */
+// Each rule is a function over one page's text. The suite runs it over the real pages and over a small bad sample (the witness tests), so a rule that stops firing fails a test instead of passing everything.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -45,8 +36,6 @@ export function format(v: Violation): string {
   return `${v.file}:${v.line} [${v.rule}] ${v.detail}`;
 }
 
-// ── Text helpers ─────────────────────────────────────────────────────────
-
 function lineOf(text: string, index: number): number {
   let line = 1;
   for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line++;
@@ -57,7 +46,6 @@ function blank(s: string): string {
   return s.replace(/[^\n]/g, ' ');
 }
 
-/** Which lines are a code fence or inside one. */
 function fenceMask(lines: string[]): boolean[] {
   let fence: { char: string; length: number } | null = null;
   return lines.map((line) => {
@@ -76,16 +64,11 @@ function fenceMask(lines: string[]): boolean[] {
   });
 }
 
-/**
- * The page with fenced code blocks and inline code replaced by spaces. Every
- * offset and line number is unchanged, so a match in the result points at the
- * same place in the source.
- */
+// Offsets and line numbers are unchanged, so a match points at the same place in the source.
 export function stripCode(text: string): string {
   const lines = text.split('\n');
   const fenced = fenceMask(lines);
-  // Inline code stays within one line, so a stray backtick cannot blank the
-  // text that follows it.
+  // Inline code stays within one line, so a stray backtick cannot blank the text after it.
   return lines
     .map((line, index) =>
       fenced[index] ? blank(line) : line.replace(/(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, blank),
@@ -93,13 +76,6 @@ export function stripCode(text: string): string {
     .join('\n');
 }
 
-// ── Banned terms ─────────────────────────────────────────────────────────
-
-/**
- * The banned terms, read from the "## Banned" table of the synced glossary. The
- * first cell of a row names the term in bold, sometimes with a qualifier after
- * it ("sync, as a program or product").
- */
 export function parseBannedTerms(glossary: string): string[] {
   const section = /^## Banned\s*$/m.exec(glossary);
   if (!section) return [];
@@ -116,10 +92,7 @@ export function parseBannedTerms(glossary: string): string[] {
   return terms;
 }
 
-/**
- * Banned entries a machine cannot check, by name, with the reason. Matching
- * them anyway would flag correct prose.
- */
+// Entries a machine cannot check: matching them anyway would flag correct prose.
 const NOT_MACHINE_CHECKABLE = new Map<string, string>([
   ['sync', 'only "sync" as a program or product is banned, and plain "sync" is an ordinary word'],
   [
@@ -128,25 +101,17 @@ const NOT_MACHINE_CHECKABLE = new Map<string, string>([
   ],
 ]);
 
-/** Phrases that contain a banned word and are fine, by the term they contain. */
 const ALLOWED_PHRASES = new Map<string, string[]>([['space', ['disk space']]]);
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Whole words in prose, case-insensitively, with an optional plural ("space"
- * also catches "spaces"). Code is ignored.
- */
 export function checkBannedTerms(file: string, text: string, terms: string[]): Violation[] {
   return findTerms(file, text, terms, 'banned-term', (match, term) => `"${match}" is banned by the glossary (${term})`);
 }
 
-/**
- * Terms the docs avoid but the glossary does not ban, because older contract
- * chapters still use them. Docs only: the contract owners have settled the term.
- */
+// Docs only: the contract owners have settled the term, but older chapters still use these.
 const AVOIDED_IN_DOCS = ['door'];
 
 export function checkAvoidedTerms(file: string, text: string, terms: string[]): Violation[] {
@@ -181,9 +146,6 @@ function findTerms(
   return out;
 }
 
-// ── The other rules ──────────────────────────────────────────────────────
-
-// The character, and the same dash written as an HTML entity.
 const EM_DASH = /\u2014|&mdash;|&#0*8212;|&#x0*2014;/gi;
 
 export function checkEmDashes(file: string, text: string): Violation[] {
@@ -199,7 +161,6 @@ export function checkEmDashes(file: string, text: string): Violation[] {
   return out;
 }
 
-// A cited statement of the contract: "items.md 5", "`events.md` 11", "statement 30".
 const STATEMENT_NUMBER = /\b[\w-]+\.md`?\s+#?\d+\b|\bstatements?\s+#?\d+\b/gi;
 
 export function checkStatementNumbers(file: string, text: string): Violation[] {
@@ -215,8 +176,7 @@ export function checkStatementNumbers(file: string, text: string): Violation[] {
   return out;
 }
 
-// A count of the connectors: the set grows, and its list is the Catalog's
-// (generated from the plugins repository), so a page that says how many goes stale.
+// The set of connectors grows and its list is the Catalog's, so a count goes stale.
 const ONES = 'one|two|three|four|five|six|seven|eight|nine';
 const TEENS = 'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
 const TENS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
@@ -239,8 +199,7 @@ export function checkConnectorCounts(file: string, text: string): Violation[] {
   return out;
 }
 
-// An em or en dash, as the character or an HTML entity. The title and the
-// description reach search results and link previews, so neither may hold one.
+// Titles and descriptions reach search results and link previews.
 const TITLE_DASH = /[\u2013\u2014]|&[mn]dash;|&#0*82(?:11|12);|&#x0*201[34];/i;
 
 export function checkFrontmatter(file: string, text: string): Violation[] {
@@ -279,7 +238,6 @@ export function checkFrontmatter(file: string, text: string): Violation[] {
   return out;
 }
 
-/** Pages that may still say "coming soon", relative to content/docs. */
 const COMING_SOON_ALLOWED = new Set(['(home)/index.mdx']);
 
 export function checkComingSoon(file: string, text: string): Violation[] {
@@ -296,7 +254,6 @@ export function checkComingSoon(file: string, text: string): Violation[] {
   return out;
 }
 
-/** Every `<Callout` opening tag, up to its closing `>`, outside code. */
 const CALLOUT_TAG = /<Callout(?=[\s>/])((?:"[^"]*"|'[^']*'|\{[^}]*\}|[^>"'{])*)>/g;
 
 export function checkCalloutTitles(file: string, text: string): Violation[] {
@@ -315,7 +272,6 @@ export function checkCalloutTitles(file: string, text: string): Violation[] {
 
 const MAX_TUTORIAL_STEPS = 7;
 
-/** A paged stepper, the tutorial form, has at most seven steps. Steps in code are not counted. */
 export function checkTutorialLength(file: string, text: string): Violation[] {
   const prose = stripCode(text);
   const out: Violation[] = [];
@@ -332,10 +288,7 @@ export function checkTutorialLength(file: string, text: string): Violation[] {
   return out;
 }
 
-/**
- * A paged stepper ends its page: a heading after it reads as one more step's
- * title under the card, so the next steps go in the last step.
- */
+// A heading after a paged stepper reads as one more step's title.
 export function checkPagedStepsLast(file: string, text: string): Violation[] {
   const prose = stripCode(text);
   const out: Violation[] = [];
@@ -353,7 +306,6 @@ export function checkPagedStepsLast(file: string, text: string): Violation[] {
   return out;
 }
 
-/** Routes that serve text rather than a docs page, and are fine to link to. */
 const NON_PAGE_ROUTES = new Set(['/', '/llms.txt', '/llms-full.txt', '/docs-map.md', '/mcp']);
 
 function normalizeLink(target: string): string {
@@ -362,19 +314,11 @@ function normalizeLink(target: string): string {
 }
 
 const LINK_PATTERNS = [
-  // A Markdown link, not an image: the destination up to the first space or `)`.
   /(?<!!)\[[^\]\n]*\]\(\s*([^)\s]+)/g,
   /\bhref=["']([^"']*)["']/g,
 ];
 
-/**
- * Every internal link is a path from the site root and reaches a page. A `.md`
- * copy of a page counts as that page. API reference pages are generated from
- * the API description, and they are part of the same source, so their URLs are
- * in the set like any other. A relative link, or an absolute link to this
- * site's own host, fails: neither resolves in the Markdown copy or on a
- * self-hosted instance. Links to other sites and in-page anchors are left alone.
- */
+// A relative link, or one to this site's own host, fails: neither resolves in the Markdown copy or on a self-hosted instance. A `.md` copy counts as its page.
 export function checkLinks(file: string, text: string, pageUrls: Set<string>): Violation[] {
   const prose = stripCode(text);
   const out: Violation[] = [];
@@ -402,16 +346,6 @@ export function checkLinks(file: string, text: string, pageUrls: Set<string>): V
   return out;
 }
 
-// ── Included text ────────────────────────────────────────────────────────
-
-/**
- * Text a page pulls in with `<include>`, which reaches readers as the page's
- * own prose but is not in the page's source.
- *
- * `file` names where the text lives and which page includes it. `text` is the
- * included file with everything outside the included part blanked, so a line
- * number in it is the line in the included file.
- */
 export interface Included {
   file: string;
   text: string;
@@ -419,7 +353,6 @@ export interface Included {
 
 const INCLUDE_TAG = /<include\b([^>]*)>([\s\S]*?)<\/include>/g;
 
-/** A heading's id as fumadocs-mdx gives it: GitHub's slug, or a trailing `[#id]`. */
 function headingIds(lines: string[], fenced: boolean[]): Map<number, string> {
   const ids = new Map<number, string>();
   const used = new Map<string, number>();
@@ -445,11 +378,6 @@ function headingIds(lines: string[], fenced: boolean[]): Map<number, string> {
   return ids;
 }
 
-/**
- * The part of an included file a page shows: all of it, or from the heading
- * with the given id to the next heading of any level. What is left out is
- * blanked, and the frontmatter is left out as fumadocs-mdx leaves it out.
- */
 function includedPart(content: string, section: string | undefined): string | undefined {
   const lines = content.split('\n');
   const fenced = fenceMask(lines);
@@ -469,15 +397,7 @@ function includedPart(content: string, section: string | undefined): string | un
   return lines.map((line, index) => (index >= from && index < to ? line : blank(line))).join('\n');
 }
 
-/**
- * Every `<include>` on a page, and in what it includes, resolved as
- * fumadocs-mdx resolves it: the path is relative to the including file, or to
- * `cwd` with the `cwd` attribute, and `#id` picks one section. An include of
- * anything other than Markdown, or with `lang`, becomes a code block and holds
- * no prose. One that cannot be resolved is a violation, as it fails the build,
- * and so is one of a file outside `src/generated/`: the page's word count skips
- * every include, so only text the sync writes may arrive that way.
- */
+// An include of a file outside `src/generated/` is a violation, because the page's word count skips every include, so only text the sync writes may arrive that way. One that cannot be resolved fails the build.
 export function resolveIncludes(
   page: string,
   pagePath: string,
@@ -529,16 +449,10 @@ export function resolveIncludes(
   return { included, violations };
 }
 
-/**
- * The rules about what a reader sees, which is the same for included text as
- * for the page's own. The banned and avoided terms are not among them: the
- * glossary names those words in order to forbid them.
- */
+// The glossary names banned and avoided terms in order to forbid them, so they are not among these rules.
 export function checkIncluded(file: string, text: string, pageUrls: Set<string>): Violation[] {
   return [...checkEmDashes(file, text), ...checkLinks(file, text, pageUrls)];
 }
-
-// ── The corpus ───────────────────────────────────────────────────────────
 
 function listPages(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
@@ -571,12 +485,9 @@ function lintAll(check: (file: string, text: string) => Violation[]): string[] {
   return FILES.flatMap(({ file, text }) => check(file, text)).map(format);
 }
 
-/** The same rule over the text the pages include, never over the page's own. */
 function lintIncluded(check: (file: string, text: string) => Violation[]): string[] {
   return INCLUDED.flatMap(({ file, text }) => check(file, text)).map(format);
 }
-
-// ── Tests over the real pages ────────────────────────────────────────────
 
 describe('content lint: the corpus', () => {
   it('finds the pages and the glossary it lints against', () => {
@@ -667,8 +578,6 @@ describe('content lint: the corpus', () => {
     expect(lintAll(checkPagedStepsLast)).toEqual([]);
   });
 });
-
-// ── Witnesses: each rule fires on a small bad sample ─────────────────────
 
 describe('content lint: each rule fires on a bad sample', () => {
   const rules = (violations: Violation[]) => violations.map((v) => v.rule);
@@ -934,7 +843,6 @@ describe('content lint: each rule fires on a bad sample', () => {
       expect(lines(included)[0].filter(Boolean)).toEqual(['## One', 'First — dash.']);
       const found = checkEmDashes(included[0].file, included[0].text);
       expect(found.map((v) => v.line)).toEqual([6]);
-      // The next heading, at any level, ends it; a repeated heading gets a numbered id.
       expect(lines(resolve('<include cwd>src/generated/rules.md#two</include>').included)[0].filter(Boolean)).toEqual(['### Two', 'Second.']);
       expect(lines(resolve('<include cwd>src/generated/rules.md#one-1</include>').included)[0].filter(Boolean)).toEqual(['## One', 'Third.']);
     });

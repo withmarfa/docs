@@ -6,9 +6,7 @@ const HOST = 'https://docs.example';
 const page = source.getPage(['quickstart'])!;
 const landing = source.getPage([])!;
 
-// What the platform and the router answer for the pages, as far as this layer
-// can tell: the files hold each page at its address without a slash
-// (`html_handling` in `wrangler.jsonc`) and redirect the slash form.
+// Stands in for the platform's files: each page at its address without a slash (`html_handling` in `wrangler.jsonc`).
 const files = (request: Request) => {
   const { pathname } = new URL(request.url);
   if (pathname === '/') {
@@ -26,9 +24,7 @@ const files = (request: Request) => {
   return Promise.resolve(new Response('Not found', { status: 404 }));
 };
 
-// The router's own behavior that matters here: no HTML or wildcard in `Accept`
-// is a 406, an unknown address renders the HTML not-found
-// page, and a Worker route answers JSON whatever the header.
+// Stands in for the router: no HTML or wildcard in `Accept` is a 406, an unknown address is the HTML not-found page, a Worker route answers JSON whatever the header.
 const seen: Request[] = [];
 const app: Next = (request) => {
   seen.push(request);

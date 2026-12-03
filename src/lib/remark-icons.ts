@@ -3,19 +3,8 @@ import path from 'node:path';
 import { type Connector, readConnectors } from './connectors';
 import { type IconData, resolveIcon } from './icons';
 
-/**
- * Where the Catalog shows an icon, and nowhere else. A Catalog type shows the
- * icon its own `display_hints.icon` names: in its page heading and beside its
- * name in the Types list. A connector shows the mark its `plugin.json` names: in
- * its page heading and in the Mark column of the connector index. A type or
- * connector with no icon shows none. The icons are resolved here, while the page
- * compiles, from the pinned Iconify sets (`src/lib/icons.ts`).
- *
- * A page heading is outside the page's MDX, so the icon leaves the plugin as
- * the `pageIcon` export, which the route draws before the title.
- */
+// A page heading is outside the page's MDX, so the icon leaves the plugin as the `pageIcon` export, which the route draws before the title.
 
-/** What the plugin reads: a built-in type's icon ID by type ID, and the connectors. */
 export interface IconSources {
   typeIcons: Map<string, string>;
   connectors: Connector[];
@@ -32,7 +21,6 @@ export function readIconSources(root: string = process.cwd()): IconSources {
   return { typeIcons, connectors: readConnectors(root) };
 }
 
-/** The part of a syntax tree node this file reads or writes. */
 interface Node {
   type: string;
   value?: string;
@@ -42,7 +30,6 @@ interface Node {
   children?: Node[];
 }
 
-/** `markdown` is what the Markdown copy keeps in the icon's place: nothing, unless a page gives it. */
 function iconNode(icon: IconData, markdown?: string): Node {
   return {
     type: 'mdxJsxTextElement',
@@ -61,7 +48,6 @@ function text(node: Node): string {
   return node.value ?? (node.children ?? []).map(text).join('');
 }
 
-/** The path of a file under `content/docs`, or undefined for any other file. */
 function pagePath(file: string | undefined): string | undefined {
   const marker = '/content/docs/';
   const at = file?.lastIndexOf(marker) ?? -1;
@@ -73,7 +59,6 @@ function resolveSource(read: () => IconSources) {
   return () => (sources ??= read());
 }
 
-/** A type's icon in the first cell of a row that names it as a link to its page: `[`core.note`](/catalog/note)`. */
 function typeCellIcon(cell: Node, sources: IconSources): IconData | undefined {
   const [link, ...rest] = cell.children ?? [];
   if (rest.length > 0 || link?.type !== 'link' || link.children?.length !== 1 || link.children[0].type !== 'inlineCode') {

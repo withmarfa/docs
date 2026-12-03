@@ -1,19 +1,5 @@
-/**
- * Checks the commands and options the pages show against the CLI's command
- * reference.
- *
- * The reference reaches this repository as `src/generated/cli-commands.json`,
- * which `scripts/sync-from-marfa.sh` writes from marfa's `COMMANDS.md`. A page
- * names a command in a shell block or in inline code; each `marfa ...`
- * invocation is read the way a shell reads it and walked down the command tree,
- * so a command that does not exist, or an option that the command and the
- * commands above it do not take, is reported with the page and the line.
- *
- * What it cannot judge is left alone rather than guessed at: a placeholder in
- * the place of a command, the other tool's own options in the same block, and
- * the words an invocation takes as arguments. `command-check-allowlist.json`
- * holds the few exceptions, each with its reason.
- */
+// Checks the commands and options pages show against `src/generated/cli-commands.json`.
+// What it cannot judge is left alone, not guessed at: placeholders, another tool's options in the same block, and arguments. The allowlist holds the exceptions.
 
 export interface CommandOption {
   flag: string;
@@ -28,9 +14,7 @@ export interface CommandNode {
 }
 
 export interface CommandTree {
-  /** The options every command takes. */
   global: CommandOption[];
-  /** Each command by its words after `marfa`, such as `items list`; `marfa` itself is the empty name. */
   commands: Record<string, CommandNode>;
 }
 
@@ -40,7 +24,6 @@ export interface Finding {
   file: string;
   line: number;
   kind: CheckKind;
-  /** The offending text: a command such as `marfa items frobnicate`, or an option such as `--dryrun`. */
   text: string;
   detail: string;
 }
@@ -55,32 +38,20 @@ export interface AllowEntry {
   reason: string;
 }
 
-/**
- * The options and the word clap adds to every command without listing them in
- * the reference.
- */
+// The options and the word clap adds to every command without listing them in the reference.
 const IMPLICIT_OPTIONS = new Set(['--help', '-h']);
 
-/** A block marker's values, which `STYLE.md` ("Examples") documents. */
 export const MARKERS = ['other-tool', 'counterexample'] as const;
 const MARKER = /\bcommand-check=(?:"([^"]*)"|(\S+))/;
-
-// ── Reading a shell line ─────────────────────────────────────────────────
 
 interface Token {
   text: string;
   line: number;
-  /** Any part of the word was quoted, so it is an argument and never an option or a command. */
   quoted: boolean;
   kind: 'word' | 'op' | 'redirect';
 }
 
-/**
- * Splits shell text into words and the operators that end a command. Quotes
- * are removed from a word, a backslash before a newline continues the line, an
- * unquoted `#` starts a comment, and a redirection is its own token so its
- * target is not read as an argument. A newline inside quotes stays in the word.
- */
+// A redirection is its own token so its target is not read as an argument (`2>` is one, `2>&1` names no file); `&&`, `||`, `|` and `&` end a command; an unquoted `#` starts a comment.
 export function tokenize(source: string, firstLine = 1): Token[] {
   const tokens: Token[] = [];
   let line = firstLine;
@@ -134,7 +105,6 @@ export function tokenize(source: string, firstLine = 1): Token[] {
       op('op', c);
       i++;
     } else if (c === '|' || c === '&') {
-      // `&>` and `2>&1` are redirections; `&&`, `||`, `|` and `&` end a command.
       if (c === '&' && source[i + 1] === '>') {
         op('redirect', '&>');
         i += 2;
@@ -149,13 +119,11 @@ export function tokenize(source: string, firstLine = 1): Token[] {
       word.text += placeholder;
       i += placeholder.length;
     } else if (c === '>' || c === '<') {
-      // A file descriptor written before it (`2>`) is part of the redirection.
       if (word && /^\d+$/.test(word.text) && !word.quoted) word = null;
       let text = c;
       while (source[i + 1] === c) text += source[++i];
       i++;
       if (source[i] === '&' && /\d|-/.test(source[i + 1] ?? '')) {
-        // `2>&1` names no file, so nothing follows to skip.
         i += 2;
         end();
         continue;
@@ -171,9 +139,6 @@ export function tokenize(source: string, firstLine = 1): Token[] {
   return tokens;
 }
 
-// ── Walking an invocation down the command tree ──────────────────────────
-
-/** A word that stands for something the reader fills in. */
 export function isPlaceholder(text: string): boolean {
   return /^\[.*\]$|^\$|\.\.\.$|^…$|<[^>]*>/.test(text);
 }
@@ -194,12 +159,7 @@ interface Match {
   detail: string;
 }
 
-/**
- * Walks the words after `marfa` down the tree. Options may come at any point,
- * as clap takes them, and are valid when the command named so far, a command
- * above it or the global options list them. Returns the index at which the
- * invocation ends.
- */
+// Options may come at any point, as clap takes them.
 function walkInvocation(tokens: Token[], start: number, tree: CommandTree, out: Match[]): number {
   const root = tree.commands[''] ?? { options: [] };
   const known = flagsOf([...tree.global, ...root.options]);
@@ -288,7 +248,6 @@ function listOf(tree: CommandTree, path: string[]): string {
   return names.length ? `${names.join(', ')}` : 'no subcommands';
 }
 
-/** Words that run what follows them: the command is the word after the wrapper and its options. */
 const WRAPPERS_WITH_VALUES = new Map<string, Set<string>>([
   ['sudo', new Set(['-u', '-g', '-h', '-p', '-C'])],
   ['env', new Set(['-u', '-C', '-S'])],
@@ -299,7 +258,6 @@ const WRAPPERS_WITH_VALUES = new Map<string, Set<string>>([
 ]);
 const EXEC_VALUE_OPTIONS = new Set(['-e', '--env', '-u', '--user', '-w', '--workdir', '--env-file', '-w']);
 
-/** The index of the command a wrapper runs, after any environment settings, `sudo`, `env` and `docker exec`. */
 function commandStart(tokens: Token[], from: number): number {
   let i = from;
   while (i < tokens.length) {
@@ -316,7 +274,6 @@ function commandStart(tokens: Token[], from: number): number {
         i += takesValue.has(tokens[i].text) ? 2 : 1;
       }
     } else if (/^(docker|podman|docker-compose)$/.test(token.text) && !token.quoted) {
-      // `docker exec [options] <container> <command>`, and the same under `compose`.
       let j = i + 1;
       if (tokens[j]?.text === 'compose') j++;
       if (tokens[j]?.text !== 'exec') return i;
@@ -332,7 +289,6 @@ function commandStart(tokens: Token[], from: number): number {
   return i;
 }
 
-/** Every `marfa` invocation in shell text, checked against the tree. */
 export function checkShell(source: string, firstLine: number, tree: CommandTree): Match[] {
   const tokens = tokenize(source, firstLine);
   const out: Match[] = [];
@@ -362,17 +318,11 @@ export function checkShell(source: string, firstLine: number, tree: CommandTree)
   return out;
 }
 
-// ── Reading a page ───────────────────────────────────────────────────────
-
 const SHELL_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'console']);
 const PROSE_LANGUAGES = new Set(['markdown', 'md', 'mdx']);
 
 const BARE_FLAG = /^(--[a-z0-9][a-z0-9-]*)(?:=\S*|\s+<[^>]*>)?$/;
 
-/**
- * An option written alone in inline code. It follows no command, so it can only
- * be checked against every option the CLI has.
- */
 function checkBareFlag(span: string, line: number, tree: CommandTree): Match[] {
   const match = BARE_FLAG.exec(span.trim());
   if (!match) return [];
@@ -398,14 +348,7 @@ function checkProseLine(text: string, line: number, tree: CommandTree): Match[] 
   return out;
 }
 
-/**
- * The commands and options a page shows, checked against the tree. A fenced
- * block is read as the shell when its language says so; inline code, and the
- * inline code in a Markdown block, is read as one command. A block carrying
- * `command-check="other-tool"` or `command-check="counterexample"` is left
- * out, and the marker itself is checked: it must be one of those two and the
- * block must need it.
- */
+// A block marked `command-check="other-tool"` or `"counterexample"` is skipped, and the marker itself is checked.
 export function checkPage(file: string, text: string, tree: CommandTree): Finding[] {
   const lines = text.split('\n');
   const out: Finding[] = [];
@@ -467,9 +410,6 @@ export function checkPage(file: string, text: string, tree: CommandTree): Findin
   return out;
 }
 
-// ── The allowlist ────────────────────────────────────────────────────────
-
-/** Findings the allowlist leaves, and the entries that matched nothing. */
 export function applyAllowlist(
   findings: Finding[],
   allowlist: AllowEntry[],

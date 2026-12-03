@@ -1,49 +1,22 @@
 import type { CompactedState, IncidentRecord, LatencyRecord, PageMeta } from './types';
 import { resolveLocation } from './colo';
 
-/**
- * Reading the checker's store, and turning it into a page.
- *
- * Pure: everything here takes strings and returns data. The binding lives in
- * `store.ts`, so this module can be tested without a Workers runtime.
- */
+// The binding lives in `store.ts`, so this module is tested without a Workers runtime.
 
-/**
- * The monitors this page renders, and the only ones its JSON endpoint reports.
- *
- * The store can hold state and labels for monitors that are no longer
- * configured, because the checker keeps whatever it last wrote. A monitor
- * leaves the page by leaving this list, not by anything changing in the store.
- *
- * Defined outside this target because the documentation site's navbar
- * indicator reads the same list, and two copies would drift the first time a
- * monitor moved between them.
- */
+// The monitors this page renders and its JSON endpoint reports; the store keeps labels for retired ones.
+// Defined outside this target because the docs navbar indicator reads the same list.
 export { PUBLIC_MONITORS } from '../../lib/shared';
 
-/** Retention in the checker, and therefore the widest window we can report. */
+// Retention in the checker, and so the widest window we can report.
 export const HISTORY_WINDOW_SECONDS = 90 * 24 * 60 * 60;
 
-/**
- * The checker re-seeds a zero-length placeholder incident at the far edge of
- * the retention window on every tick, so that the window always has a floor.
- * It is bookkeeping, not an outage, and it is never absent for long enough to
- * treat its presence as a signal.
- */
+// The checker re-seeds a zero-length placeholder incident at the retention window's far edge on every tick. Not an outage.
 const SENTINEL_ERROR = 'dummy';
 
 const nativeFromHex = (Uint8Array as unknown as { fromHex?: (hex: string) => Uint8Array })
   .fromHex;
 
-/**
- * Deliberately a runtime check rather than a compiler suppression.
- *
- * `Uint8Array.fromHex` exists in workerd and in current browsers and does not
- * exist in the Node types this repository compiles against. Suppressing that
- * with directives works until the day it lands in the configured library, at
- * which point every suppression becomes an unused-directive error and the type
- * check goes red for a reason nobody connects to a status page.
- */
+// A runtime check, not a suppression: `Uint8Array.fromHex` is in workerd (1.20261129) but not in the ES2022 library this build compiles against (TypeScript 7.0.2, @types/node 26.6.11), and a suppression becomes an unused-directive error once the types gain it.
 function hexToBytes(hex: string): Uint8Array {
   if (nativeFromHex) return nativeFromHex(hex);
   const out = new Uint8Array(hex.length / 2);
@@ -61,12 +34,7 @@ const EMPTY_STATE: CompactedState = {
   latency: {},
 };
 
-/**
- * Never throws. A store that is empty, half-written or from a future shape of
- * the checker has to render as "no data" rather than as a 500 — an outage is
- * exactly when this page is read, and it is also exactly when the store is
- * most likely to be odd.
- */
+// Never throws: an empty or half-written store renders as "no data", not a 500, and an outage is when the store is most likely odd.
 export function parseState(raw: string | null): CompactedState {
   if (!raw) return EMPTY_STATE;
   try {
@@ -92,10 +60,7 @@ export function parseMeta(raw: string | null): PageMeta | null {
       title: parsed.title,
       since: typeof parsed.since === 'number' && parsed.since > 0 ? parsed.since : undefined,
       group: parsed.group,
-      // Only `since` is normalized, because only `since` is arithmetic. A bad
-      // name renders badly; a bad timestamp propagates into every day cell and
-      // the uptime denominator, and `undefined` there already means "cannot
-      // vouch for it" rather than being an error case.
+      // Only `since` is normalized: a bad timestamp would poison every day cell and the uptime denominator.
       monitors: parsed.monitors.map((monitor) => ({
         ...monitor,
         since:
@@ -132,29 +97,17 @@ export function isSentinel(incident: IncidentRecord): boolean {
   return incident.error[0] === SENTINEL_ERROR;
 }
 
-/**
- * `start` is an array and `end` is a scalar, which reads like a mistake and is
- * not: when the error text changes inside an open incident the checker pushes
- * another start rather than opening a second incident. So the outage began at
- * the first start, and the reason it is still open is the last error.
- */
+// `start` is an array and `end` a scalar: a changed error inside an open incident pushes another start, so the outage began at the first.
 export function incidentDuration(incident: IncidentRecord, now: number): number {
   return Math.max(0, (incident.end ?? now) - incident.start[0]);
 }
 
 export function latencyCount(state: CompactedState, id: string): number {
-  // Hex-encoded Uint16: four characters per sample.
   const series = state.latency[id];
   return series ? series.ping.length / 4 : 0;
 }
 
-/**
- * The last sample, or null.
- *
- * The upstream accessor slices unguarded and throws on a monitor with no
- * samples yet, which is a 500 on the whole page rather than one blank row. A
- * monitor added an hour ago is a completely ordinary reason to have none.
- */
+// The upstream accessor slices unguarded and throws on a monitor with no samples yet.
 export function lastLatency(state: CompactedState, id: string): LatencyRecord | null {
   if (latencyCount(state, id) === 0) return null;
   const series = state.latency[id];
@@ -165,7 +118,6 @@ export function lastLatency(state: CompactedState, id: string): LatencyRecord | 
   };
 }
 
-/** The full 12-hour series for one monitor. Used only by the chart. */
 export function latencySeries(state: CompactedState, id: string): LatencyRecord[] {
   const series = state.latency[id];
   if (!series) return [];
@@ -195,25 +147,16 @@ export type Incident = {
 export const UPTIME_BAR_DAYS = 90;
 const DAY = 24 * 60 * 60;
 
-/**
- * One cell of the uptime bar.
- *
- * `unknown` is not a degraded state, it is the absence of one: the checker was
- * not watching yet. Distinguishing it from `up` is the whole reason the store
- * records when observation began — a bar that paints unwatched days green is
- * making a claim nobody can support.
- */
+// `unknown` is the checker not yet watching, not a degraded state: a bar must not paint unwatched days green.
 export type DayStatus = 'up' | 'partial' | 'down' | 'unknown';
 
 export type DayCell = {
-  /** UTC midnight opening the day. */
   start: number;
   status: DayStatus;
   downSeconds: number;
   observedSeconds: number;
 };
 
-/** Below this share of the day down, a day reads as degraded rather than out. */
 const DOWN_SHARE = 0.3;
 
 function dayCells(
@@ -227,8 +170,7 @@ function dayCells(
   for (let i = UPTIME_BAR_DAYS - 1; i >= 0; i--) {
     const start = today - i * DAY;
     const end = Math.min(start + DAY, now);
-    // Nothing can be said about a day that ended before the checker existed,
-    // and nothing about one that has not started.
+    // Nothing can be said about a day that ended before the checker existed, or has not started.
     const from = since === undefined ? end : Math.max(start, since);
     const observedSeconds = Math.max(0, end - from);
 
@@ -259,31 +201,18 @@ export type MonitorView = {
   tooltip?: string;
   link?: string;
   up: boolean;
-  /** When the current outage began. Null when up. */
   downSince: number | null;
   error: string | null;
   latencyMs: number | null;
   location: string | null;
-  /**
-   * Where the check ran from, as a place name — see `resolveLocation`. Not
-   * where Marfa is hosted, and not the reader's own distance from it.
-   */
   uptime: number | null;
-  /** Whole days observed, capped at the retention window. */
   observedDays: number;
-  /**
-   * Response times only, not the full samples. The whole series is serialized
-   * into the page for hydration, and the timestamps and colo codes triple that
-   * payload to draw a line that uses neither.
-   */
+  // Response times only: the whole series is serialized into the page, and timestamps and colo codes would triple it.
   series: number[];
-  /** The window the response times span, in seconds. */
   seriesSeconds: number;
-  /** One per day, oldest first. */
   days: DayCell[];
 };
 
-/** A labeled run of monitors, in the order the checker's `meta` lists them. */
 export type MonitorGroup = {
   label: string;
   monitors: MonitorView[];
@@ -292,25 +221,15 @@ export type MonitorGroup = {
 export type StatusView = {
   lastUpdate: number;
   monitors: MonitorView[];
-  /**
-   * The same monitors, split by the checker's own group map. Empty when the
-   * store carries no groups, which is the signal to render one flat list
-   * rather than to invent headings here.
-   */
+  // Empty when the store carries no groups, which means one flat list, not invented headings.
   groups: MonitorGroup[];
   incidents: Incident[];
-  /** True only when every rendered monitor is up. */
   allUp: boolean;
-  /** Epoch seconds observation began, or undefined if the store cannot say. */
   since?: number;
   downCount: number;
-  /** No usable state in the store at all. */
   empty: boolean;
 };
 
-/**
- * Real outages for one monitor, oldest first, sentinel excluded.
- */
 function realIncidents(state: CompactedState, id: string): IncidentRecord[] {
   const out: IncidentRecord[] = [];
   for (let i = 0; i < incidentCount(state, id); i++) {
@@ -320,17 +239,8 @@ function realIncidents(state: CompactedState, id: string): IncidentRecord[] {
   return out;
 }
 
-/**
- * Uptime over the window that was actually watched.
- *
- * The denominator is the observed window, not the retention window. Dividing a
- * few minutes of downtime by ninety days when only a week was watched produces
- * a number that disagrees with the bar printed beside it, and the bar is the
- * honest one.
- *
- * Returns null when nothing has been observed, because there is no figure to
- * give and a confident 100% would be the worst possible answer.
- */
+// Uptime over the window actually watched, not the retention window, so it agrees with the bar beside it.
+// Null when nothing has been observed: a confident 100% would be wrong.
 function uptimeFraction(
   incidents: IncidentRecord[],
   since: number | undefined,
@@ -350,11 +260,6 @@ function uptimeFraction(
   return Math.max(0, Math.min(1, 1 - down / observed));
 }
 
-/**
- * Build everything the page renders, for the given set of monitor ids.
- *
- * `now` is injected so the tests are not a clock.
- */
 export function buildView(
   state: CompactedState,
   meta: PageMeta | null,
@@ -367,24 +272,17 @@ export function buildView(
 
   const monitors: MonitorView[] = ids.map((id) => {
     const label = labels.get(id);
-    // Per monitor, falling back to the whole deployment's start. The fallback
-    // is not a degraded path: it is the right answer for every monitor that
-    // has been there since the store was first written, and it is what an
-    // older checker's document can say. What it must not do is outrank a
-    // monitor's own value, which is the only thing that keeps a recently
-    // added target from being painted green for days it did not exist.
+    // Per monitor, falling back to the deployment's start. A monitor's own value must win, or a recently added target is painted green for days it did not exist.
     const since = label?.since ?? deploymentSince;
     const incidents = realIncidents(state, id);
     const samples = latencySeries(state, id);
     const last = getIncident(state, id, incidentCount(state, id) - 1);
-    // An open incident is the only thing that means "down right now".
     const open = last && !isSentinel(last) && last.end === null ? last : null;
     const latency = lastLatency(state, id);
 
     return {
       id,
-      // Falling back to the id rather than to a blank keeps a monitor that was
-      // renamed in the checker visible here instead of silently unlabeled.
+      // The id, not a blank, keeps a monitor renamed in the checker visible.
       name: label?.name ?? id,
       tooltip: label?.tooltip,
       link: label?.statusPageLink,
@@ -425,9 +323,7 @@ export function buildView(
 
   const downCount = monitors.filter((m) => !m.up).length;
 
-  // Only groups that still hold something after `ids` has filtered the set. A
-  // heading over nothing is worse than no heading, and it is exactly what the
-  // default page would render if it took the checker's groups unfiltered.
+  // Only groups that still hold something after `ids` has filtered the set: no heading over nothing.
   const byId = new Map(monitors.map((monitor) => [monitor.id, monitor]));
   const groups: MonitorGroup[] = Object.entries(meta?.group ?? {})
     .map(([label, groupIds]) => ({
@@ -441,9 +337,7 @@ export function buildView(
     monitors,
     groups,
     incidents,
-    // Deliberately the deployment's, not any one monitor's. This is what the
-    // feed dates "nothing has ever gone wrong here" from, and that is a
-    // statement about the store rather than about a row in it.
+    // The deployment's, not a monitor's: the feed dates "nothing has ever gone wrong" from it.
     since: deploymentSince,
     allUp: downCount === 0,
     downCount,

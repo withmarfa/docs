@@ -17,13 +17,10 @@ import {
 
 const DOCS_ORIGIN = 'https://docs.marfa.so';
 
-/**
- * The site's page paths, when known. Older notes link pages the site has since
- * removed, and such a link is shown as text rather than sent to a missing page.
- */
+// Paths of the site's pages: older notes link removed pages, which are shown as text.
 const SitePages = createContext<ReadonlySet<string> | null>(null);
 
-/** A link the page may draw: a web address, a mail address or a path. Anything else, such as `javascript:`, is shown as text. */
+// Only a web address, a mail address or a path is a link; anything else, such as `javascript:`, is text.
 function safeHref(href: string, pages: ReadonlySet<string> | null = null): string | null {
   if (href.startsWith(DOCS_ORIGIN + '/')) {
     const path = href.slice(DOCS_ORIGIN.length);
@@ -114,11 +111,7 @@ function Blocks({ blocks }: { blocks: Block[] }) {
 
 const H2 = defaultMdxComponents.h2;
 
-/**
- * Filters, then the releases, newest first. The server render shows every
- * part. A filter hides parts and nothing else, so the page never moves a
- * release's heading or summary.
- */
+// A filter hides parts and nothing else, so a release's heading and summary stay.
 export function ChangelogView({ releases, pages = null }: { releases: Release[]; pages?: ReadonlySet<string> | null }) {
   const notes = useMemo(() => releases.map((release) => parseNotes(release.body)), [releases]);
   const parts = useMemo(() => partsOf(notes), [notes]);
@@ -196,7 +189,6 @@ function ReleaseEntry({ release, notes, selected }: { release: Release; notes: N
   );
 }
 
-/** The Changelog page's releases, from the GitHub release notes that `scripts/sync-changelog.ts` writes. */
 export function Changelog(): ReactNode {
   const { full } = useTreeContext();
   const pages = useMemo(() => pageUrls(full.children), [full]);

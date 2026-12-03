@@ -59,12 +59,6 @@ export function MonitorRow({ monitor, now }: { monitor: MonitorView; now: number
         </p>
       )}
 
-      {/*
-        Chart first, then the bar. Both are a horizontal time axis and the bar
-        is the wider window, so putting it last lets a reader zoom out as they
-        move down the row instead of jumping from ninety days to twelve hours
-        and back.
-      */}
       <LatencyChart series={monitor.series} seconds={monitor.seriesSeconds} />
 
       <UptimeBar
@@ -73,11 +67,7 @@ export function MonitorRow({ monitor, now }: { monitor: MonitorView; now: number
         observedDays={monitor.observedDays}
       />
 
-      {/*
-        "measured from" rather than "from". The location is where the check ran,
-        not where Marfa is, and the bare preposition reads as the latter — which
-        then invites a reader to treat the figure as their own latency.
-      */}
+      {/* "Measured from": the location is where the check ran, not where Marfa is. */}
       {monitor.latencyMs === null ? null : (
         <p className="mt-3 border-t border-fd-border pt-3 text-xs text-fd-muted-foreground">
           Last check <span className="text-fd-foreground">{monitor.latencyMs} ms</span>
@@ -88,14 +78,6 @@ export function MonitorRow({ monitor, now }: { monitor: MonitorView; now: number
   );
 }
 
-/**
- * The history, one row per event rather than one per monitor.
- *
- * A table because four facts about each event are the same four every time,
- * and a column is what lets a reader compare them without reading. The
- * grouping is the substantive part: see `events.ts` for why one outage
- * previously produced two entries.
- */
 export function IncidentTable({ incidents }: { incidents: Incident[] }) {
   const events = groupIncidents(incidents);
 
@@ -135,11 +117,6 @@ export function IncidentTable({ incidents }: { incidents: Incident[] }) {
               <td className="py-2.5 pr-4 text-fd-foreground">
                 {event.monitorNames.join(', ')}
               </td>
-              {/*
-                An open event has no duration worth printing. Rendering one
-                would grow on every reload and read as a measurement rather
-                than as the clock it is.
-              */}
               <td className="py-2.5 pr-4 whitespace-nowrap text-fd-muted-foreground">
                 {event.end === null ? (
                   <span className="text-red-700 dark:text-red-400">Ongoing</span>

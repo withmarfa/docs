@@ -6,34 +6,12 @@ type ApiResponse = {
   monitors?: Record<string, { up?: boolean }>;
 };
 
-/**
- * Whether Marfa is up, in the navbar.
- *
- * The status page is only useful if it can be found while something is wrong,
- * and the navbar is where a reader already is.
- *
- * **A dot and nothing else.** The state has two values and one of them is the
- * boring one, so a sentence of chrome sat in the navbar all day saying nothing
- * had happened. The wording moves to the tooltip, which is where a reader goes
- * once the dot has told them there is something to ask about.
- *
- * **It fails closed.** Nothing renders on an error, a timeout, or a response it
- * cannot read. A widget that reported an outage because its own fetch timed out
- * would be reporting on the status site rather than on Marfa, which is worse
- * than no widget: it would be wrong exactly when someone was relying on it.
- *
- * Cross-origin rather than a second database binding on this Worker. That
- * topology is already proven and it is not worth it here — it would put a
- * binding on the documentation site for a decoration, and this has to fail
- * closed regardless, which makes the extra round trip harmless.
- */
+// Fails closed: nothing renders on an error, a timeout or an unreadable response, so a fault in its own fetch is never reported as a Marfa outage. Cross-origin, not a second database binding on this Worker.
 export function StatusIndicator({ className }: { className?: string }) {
   const [allUp, setAllUp] = useState<boolean | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    // Short. This is decoration on a page that has already rendered, and a
-    // reader waiting on it is a reader waiting for nothing.
     const timer = setTimeout(() => controller.abort(), 4000);
 
     fetch(`${statusUrl}/api/data`, { signal: controller.signal })
@@ -41,14 +19,12 @@ export function StatusIndicator({ className }: { className?: string }) {
       .then((data: ApiResponse | null) => {
         const monitors = data?.monitors;
         if (!monitors) return;
-        // The public set only, which the endpoint reports and this list
-        // names. A monitor missing from the response fails closed.
         const rendered = PUBLIC_MONITORS.map((id) => monitors[id]).filter(Boolean);
         if (rendered.length !== PUBLIC_MONITORS.length) return;
         setAllUp(rendered.every((monitor) => monitor?.up === true));
       })
       .catch(() => {
-        // Deliberately silent. See above: no answer is the correct answer.
+        // Silent: no answer is the correct answer.
       })
       .finally(() => clearTimeout(timer));
 
@@ -58,7 +34,7 @@ export function StatusIndicator({ className }: { className?: string }) {
     };
   }, []);
 
-  // Also the server render, so there is nothing for hydration to disagree with.
+  // Also the server render, so hydration has nothing to disagree with.
   if (allUp === null) return null;
 
   const label = allUp ? 'All systems operational' : 'Service disruption';
@@ -67,8 +43,7 @@ export function StatusIndicator({ className }: { className?: string }) {
     <a
       href={statusUrl}
       rel="noreferrer"
-      // `title` rather than a tooltip component: the icons beside it are plain
-      // anchors with titles too.
+      // `title`, not a tooltip component: the icons beside it are plain anchors with titles.
       title={label}
       aria-label={label}
       className={cn(iconButton, className)}

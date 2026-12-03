@@ -1,10 +1,4 @@
-/**
- * Holds the connector Catalog to the connectors in the plugins repository. A page is keyed by a
- * connector's name, which is its plugin's name. The sync derives the list from each
- * `plugin.json` and writes it, where it came from, the index and each header, and
- * a page for any connector that has none; a page for a name the list lacks
- * fails here and in the build (`remarkIcons`).
- */
+// A page is keyed by its plugin's name; a page for a name the synced list lacks fails here and in the build (`remarkIcons`).
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

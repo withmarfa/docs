@@ -1,13 +1,4 @@
-/**
- * Conformance tests for the docs MCP HTTP endpoint.
- *
- * These assert against the specification rather than against whatever the
- * current clients happen to tolerate. That distinction is the point: every
- * defect this file guards against shipped and survived because the clients in
- * use were forgiving, and one that was not could not connect at all.
- *
- * Each block names the rule it enforces so a failure says which rule broke.
- */
+// Asserts the MCP specification, not what current clients tolerate: every defect guarded here shipped because clients were forgiving. Each block names its rule.
 
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { describe, expect, it } from 'vitest';
@@ -15,9 +6,7 @@ import { handleMcpRequest, mcpRateLimited } from './server';
 
 const ENDPOINT = 'https://docs.example/mcp';
 
-/** The revision every client in practical use still opens with. */
 const LEGACY_VERSION = '2025-06-18';
-/** The current revision, per-request metadata and no handshake. */
 const MODERN_VERSION = '2026-07-28';
 
 type JsonRpc = Record<string, unknown>;
@@ -33,7 +22,6 @@ function legacyPost(body: JsonRpc | JsonRpc[]): Request {
   });
 }
 
-/** The full per-request envelope the modern revision requires on every request. */
 const MODERN_META = {
   'io.modelcontextprotocol/protocolVersion': MODERN_VERSION,
   'io.modelcontextprotocol/clientInfo': { name: 'conformance', version: '0.0.0' },
@@ -65,7 +53,6 @@ function modernPost(
   });
 }
 
-/** Read a response body as JSON, tolerating the SSE framing the SDK may pick. */
 async function readJson(res: Response): Promise<unknown> {
   const text = await res.text();
   if (res.headers.get('content-type')?.includes('text/event-stream')) {
@@ -91,8 +78,7 @@ async function initialize(version = LEGACY_VERSION): Promise<Response> {
 }
 
 describe('notifications draw no response body', () => {
-  // Streamable HTTP, every revision that defines it: "If the server accepts the
-  // input, the server MUST return HTTP status code 202 Accepted with no body."
+  // Streamable HTTP (2025-06-18, 2026-07-28): an accepted notification MUST get 202 with no body.
   it('answers notifications/initialized with 202 and an empty body', async () => {
     const res = await handleMcpRequest(legacyPost({ jsonrpc: '2.0', method: 'notifications/initialized' }));
     expect(res.status).toBe(202);
@@ -136,9 +122,7 @@ describe('protocol version is negotiated, not pinned', () => {
 });
 
 describe('methods this endpoint does not offer', () => {
-  // 2026-07-28, Backward Compatibility: a server that does not offer the 2025
-  // session mechanisms should answer "HTTP GET or DELETE to the MCP endpoint"
-  // with 405 Method Not Allowed.
+  // 2026-07-28 Backward Compatibility: a server without the 2025 session mechanisms should answer GET or DELETE with 405.
   it('answers GET with 405 rather than a capability document', async () => {
     const res = await handleMcpRequest(new Request(ENDPOINT, { method: 'GET' }));
     expect(res.status).toBe(405);
@@ -152,13 +136,7 @@ describe('methods this endpoint does not offer', () => {
 });
 
 describe('the modern revision is served', () => {
-  // 2026-07-28: servers MUST implement server/discover to advertise their
-  // supported versions. The literal below is deliberately hardcoded rather
-  // than derived from the SDK: the sibling Marfa MCP server spent a release
-  // claiming the current revision while serving only the legacy set, and its
-  // suite passed because every assertion tracked what the library exported.
-  // This pin is what fails when an SDK upgrade or a refactor quietly drops
-  // the current revision from what this endpoint actually advertises.
+  // 2026-07-28: servers MUST implement server/discover. The literal is hardcoded, not derived from the SDK, so an upgrade that quietly drops the current revision fails here.
   it('advertises the current revision via server/discover', async () => {
     const res = await handleMcpRequest(modernPost('server/discover'));
     expect(res.status).toBe(200);
@@ -251,8 +229,7 @@ describe('the legacy era is still served', () => {
 });
 
 describe('tool results match what the tool descriptions promise', () => {
-  // The description is the only thing a model reads before choosing a tool, so
-  // a description that names fields the handler does not return is a defect.
+  // A model reads only the description before choosing a tool: naming fields the handler does not return is a defect.
   it('docs_list_topics returns the keys its description advertises', async () => {
     const listRes = await handleMcpRequest(legacyPost({ jsonrpc: '2.0', id: 4, method: 'tools/list' }));
     const listed = (await readJson(listRes)) as { result?: { tools?: { name: string; description?: string }[] } };
@@ -289,13 +266,11 @@ describe('tool results match what the tool descriptions promise', () => {
     expect(body.result?.isError).toBe(true);
     const payload = JSON.parse(body.result?.content?.[0]?.text ?? '{}') as Record<string, unknown>;
     expect(payload['error']).toBe('not_found');
-    // A client should be able to show the message as-is rather than reformat it.
     expect(payload['message']).toBe('No docs page at /definitely/not/a/page');
     expect(payload['slugs']).toEqual(['definitely', 'not', 'a', 'page']);
   });
 });
 
-/** Call a tool over the legacy era and return the JSON-RPC `result`. */
 async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const res = await handleMcpRequest(
     legacyPost({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }),
@@ -322,8 +297,7 @@ async function listTools(request: Request): Promise<ListedTool[]> {
 }
 
 describe('the server tells an agent how to use it', () => {
-  // 2025-06-18 and the other handshake revisions put `instructions` in the
-  // initialize result; 2026-07-28 puts it in the server/discover result.
+  // Handshake revisions put `instructions` in the initialize result; 2026-07-28 puts it in server/discover.
   it('returns instructions from a 2025-06-18 initialize', async () => {
     const body = (await readJson(await initialize(LEGACY_VERSION))) as { result?: { instructions?: unknown } };
     expect(typeof body.result?.instructions).toBe('string');
@@ -352,8 +326,7 @@ describe('the server tells an agent how to use it', () => {
     expect(text).toMatch(/instance/i);
   });
 
-  // Codex keeps the first 512 characters of a server's instructions, so they
-  // must say what Marfa is and to search before answering on their own.
+  // Codex's docs say to keep the first 512 characters of a server's instructions self-contained, so they must say what Marfa is and to search first.
   it('opens with what Marfa is, then says to search before answering, all in the first 512 characters', async () => {
     const body = (await readJson(await initialize())) as { result?: { instructions?: string } };
     const text = body.result?.instructions ?? '';
@@ -383,9 +356,7 @@ describe('tools/list is deterministic', () => {
 });
 
 describe('structured results', () => {
-  // 2026-07-28, Tools: a server that declares an `outputSchema` MUST return
-  // structured results that conform to it, and SHOULD also return the
-  // serialized JSON in a text block.
+  // 2026-07-28 Tools: an `outputSchema` MUST be met by structured results, and the JSON SHOULD also be in a text block.
   const validator = new AjvJsonSchemaValidator();
 
   for (const [name, args] of [
@@ -486,7 +457,6 @@ describe('docs_fetch takes an optional section', () => {
     expect(whole).toContain(text);
     expect(text.length).toBeLessThan(whole.length);
     expect(text).not.toContain('# Files');
-    // The section stops where the next heading of its level or higher begins.
     expect(text.split('\n').filter((l) => /^#{1,2} /.test(l))).toHaveLength(1);
   });
 
@@ -538,9 +508,7 @@ describe('docs_fetch takes an optional section', () => {
 });
 
 describe('a client over its limit', () => {
-  // The tools specification says servers MUST rate limit tool invocations and
-  // clients SHOULD respect it. The limit runs in the Worker (`src/lib/rate-limit.ts`),
-  // ahead of this handler, and answers with this response.
+  // The tools specification says servers MUST rate limit; the limit runs in the Worker ahead of this handler (`src/lib/rate-limit.ts`).
   it('gets 429 with Retry-After and a JSON-RPC error that carries no id', async () => {
     const res = mcpRateLimited(60);
     expect(res.status).toBe(429);

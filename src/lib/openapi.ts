@@ -18,22 +18,7 @@ const HTTP_METHODS = new Set([
   'trace',
 ]);
 
-/**
- * Declare any tag an operation references but the spec's top-level `tags` array
- * omits.
- *
- * `groupBy: 'tag'` builds one folder per *declared* tag, so an operation tagged
- * with an undeclared name produces no page at all — it disappears from the
- * sidebar, from search, and from the machine-readable surfaces, without failing
- * the build. That is silent data loss in a reference whose whole job is
- * completeness, and it is invisible in review because the spec is generated
- * upstream and synced in wholesale.
- *
- * Backfilling here keeps the reference exhaustive by construction: a new route
- * group upstream renders whether or not the generator remembered to declare it.
- * The upstream declaration is still the better place for a human-written tag
- * description, so this only supplies the name.
- */
+// `groupBy: 'tag'` builds a folder per declared tag, so an operation with an undeclared tag would silently get no page. This supplies the name only.
 function withUsedTagsDeclared<T>(spec: T): T {
   const doc = spec as SpecLike;
   const declared = new Set((doc.tags ?? []).map((tag) => tag.name));
@@ -57,9 +42,7 @@ function withUsedTagsDeclared<T>(spec: T): T {
   } as T;
 }
 
-// The spec is bundled (imported, not read from disk) so the reference renders
-// in dev, in the prerendered build, and on the Worker without filesystem access.
-// Sync the spec from the monorepo with `scripts/sync-from-marfa.sh`.
+// The spec is bundled, not read from disk, so it renders on the Worker without filesystem access.
 const spec = withUsedTagsDeclared(rawSpec);
 
 export const openapi = createOpenAPI({

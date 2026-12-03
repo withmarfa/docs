@@ -1,38 +1,10 @@
-/**
- * Docs MCP — HTTP transport, mounted at `/mcp`.
- *
- * The protocol is handled by the official SDK rather than by hand. The
- * hand-written version that preceded this accumulated four independent
- * conformance defects without anything noticing, because no client in normal
- * use was strict enough to complain and there was no library holding it to the
- * specification.
- *
- * Revisions served, deliberately, both from one server definition:
- *
- *   - 2026-07-28, the current revision: per-request metadata, no handshake,
- *     no protocol-level sessions.
- *   - The handshake era (2025-11-25 and earlier), served statelessly. Every
- *     client in practical use still opens with `initialize`, so dropping this
- *     would strand them for no gain.
- *
- * `legacy: 'stateless'` is the SDK default and is named here so the choice is
- * visible: a fresh server per request, no session to keep. That matters on a
- * Worker, which cannot hold one across requests without a stateful primitive,
- * and it is the shape the current revision mandates anyway.
- */
+// Docs MCP over HTTP at `/mcp`, on the official SDK. Serves the 2026-07-28 revision (per-request metadata, no handshake) and, statelessly, the handshake era (2025-11-25 and earlier), which clients still open with `initialize`.
+// `legacy: 'stateless'` is the SDK default (`@modelcontextprotocol/server` 2.4.0), named so that a fresh server per request stays visible: a Worker holds no session across requests.
 
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createDocsServer } from './tools';
 
-/**
- * Permissive CORS, kept deliberately.
- *
- * The specification tells servers to validate `Origin` to blunt DNS rebinding.
- * That protects local servers holding privileged access; this one is public,
- * unauthenticated and read-only, serving a corpus that is already on the open
- * web, so there is no cross-origin action worth forging. Browser-based clients
- * are real, and refusing them would cost something to protect nothing.
- */
+// Permissive CORS on purpose: the specification's `Origin` validation guards privileged local servers against DNS rebinding, and this one is public, unauthenticated and read-only, with browser clients.
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
@@ -56,11 +28,7 @@ function withCors(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-/**
- * The answer to a client over its limit: `429` with `Retry-After` and a
- * JSON-RPC error with no id, as the SDK answers any other refusal at this
- * address. The Worker's rate limit stage answers it before the handler runs.
- */
+// The answer to a client over its limit, given by the rate limit stage before the handler runs; the JSON-RPC error has no id, as the SDK answers other refusals.
 export function mcpRateLimited(retryAfterSeconds: number): Response {
   return withCors(
     new Response(
@@ -74,7 +42,6 @@ export function mcpRateLimited(retryAfterSeconds: number): Response {
   );
 }
 
-/** Public entry: serve one HTTP request against the docs MCP endpoint. */
 export async function handleMcpRequest(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });

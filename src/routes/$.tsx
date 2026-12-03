@@ -31,9 +31,6 @@ import {
 import { useMDXComponents } from '@/components/mdx';
 import { APIPage } from '@/components/api-page';
 
-// Folders collapse to their headers by default and the active trail opens. The
-// footer holds the release label at the bottom of the sidebar, on desktop and
-// in the phone menu.
 const sidebarOptions = {
   defaultOpenLevel: 0,
   collapsible: false,
@@ -43,7 +40,6 @@ const sidebarOptions = {
 export const Route = createFileRoute('/$')({
   component: Page,
   loader: async ({ params }) => {
-    // `/` reaches this route with an empty splat: the landing page has no slugs.
     const splat = params._splat ?? '';
     const slugs = splat === '' ? [] : splat.split('/');
     const data = await serverLoader({ data: slugs });
@@ -110,18 +106,11 @@ const clientLoader = browserCollections.docs.createClientLoader({
       url: string;
     },
   ) {
-    // A Catalog page's own icon, resolved while the page compiled (src/lib/remark-icons.ts).
     const { pageIcon } = exported as { pageIcon?: IconData };
-    // The Changelog draws its releases with a component, so its headings are
-    // not in the compiled page's table of contents.
+    // A component draws the Changelog's releases, so its headings are not in the compiled table of contents.
     const entries = path === '(home)/changelog.mdx' ? [...toc, ...releaseToc(changelog as Release[])] : toc;
     return (
-      // Keep the TOC column reserved on every narrative page (so the centred
-      // body sits in the same place whether or not a page has a TOC), but only
-      // show real entries when there are at least two headings — a single
-      // heading would otherwise render a pointless one-item TOC and a mobile
-      // popover that reveals nothing. Passing an empty toc renders fumadocs'
-      // hidden placeholder, which reserves the column without showing anything.
+      // The TOC column stays reserved on every narrative page, but real entries show only from two headings; an empty toc renders Fumadocs's hidden placeholder.
       <DocsPage
         toc={entries.length > 1 ? entries : []}
         tableOfContent={{
@@ -191,19 +180,11 @@ function OpenAPIView({
     >
       <DocsPage
         full
-        // Reserve the TOC column (empty) so the page grid is symmetric — sidebar
-        // on the left, an equal-width column on the right — which centres the
-        // main column, and therefore the 680px body, on the screen exactly like
-        // a narrative page. The code rail (api-page.tsx) sits to the right of the
-        // centred body and extends into this reserved space.
+        // An empty TOC column keeps the grid symmetric, centring the 680px body; the code rail (api-page.tsx) extends into it.
         tableOfContent={{ enabled: true }}
         toc={[]}
         footer={{ component: <PageFooter className="mt-12" titles={data.titles} /> }}
       >
-        {/* The breadcrumb, title, body, and footer are each centred at 680px (in
-            app.css) so they sit screen-centred like a narrative page; the code
-            rail extends to the right of the centred body. Title on the left, the
-            Copy Markdown button at the body's top-right. */}
         <div className="flex flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-[min(100%,12rem)] flex-1">
             <DocsTitle className={pageTitleClass}>{data.title}</DocsTitle>
@@ -214,10 +195,7 @@ function OpenAPIView({
         </div>
         <DocsBody>
           <Suspense>
-            {/* Title comes from DocsTitle above (paired with the Copy button).
-                Let APIPage render the operation description through its own
-                markdown pipeline so inline `code` renders as code, not raw
-                backticks. */}
+            {/* APIPage renders the description through its own Markdown pipeline, so inline `code` is code, not raw backticks. */}
             <APIPage {...data.apiProps} showTitle={false} />
           </Suspense>
         </DocsBody>

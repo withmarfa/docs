@@ -2,16 +2,9 @@ import { PenLine, Radio, ScrollText, Webhook } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Arrow, Box, Branch, Branches, Figure, Flow } from './figure';
 
-/** Three events in the log, oldest first. Their IDs ascend (`events/ids-ascending`). */
 export const events = [41, 42, 43] as const;
 
-/**
- * The two ways out of the log. The stream is pulled: your app asks, from a
- * cursor, and replays what it missed (`events/resume-replays-after`). A
- * webhook is pushed: Marfa posts, retrying a failure (`events/retry-schedule`),
- * but never anything from before the webhook existed
- * (`events/webhook-starts-after-creation`).
- */
+// Facts from marfa's conformance: events/ids-ascending, resume-replays-after, retry-schedule and webhook-starts-after-creation.
 export const ways = [
   {
     title: 'Event stream',
@@ -29,10 +22,6 @@ export const ways = [
   },
 ] as const;
 
-/**
- * Changes go into the event log, and leave it two ways that point opposite
- * ways: your app pulls from the stream, and Marfa pushes to a webhook.
- */
 export function EventFlow({ caption }: { caption?: ReactNode }) {
   return (
     <Figure label="How changes reach your app: the event stream and webhooks" caption={caption} className="marfa-ef">
