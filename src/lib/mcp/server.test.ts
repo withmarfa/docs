@@ -78,7 +78,7 @@ async function initialize(version = LEGACY_VERSION): Promise<Response> {
 }
 
 describe('notifications draw no response body', () => {
-  // Streamable HTTP: an accepted input MUST get 202 with no body.
+  // Streamable HTTP (2025-06-18, 2026-07-28): an accepted notification MUST get 202 with no body.
   it('answers notifications/initialized with 202 and an empty body', async () => {
     const res = await handleMcpRequest(legacyPost({ jsonrpc: '2.0', method: 'notifications/initialized' }));
     expect(res.status).toBe(202);
@@ -326,7 +326,7 @@ describe('the server tells an agent how to use it', () => {
     expect(text).toMatch(/instance/i);
   });
 
-  // Codex keeps the first 512 characters of a server's instructions, so they must say what Marfa is and to search first.
+  // Codex's docs say to keep the first 512 characters of a server's instructions self-contained, so they must say what Marfa is and to search first.
   it('opens with what Marfa is, then says to search before answering, all in the first 512 characters', async () => {
     const body = (await readJson(await initialize())) as { result?: { instructions?: string } };
     const text = body.result?.instructions ?? '';
@@ -356,7 +356,7 @@ describe('tools/list is deterministic', () => {
 });
 
 describe('structured results', () => {
-  // 2026-07-28 Tools: an `outputSchema` MUST be met by structured results, with the JSON also in a text block.
+  // 2026-07-28 Tools: an `outputSchema` MUST be met by structured results, and the JSON SHOULD also be in a text block.
   const validator = new AjvJsonSchemaValidator();
 
   for (const [name, args] of [

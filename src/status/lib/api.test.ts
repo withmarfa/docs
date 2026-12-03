@@ -7,11 +7,7 @@ import type { CompactedState, PageMeta } from './types';
 
 const STATE = parseState(JSON.stringify(capturedState));
 
-/**
- * The labels as the checker last wrote them, all five monitors in its own
- * order. Four of them are no longer configured, and the store still carries
- * them, so the endpoint has to leave them out by its own list.
- */
+// Four of these monitors are retired but the store still carries them, so the endpoint must leave them out by its own list.
 const META: PageMeta = {
   monitors: [
     { id: 'api', name: 'API' },
@@ -24,9 +20,7 @@ const META: PageMeta = {
 };
 
 describe('the published contract', () => {
-  // Captured from the endpoint being replaced. The move must not be visible to
-  // anything reading it, so this compares the shape rather than the values,
-  // which were taken at a different moment.
+  // The published shape is the contract; the captured values are from another moment, so only the keys are compared.
   it('has the same keys as the endpoint it replaces', () => {
     const built = buildApiResponse(STATE, META);
     expect(Object.keys(built).sort()).toEqual(Object.keys(liveResponse).sort());
@@ -95,7 +89,7 @@ describe('the published contract', () => {
     expect(built.down).toBe(1);
   });
 
-  // The endpoint being replaced threw here, taking the whole response with it.
+  // A monitor with no samples must not take the whole response down.
   it('answers for a monitor with no latency samples instead of failing', () => {
     const state: CompactedState = { ...STATE, latency: {} };
     const built = buildApiResponse(state, META);

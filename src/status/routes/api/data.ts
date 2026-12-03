@@ -3,13 +3,6 @@ import { readStore } from '../../lib/store';
 import { parseMeta, parseState } from '../../lib/state';
 import { API_HEADERS, buildApiResponse } from '../../lib/api';
 
-/**
- * The machine-readable record, at the path and shape it already had.
- *
- * Kept identical through the hosting move on purpose: this is the only
- * published contract the status page has, and changing it at the same moment
- * as the move would make two failures look like one.
- */
 export const Route = createFileRoute('/api/data')({
   server: {
     handlers: {

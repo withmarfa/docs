@@ -1,8 +1,3 @@
-/**
- * The response codes of an operation, split for its two controls: the success
- * codes stay tabs, and the error codes (4xx and 5xx) go in one select. A page
- * of fifteen codes is then two controls instead of a row of fifteen tabs.
- */
 export const isErrorCode = (code: string) => /^[45]\d\d$/.test(code);
 
 export function splitResponseCodes(codes: string[]): { success: string[]; errors: string[] } {

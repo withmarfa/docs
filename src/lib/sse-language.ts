@@ -1,7 +1,4 @@
-// A Shiki language for a server-sent event stream (`text/event-stream`), so a
-// stream's response block draws its field names like a header's and its
-// `data:` payload as JSON. Fenced as `sse`. A line that starts with a colon is
-// a comment, which Marfa uses for its keep-alive and its "connected" line.
+// A Shiki language for `text/event-stream`, fenced as `sse`. A line that starts with a colon is a comment: Marfa's keep-alive and "connected" lines.
 
 const field = { name: 'entity.name.tag.sse' };
 const colon = { name: 'punctuation.separator.key-value.sse' };

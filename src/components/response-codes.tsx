@@ -96,6 +96,7 @@ export function ResponseExamples({ tabs }: { tabs: ResponseTab[] }) {
   );
 }
 
+// Matches the anchors fumadocs-openapi 12.4.1 builds (github-slugger over "response", the status and the media type), so a link to a property shows its panel.
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s/g, '-');
 
 const anchorOf = (code: string, mediaType: string) => `response.${slug(code)}.${slug(mediaType)}`;

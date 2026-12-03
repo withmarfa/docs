@@ -30,9 +30,7 @@ describe('rehypeFieldTables', () => {
   });
 });
 
-// Every generated field table begins with Field and Kind, so the rule above
-// reaches them all. A table the sync writes with another first two headers
-// would be left unaligned, and this fails to say so.
+// A generated table with other first headers would be left unaligned without a failure, so this checks them all.
 describe('the generated field tables', () => {
   const dir = path.join(__dirname, '../generated/catalog');
   const lines = readdirSync(dir)

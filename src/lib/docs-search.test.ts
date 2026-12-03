@@ -89,8 +89,7 @@ const EXPECTED: [query: string, pages: string[]][] = [
 const FIRST: [query: string, pages: string[]][] = [
   ['backup', ['/run/back-up-and-restore']],
   ['back up', ['/run/back-up-and-restore']],
-  // A hyphen or a small number is not a code, so the guide still comes first; `/reference/swift-sdk/sign-in` is titled "Sign-in" and the
-  // `restoreBackup` operation answers "restore from backup", but a reader asking for a task wants the guide.
+  // A hyphen or a small number is not a code, so the guide still outranks the "Sign-in" page and the `restoreBackup` operation.
   ['back-up', ['/run/back-up-and-restore']],
   ['restore from backup', ['/run/restore-a-backup', '/run/back-up-and-restore']],
   ['sign in', ['/run/sign-in-as-the-owner']],
@@ -202,6 +201,7 @@ describe('a query that names a page', () => {
 });
 
 describe('ties', () => {
+  // Seeded, so a failure can be run again.
   function shuffled<T>(items: T[], seed: number): T[] {
     const out = [...items];
     let state = seed;

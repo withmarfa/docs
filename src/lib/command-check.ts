@@ -51,6 +51,7 @@ interface Token {
   kind: 'word' | 'op' | 'redirect';
 }
 
+// A redirection is its own token so its target is not read as an argument (`2>` is one, `2>&1` names no file); `&&`, `||`, `|` and `&` end a command; an unquoted `#` starts a comment.
 export function tokenize(source: string, firstLine = 1): Token[] {
   const tokens: Token[] = [];
   let line = firstLine;

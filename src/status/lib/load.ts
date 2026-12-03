@@ -9,13 +9,7 @@ export type StatusPayload = {
   now: number;
 };
 
-/**
- * The page's data, read on the server only.
- *
- * A route loader runs on both sides, and this one reaches a binding. Keeping
- * it in a server function is what stops the store module — and the runtime
- * import inside it — reaching the browser bundle.
- */
+// A route loader runs on both sides; a server function keeps the store module and its runtime import out of the browser bundle.
 export const loadStatus = createServerFn().handler(async (): Promise<StatusPayload> => {
   const raw = await readStore();
   const now = Math.floor(Date.now() / 1000);

@@ -1,5 +1,5 @@
 // Docs MCP over HTTP at `/mcp`, on the official SDK. Serves the 2026-07-28 revision (per-request metadata, no handshake) and, statelessly, the handshake era (2025-11-25 and earlier), which clients still open with `initialize`.
-// `legacy: 'stateless'` is the SDK default, named so that a fresh server per request stays visible: a Worker holds no session across requests.
+// `legacy: 'stateless'` is the SDK default (`@modelcontextprotocol/server` 2.4.0), named so that a fresh server per request stays visible: a Worker holds no session across requests.
 
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createDocsServer } from './tools';

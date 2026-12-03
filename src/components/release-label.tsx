@@ -44,7 +44,7 @@ function WebsiteLink() {
   );
 }
 
-// Fumadocs hides the default sidebar footer on desktop; this function form shows the label at every width and keeps the default footer beneath it.
+// fumadocs-ui 16.15.15 hides the default sidebar footer on desktop; this function form shows the label at every width and keeps the default footer beneath it.
 export function SidebarFooter(props: ComponentProps<'div'>) {
   return (
     <>

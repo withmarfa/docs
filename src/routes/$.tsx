@@ -185,10 +185,6 @@ function OpenAPIView({
         toc={[]}
         footer={{ component: <PageFooter className="mt-12" titles={data.titles} /> }}
       >
-        {/* The breadcrumb, title, body, and footer are each centred at 680px (in
-            app.css) so they sit screen-centred like a narrative page; the code
-            rail extends to the right of the centred body. Title on the left, the
-            Copy Markdown button at the body's top-right. */}
         <div className="flex flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-[min(100%,12rem)] flex-1">
             <DocsTitle className={pageTitleClass}>{data.title}</DocsTitle>
@@ -199,10 +195,7 @@ function OpenAPIView({
         </div>
         <DocsBody>
           <Suspense>
-            {/* Title comes from DocsTitle above (paired with the Copy button).
-                Let APIPage render the operation description through its own
-                markdown pipeline so inline `code` renders as code, not raw
-                backticks. */}
+            {/* APIPage renders the description through its own Markdown pipeline, so inline `code` is code, not raw backticks. */}
             <APIPage {...data.apiProps} showTitle={false} />
           </Suspense>
         </DocsBody>

@@ -16,7 +16,7 @@ const SENTINEL_ERROR = 'dummy';
 const nativeFromHex = (Uint8Array as unknown as { fromHex?: (hex: string) => Uint8Array })
   .fromHex;
 
-// A runtime check, not a suppression: `Uint8Array.fromHex` is in workerd but not in the Node types, and a suppression turns into an unused-directive error once the types gain it.
+// A runtime check, not a suppression: `Uint8Array.fromHex` is in workerd (1.20261129) but not in the ES2022 library this build compiles against (TypeScript 7.0.2, @types/node 26.6.11), and a suppression becomes an unused-directive error once the types gain it.
 function hexToBytes(hex: string): Uint8Array {
   if (nativeFromHex) return nativeFromHex(hex);
   const out = new Uint8Array(hex.length / 2);

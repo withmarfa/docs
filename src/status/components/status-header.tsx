@@ -20,11 +20,7 @@ export function StatusHeader({ view, now }: { view: StatusView; now: number }) {
             ? 'All systems operational'
             : `${view.downCount} of ${view.monitors.length} systems down`}
         </h1>
-        {/*
-          The check time is the point of this card, not a footnote. A stopped
-          checker and a healthy fleet both produce a page full of green, and
-          this line is the only thing that separates them.
-        */}
+        {/* The only line that tells a stopped checker from a healthy fleet: both show green. */}
         <p className="text-sm text-fd-muted-foreground">
           Checked {formatAge(view.lastUpdate, now)}
         </p>

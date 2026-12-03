@@ -277,7 +277,7 @@ interface TreeNode {
   data?: object;
 }
 
-// Fumadocs indexes each page's MDX text and `<Changelog />` has none. Runs before its structure step, which reads `data.structuredData` from the stringified node.
+// Fumadocs indexes each page's MDX text and `<Changelog />` has none. Runs before fumadocs-core 16.15.15's structure step, which reads `data.structuredData` from the stringified node.
 export function remarkChangelogIndex(read: () => Release[]) {
   return () => {
     let rows: IndexRow[] | undefined;

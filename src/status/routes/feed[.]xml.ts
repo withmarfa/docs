@@ -3,15 +3,6 @@ import { readStore } from '../lib/store';
 import { PUBLIC_MONITORS, buildView, parseMeta, parseState } from '../lib/state';
 import { buildAtomFeed, feedEntries } from '../lib/feed';
 
-/**
- * What is true now, and what went wrong before it.
- *
- * Public monitors only. The state entry is always present; incidents join it
- * only when they outlived the checker's grace period, so this and the page
- * deliberately disagree. The page is the full record and it is short; an
- * incident here means something happened that the checker itself would have
- * raised.
- */
 export const Route = createFileRoute('/feed.xml')({
   server: {
     handlers: {
