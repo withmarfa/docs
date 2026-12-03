@@ -1,33 +1,11 @@
-# Publishing, and proving it happened.
-#
-# Two Workers ship from this repository: the documentation site, and the status
-# page that watches it. They deploy independently and are proved independently,
-# because a page reporting on the docs site must not go down with it. Each has
-# its own job, its own checkout and its own version endpoint.
-#
-# Separate checkouts are not tidiness. The deploy pointer the Vite plugin writes
-# is one fixed path per project root and every build rewrites it, so building
-# both targets and then deploying in one tree deploys whichever built last.
-#
-# Merging here used to change nothing a reader sees: the deploy was `pnpm
-# deploy` from somebody's shell, and nothing reported that nobody had run it.
-# The site sat six merges behind, was cleared by hand, and was fifteen behind
-# again within a day. Both halves of that are silent, so both are closed here.
-# A merge publishes, and a site that has fallen behind says so.
-#
-# The comparison itself lives in `.github/scripts/read-live-commit.sh` and is
-# covered by the test beside it, so it can be run on demand rather than only
-# unattended (a manual run in `check` mode).
-#
-# Hosted runners on purpose. A deploy job holds a credential, and a job whose
-# point is reporting that something broke cannot run on the machine whose
-# failure it is meant to report.
+# The two Workers deploy from separate jobs and checkouts: the deploy pointer the
+# Vite plugin writes is one fixed path per project root, so building both targets
+# and deploying in one tree deploys whichever built last. Hosted runners on
+# purpose: a job that reports a failure cannot run on the machine that failed.
 name: Publish
 
 on:
-  # Triggered by CI succeeding rather than by the push itself, so a commit that
-  # fails type-check, snippet or protocol tests is never published. The two
-  # would otherwise race and the deploy could win.
+  # Triggered by CI succeeding, not by the push, so a failing commit is never published.
   workflow_run:
     workflows: ["CI"]
     types: [completed]
@@ -39,10 +17,7 @@ on:
         type: choice
         options: [check, publish]
         default: check
-      # The release valve for the coupling two targets in one repository
-      # creates. Both are gated on the same CI run, so without this a red docs
-      # suite would block a fix to the one page whose job is to be reachable
-      # while something is broken.
+      # Both targets are gated on one CI run; this lets a status fix ship past a red docs suite.
       target:
         description: Which site
         type: choice
@@ -59,8 +34,6 @@ permissions:
 jobs:
   publish:
     name: Publish the docs site
-    # `inputs.target` is empty on every event but a dispatch, so both targets
-    # run unless a dispatch deliberately narrows it.
     if: >-
       inputs.target != 'status'
       && (
@@ -68,31 +41,21 @@ jobs:
         || (github.event_name == 'workflow_dispatch' && inputs.mode == 'publish')
       )
     runs-on: ubuntu-latest
-    # The proof loop alone can take ten attempts at twenty seconds plus fifteen
-    # between them, so the budget has to clear that with room for a cold
-    # install and a full prerender. Too tight and the job dies before the step
-    # that writes the annotation explaining why.
+    # The proof loop alone can take about six minutes; too tight and the job dies before the annotation.
     timeout-minutes: 10
     env:
-      # One expression, used for the checkout, the build stamp and the proof, so
-      # the three cannot disagree. On a workflow_run event `github.sha` is the
-      # default branch head rather than the commit CI passed on, which is how a
-      # re-run of an older CI run would have deployed old content while stamping
-      # current main, silently rolling the site back behind a green check.
+      # On a workflow_run event `github.sha` is the default branch head, not the commit CI
+      # passed on: a rerun of an older run would deploy old content stamped as current main.
       DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
       DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          # Needed to prove the commit being deployed is main's tip.
+          # Proving the commit is main's tip needs history.
           fetch-depth: 0
 
-      # Whether this run should publish at all. The decision lives in
-      # `check_deploy_target`, in the shell helper, because a `run:` block
-      # cannot be exercised by a test: an earlier version of this guard could
-      # be inverted so it deployed only when the commit was *not* main's tip,
-      # and a full green test run said nothing.
+      # The decision lives in the shell helper because a `run:` block cannot be tested.
       - name: Decide whether to publish
         id: target
         env:
@@ -111,12 +74,7 @@ jobs:
             *) exit 1 ;;
           esac
 
-          # This commit is main's tip. Whether this target needs republishing is
-          # a second question, and the trigger cannot answer it: a
-          # workflow_run event supports no path filters and carries no
-          # changed-file list. So the decision is made against what the site is
-          # actually serving, and it lives in the shell helper where it can be
-          # exercised by a test.
+          # A workflow_run event has no path filters or changed-file list, so compare with what the site serves.
           LIVE="$(read_live_commit)"
           if target_needs_publish "$PUBLISH_TARGET" "$LIVE" "$DEPLOY_COMMIT"; then
             echo "Publishing ${PUBLISH_TARGET}: the live site reports ${LIVE}, and this target builds from something that changed since."
@@ -126,10 +84,7 @@ jobs:
             echo "publish=no" >> "$GITHUB_OUTPUT"
           fi
 
-      # Fails rather than skips when the credential is absent. A deploy step
-      # that quietly does nothing is the defect this workflow removes, and a
-      # guard that passes when it cannot run is worse than no guard because it
-      # reports green.
+      # Fails rather than skips: a deploy that quietly does nothing reports green.
       - name: Require the deploy credential
         if: steps.target.outputs.publish == 'yes'
         env:
@@ -165,17 +120,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
         if: steps.target.outputs.publish == 'yes'
 
-      # `pnpm deploy` is pnpm's own command for something unrelated, so the
-      # build and the wrangler call run separately rather than through the
-      # package script.
+      # `pnpm deploy` is a pnpm built-in, so build and wrangler run separately.
       - name: Build
         if: steps.target.outputs.publish == 'yes'
         env:
           MARFA_BUILD_COMMIT: ${{ env.DEPLOY_COMMIT }}
-          # A repository variable, not a secret: a PostHog project key is
-          # write-only and ships in the browser bundle anyway. Unset means the
-          # build emits no key and the sites report nowhere, which is what a
-          # fork should get.
+          # A variable, not a secret: the key ships in the browser bundle. Unset, the build emits no key.
           DOCS_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY_SITES }}
         run: pnpm build
 
@@ -186,8 +136,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler deploy
 
-      # A deploy that returns zero is not proof that readers are served the new
-      # bundle. Ask the site what it is running.
+      # A zero exit from wrangler does not prove readers get the new bundle.
       - name: Prove the live site is serving this commit
         if: steps.target.outputs.publish == 'yes'
         run: |
@@ -214,23 +163,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Full history. The value of this job is naming which commits are
-          # unpublished, and on the default shallow checkout only the tip
-          # resolves, so every real comparison would fall through to
-          # "unknown-commit" and send the reader after a phantom.
+          # A shallow checkout resolves only the tip, so every comparison would say "unknown-commit".
           fetch-depth: 0
 
       - name: Compare the live commit against main
         run: |
           source .github/scripts/read-live-commit.sh
-          # Tolerant on purpose. Resolving this inline killed the step under
-          # `bash -e` on a checkout with no origin/main, before the classifier
-          # could return the verdict written for exactly that case.
+          # `|| true`: under `bash -e`, a checkout with no origin/main would kill the step before the classifier's verdict.
           git fetch --quiet origin main || true
           EXPECTED="$(resolve_main_ref)"
 
-          # Retried, unlike a one-shot read, because a single DNS or edge blip
-          # would otherwise fail the run against a healthy site.
+          # Retried so a DNS or edge blip does not fail the run against a healthy site.
           for attempt in 1 2 3; do
             LIVE="$(read_live_commit)"
             case "$LIVE" in
@@ -255,9 +198,7 @@ jobs:
     timeout-minutes: 10
     env:
       DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
-      # The guard's URL builder reads DOCS_SITE_URL, so pointing it here is how
-      # this job proves its own deploy against its own site rather than both
-      # jobs interrogating the docs site and one of them always agreeing.
+      # The guard's URL builder reads DOCS_SITE_URL; this points the proof at the status site.
       DOCS_SITE_URL: ${{ vars.STATUS_SITE_URL || 'https://status.marfa.so' }}
     steps:
       - uses: actions/checkout@v7
@@ -283,12 +224,7 @@ jobs:
             *) exit 1 ;;
           esac
 
-          # This commit is main's tip. Whether this target needs republishing is
-          # a second question, and the trigger cannot answer it: a
-          # workflow_run event supports no path filters and carries no
-          # changed-file list. So the decision is made against what the site is
-          # actually serving, and it lives in the shell helper where it can be
-          # exercised by a test.
+          # A workflow_run event has no path filters or changed-file list, so compare with what the site serves.
           LIVE="$(read_live_commit)"
           if target_needs_publish "$PUBLISH_TARGET" "$LIVE" "$DEPLOY_COMMIT"; then
             echo "Publishing ${PUBLISH_TARGET}: the live site reports ${LIVE}, and this target builds from something that changed since."
@@ -332,18 +268,11 @@ jobs:
         if: steps.target.outputs.publish == 'yes'
         env:
           MARFA_BUILD_COMMIT: ${{ env.DEPLOY_COMMIT }}
-          # A repository variable, not a secret: a PostHog project key is
-          # write-only and ships in the browser bundle anyway. Unset means the
-          # build emits no key and the sites report nowhere, which is what a
-          # fork should get.
+          # A variable, not a secret: the key ships in the browser bundle. Unset, the build emits no key.
           DOCS_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY_SITES }}
         run: pnpm run build:status
 
-      # Deployed through the config this build emitted, never a bare `wrangler
-      # deploy`. A bare call resolves through the pointer file the Vite plugin
-      # writes, which is one fixed path per project root: in a tree where the
-      # docs target had also been built, it would deploy the docs Worker under
-      # this job's name and report success.
+      # Never a bare `wrangler deploy`: it follows the one-per-root pointer file and could deploy the docs Worker here.
       - name: Deploy
         if: steps.target.outputs.publish == 'yes'
         env:
@@ -369,8 +298,6 @@ jobs:
 
   check-status:
     name: Is the status page current
-    # Without this twin, a status page that stopped publishing rots invisibly,
-    # which is the exact failure the docs half of this workflow exists to close.
     if: inputs.target != 'docs' && github.event_name == 'workflow_dispatch' && inputs.mode == 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -400,19 +327,10 @@ jobs:
 
           report_live_state "$EXPECTED" "$LIVE" status
 
-      # A separate question from the one above, and the only one nothing else
-      # asks. The publish check proves the right *bundle* is being served; this
-      # proves the data inside it is still moving. A checker that stops leaves
-      # every monitor reading operational and the uptime bar full, because the
-      # page renders whatever the store last held — so the failure is invisible
-      # precisely because nothing is failing.
-      #
-      # `always()`, because a stale store is worth knowing about even when the
-      # comparison above could not reach a verdict. They are independent facts.
-      #
-      # This runs on a GitHub-hosted runner, which is the point: the checker,
-      # the store and the page are all on Cloudflare, and a check that shares
-      # their fate reports nothing at the moment it matters.
+      # The page renders whatever the store last held, so a stopped checker leaves every
+      # monitor reading operational. `always()`: staleness matters even when the
+      # comparison above reached no verdict. Hosted runner: the checker, store and page
+      # are all on Cloudflare.
       - name: Check the store is still being written
         if: always()
         run: |

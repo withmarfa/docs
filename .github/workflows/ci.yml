@@ -1,36 +1,22 @@
-# Build integrity guard. The production build runs a full prerender, so a
-# broken internal link, a malformed MDX page, or a type error all fail the
-# build — not just spec changes. Building every change that anything the build
-# reads could be part of, on every PR and every push to main, stops a red build
-# from reaching main and the deploy. Agent instructions and the root readme are
-# the exception: nothing builds from them.
-#
-# `Full CI` is the one required check, a roll-up of the jobs below. Renaming
-# `Build and type-check` therefore no longer drops the gate, but renaming the
-# roll-up job would.
-#
-# A run that Dependabot starts is held: every job a pull request can start is
-# skipped, so it uses no runner, and no `Full CI` is reported, so the required
-# check stays expected and blocks a merge. To opt a pull request in, start a run yourself with `gh pr ready --undo <n> && gh pr ready <n>`, or
-# push to its branch. Rerunning a held run keeps Dependabot as the actor.
+# `Full CI` is the one required check; renaming the roll-up job drops the gate.
+# A run Dependabot starts is held: every job is skipped, no `Full CI` is
+# reported and the required check blocks the merge. Start a run with
+# `gh pr ready --undo <n> && gh pr ready <n>` or push to the branch; rerunning a
+# held run keeps Dependabot as the actor.
 name: CI
 
 on:
   push:
     branches: [main]
-  # Marking a draft ready runs the workflow again, so `Full CI` is reported.
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
-  # A push to `main` or a manual run gets a group of its own, so a later push
-  # never cancels the verdict on a commit; only a pull request's run is
-  # superseded. A draft and a ready pull request have groups of their own: a
-  # draft pushed and marked ready a moment later starts two runs, and in one
-  # group the later queued run cancels the other, which can leave `Full CI`
-  # unreported.
+  # A push to `main` is never cancelled. A draft and a ready pull request have
+  # separate groups: in one group the later queued run cancels the other and
+  # can leave `Full CI` unreported.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft && 'draft' || 'ready') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -38,12 +24,8 @@ permissions:
   contents: read
 
 jobs:
-  # Always runs, and answers whether anything the build reads changed. The
-  # build is a required check, so the workflow carries no `paths` filter: a
-  # filtered-out workflow would leave the check pending, where a job skipped by
-  # `if:` satisfies it. Everything uncertain answers true, and a push after a
-  # commit with no green run of this workflow always builds. The script
-  # and its test explain the rules.
+  # No `paths` filter: a filtered-out workflow leaves the required check pending,
+  # where a job skipped by `if:` satisfies it.
   changes:
     name: Classify changes
     if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') }}
@@ -74,6 +56,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # check-comments diffs the pull request against its base.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           dest: ${{ runner.temp }}/setup-pnpm
@@ -82,50 +67,31 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - if: ${{ github.event_name == 'pull_request' }}
+        run: node scripts/check-comments.mjs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
       - run: pnpm install --frozen-lockfile
-      # Build before type-check: vite build generates the route tree
-      # (gitignored), which tsc needs to resolve the route types. It also runs
-      # the full prerender, so link and MDX breaks fail here.
+      # The build generates the gitignored route tree that tsc needs.
       - run: pnpm build
-      # The status page is a second build target with its own route tree, and
-      # its own tsc project — the two trees register route paths into one
-      # global interface, so compiled together they merge and the losing side's
-      # loader types silently become `undefined`. Both trees have to exist
-      # before the type check, and each is checked against only its own.
+      # Both route trees must exist before the type check: they register paths in one
+      # global interface, and without both the other target's loader types become `undefined`.
       - run: pnpm build:status
       - run: pnpm types:check
-      # The publish guard's classification. It otherwise only runs by hand,
-      # which is how its first version shipped with a retry loop
-      # that could not retry.
       - run: bash .github/scripts/read-live-commit.test.sh
-      # And whether the checker is still writing at all — the one failure the
-      # status page cannot show, because a frozen store renders as a healthy
-      # site. A guard that silently stopped working would reproduce exactly the
-      # failure it was written to close, so its classification is exercised
-      # here rather than only by hand.
       - run: bash .github/scripts/check-store-freshness.test.sh
-      # Which changes skip this job, so a wrong skip cannot ship quietly.
       - run: bash .github/scripts/ci-changes.test.sh
-      # What the sync script writes from the spec, and that every spec it
-      # refuses leaves the committed files as they were. Its fixtures read
-      # nothing else in the tree, so it runs only when the script, the test or
-      # this workflow changed.
+      # The fixtures read nothing else in the tree, so these run only when a sync script, its test or this workflow changed.
       - if: ${{ needs.changes.outputs.sync != 'false' }}
         run: bash .github/scripts/sync-from-marfa.test.sh
-      # The same for the connectors' sync, which reads the plugins repository's list.
       - if: ${{ needs.changes.outputs.sync != 'false' }}
         run: bash .github/scripts/sync-from-plugins.test.sh
-
-      # Protocol conformance for the MCP endpoint. These assert against the
-      # specification rather than against whatever the current clients tolerate,
-      # which is the gap that let four defects ship unnoticed.
       - run: pnpm test
 
-  # A report on a pull request that reads the change and never blocks it. It
-  # sits in a job of its own, not in the required build, so a bug in it cannot
-  # turn the required check red, and the workflow still carries no `paths`
-  # filter: the step decides whether a report is due. It needs no
-  # dependencies, so nothing is installed.
+  # Outside the required build, so a bug here cannot turn the required check red.
+  # Nothing is installed: the report uses only Node built-ins.
   reports:
     name: Docs reports
     if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') && github.event_name == 'pull_request' }}
@@ -140,9 +106,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # Which hand-written pages cite a rule or an operation that this change
-      # altered or removed. A list to read, never a request to write: a page it
-      # names may need no change (STYLE.md, "Keeping pages current").
       - name: Staleness report
         continue-on-error: true
         env:
@@ -157,14 +120,10 @@ jobs:
           fi
           node --experimental-strip-types scripts/staleness-report.ts "$base" "$HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # The one required check, in the same shape as the other WithMarfa
-  # repositories. A skipped job satisfies a required check, and `Build and
-  # type-check` is skipped for a change nothing builds from, so this job turns
-  # the result of the others into one verdict. On a draft it is named `Draft
-  # CI`, so the required `Full CI` stays expected, which blocks a merge, until
-  # the run that marking the pull request ready starts has finished. It runs
-  # after a failed job and fails then; a cancelled run skips it, and a skipped
-  # job never reports as `Full CI`, so a cancel cannot leave it green.
+  # A skipped job satisfies a required check, so this job turns the others'
+  # results into one verdict. On a draft it is named `Draft CI`, so `Full CI`
+  # stays expected until the run that marking ready starts has finished. A
+  # cancelled run skips it, so a cancel cannot leave `Full CI` green.
   gate:
     name: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && 'Held CI' || (github.event.pull_request.draft && 'Draft CI' || 'Full CI') }}
     needs: [changes, build]

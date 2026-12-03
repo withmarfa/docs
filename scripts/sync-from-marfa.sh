@@ -1,78 +1,17 @@
 #!/usr/bin/env bash
-# Sync what the docs take from the Marfa monorepo:
-#   openapi.json                      the API description
-#   src/generated/GLOSSARY.md         the glossary, which the content lint reads
-#   src/generated/api-overview.md     the spec's info.description, the rules every
-#                                     operation follows, included by the API
-#                                     reference overview
-#   src/generated/cli/                the CLI's global options and exit codes, from
-#                                     core/marfa-cli/COMMANDS.md, each section
-#                                     without its heading: global-options.md and
-#                                     exit-codes.md, which the CLI page includes.
-#                                     The directory is replaced whole, so a file
-#                                     that is no longer written disappears.
-#   src/generated/cli-commands.json   every command of the CLI with its options, read
-#                                     from the same file, which the command check
-#                                     compares the pages' examples against
-#   src/generated/error-codes.md      the contract's table of error codes,
-#                                     written from the server's own code list,
-#                                     included by the Errors page
-#   src/generated/housekeeping.md     the registered housekeeping job table
-#   src/generated/settings.md         the contract's table of the start-only
-#                                     settings, the environment variables the
-#                                     server reads once at start, written from
-#                                     the server's own setting list, included by
-#                                     the Settings guide
-#   src/generated/stored-settings.md  the contract's table of the stored
-#                                     settings, the ones `PUT /config` and
-#                                     `PATCH /config` change while the server
-#                                     runs
-#   src/generated/permissions.md      the same for the twelve permissions
-#   src/generated/event-types.md      the same for the event types
-#   src/generated/contract-index.json every rule ID in the contract's chapters
-#                                     with a hash of its statement, grouped by
-#                                     chapter, which the staleness report
-#                                     compares between two releases
-#   src/generated/catalog/            what the Catalog tab lists, replaced whole like
-#                                     cli/: builtin-catalog.json (a copy of the
-#                                     shipped type catalog), types.md (the
-#                                     top-level types, linked to their pages),
-#                                     one Markdown file per top-level type, its
-#                                     guidance first, with its subtypes inside
-#                                     (core.media.md, system.folder.md), edges.md (a section for
-#                                     each edge type: its description, a table of
-#                                     its settings and its properties),
-#                                     edge-types.md
-#                                     (a table of the edge types, with their
-#                                     cascade_on_delete and written_from, and a
-#                                     From types column only if one edge type
-#                                     constrains its from end),
-#                                     the three name lists (reserved-type-roots.md,
-#                                     reserved-field-names.md, searched-field-names.md)
-#                                     and, from the spec's schemas, item-fields.md,
-#                                     edge-fields.md and event-fields.md. The catalog's
-#                                     em dashes become colons, as the contract's
-#                                     generator writes them.
-#   src/generated/connectors/         the connector index and each connector's header,
-#                                     written again by `sync-from-plugins.sh --relink`
-#                                     against the catalog above, when the connectors'
-#                                     list is already there, because a type links to
-#                                     its Catalog page only if the catalog has one
-#   src/generated/marfa-release.json  the latest release tag, shown in the sidebar
-#   src/generated/cli-download.md     the macOS install of that release's CLI and
-#                                     server programs, included by the CLI page
-#   src/generated/server-image.md     the commands that pull that release's server
-#                                     image and start it, included by the Deploy
-#                                     guide
-#
-# Reads committed files from a checkout of the monorepo, by default the sibling
-# at ../marfa. Set MARFA_ROOT to use another. Nothing is generated: the
-# monorepo's CI keeps its openapi.json current, so the checkout should be on an
-# up-to-date main.
+# Syncs what the docs take from the Marfa monorepo, read as committed files from the
+# checkout at ../marfa (or MARFA_ROOT; use an up-to-date main). Writes:
+#   openapi.json
+#   src/generated/GLOSSARY.md, api-overview.md, marfa-release.json, cli-download.md, server-image.md
+#   src/generated/cli/        global-options.md, exit-codes.md (replaced whole)
+#   src/generated/cli-commands.json
+#   src/generated/error-codes.md, housekeeping.md, settings.md, stored-settings.md,
+#                 permissions.md, event-types.md, contract-index.json
+#   src/generated/catalog/    the Catalog tab's files (replaced whole)
+#   src/generated/connectors/ relinked by `sync-from-plugins.sh --relink` when the list is held
 #
 # Everything is checked before anything is written, and the spec is copied into
-# place only once it has parsed. A copy that failed halfway used to leave the
-# published API reference empty with nothing saying so.
+# place only once it has parsed.
 
 set -euo pipefail
 
@@ -87,9 +26,6 @@ if [ ! -d "$MARFA_ROOT" ]; then
   exit 1
 fi
 
-# MARFA_ROOT defaults to the sibling checkout, which on a machine running
-# several worktrees is the one most likely to be stale. Say so here rather
-# than letting it surface later as a spec that does not match.
 if [ ! -f "$MARFA_ROOT/pnpm-workspace.yaml" ]; then
   echo "Not a Marfa monorepo checkout: $MARFA_ROOT (no pnpm-workspace.yaml)." >&2
   echo "Set MARFA_ROOT to the monorepo you meant." >&2
@@ -103,16 +39,13 @@ for file in openapi.json GLOSSARY.md core/marfa-cli/COMMANDS.md core/marfa-rules
   fi
 done
 
-# Validate the source, never the committed copy here: an empty or contaminated
-# file has to be caught while the real spec is still on disk untouched.
+# Validate the source, not the committed copy: the real spec must stay untouched until it parses.
 if ! python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$MARFA_ROOT/openapi.json" > /dev/null 2>&1; then
   echo "$MARFA_ROOT/openapi.json is not valid JSON. $SPEC is unchanged." >&2
   exit 1
 fi
 
-# The latest release tag. The monorepo also carries tags that are not releases,
-# so only version tags count. A checkout without them cannot say what is
-# released, and publishing a guess would put a wrong version on every page.
+# Only version tags are releases, and a checkout without them cannot say what is released.
 if ! RELEASE="$(git -C "$MARFA_ROOT" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)"; then
   echo "No release tag found in $MARFA_ROOT (run 'git fetch --tags' there). Nothing has changed." >&2
   exit 1
@@ -133,12 +66,10 @@ CATALOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/marfa-catalog.XXXXXX")"
 cleanup() { rm -rf "$CANDIDATE" "$OVERVIEW" "$COMMANDS_DIR" "$COMMAND_TREE" "$ERRORS" "$HOUSEKEEPING" "$SETTINGS" "$STORED_SETTINGS" "$PERMISSIONS" "$EVENT_TYPES" "$INDEX" "$CATALOG_DIR"; }
 trap cleanup EXIT
 
-# The overview page includes this file under its own level-2 heading, so every
-# heading moves down one level to keep the page's outline unbroken.
+# Headings move down one level: the overview page includes this under its own level-2 heading.
 if ! python3 - "$MARFA_ROOT/openapi.json" "$OVERVIEW" <<'PY'
 import json, re, sys
 
-# Any other shape than a description string is a refusal, never a traceback.
 spec = json.load(open(sys.argv[1]))
 info = spec.get("info") if isinstance(spec, dict) else None
 description = info.get("description") if isinstance(info, dict) else None
@@ -162,16 +93,9 @@ then
   exit 1
 fi
 
-# The CLI page includes two sections of the command reference, each under a
-# heading of its own, so only `## Global options` and `## Exit codes` are
-# written, each without its heading line and trimmed. A heading-shaped line inside
-# a fence is not a heading. The generated-file comment, the title, the intro and
-# every command section are left out. The files go into a temporary directory
-# that replaces src/generated/cli only once every other check has passed, so a
-# file that is no longer written disappears.
-#
-# The script says what is wrong itself, because only it knows which section
-# failed.
+# Writes `## Global options` and `## Exit codes` only, each without its heading line.
+# A heading-shaped line inside a fence is not a heading. The directory replaces
+# src/generated/cli only once every other check has passed.
 if ! python3 - "$MARFA_ROOT/core/marfa-cli/COMMANDS.md" "$COMMANDS_DIR" <<'PY'
 import os, re, sys
 
@@ -242,13 +166,9 @@ then
 fi
 chmod 755 "$COMMANDS_DIR"
 
-# The command check compares what the pages show with every command and option
-# the CLI has, so the whole command tree is written as data: each `### marfa ...`
-# section's name, whether it has subcommands or positional arguments, and the
-# options in its table. The global options are the table under
-# `## Global options`, and the options of `marfa` itself are in the `-V` table
-# beside them. A heading-shaped line inside a fence is not a heading, and only
-# the first fence of a section, its usage, is read for subcommands and arguments.
+# The whole command tree as data, for the command check. The global options are the table under
+# `## Global options`; the options of `marfa` itself are in the `-V` table beside them. Only a
+# section's first fence, its usage, is read for subcommands and arguments.
 if ! python3 - "$MARFA_ROOT/core/marfa-cli/COMMANDS.md" "$COMMAND_TREE" <<'PY'
 import json, re, sys
 
@@ -265,7 +185,6 @@ try:
 except UnicodeDecodeError:
     refuse("is not UTF-8")
 
-# The sections, with a table or a heading inside a fence taken as text.
 fence = None
 sections = []  # [heading, [lines outside fences], usage lines]
 usage_open = False
@@ -328,8 +247,7 @@ tree = {}
 global_options = None
 for heading, body, usage in sections:
     if heading == "## Global options":
-        # The first table is the options every command takes. A second table
-        # in the section is the options of `marfa` alone.
+        # The first table is the options every command takes; a second is `marfa`'s alone.
         tables = "\n".join(body).split("`marfa` itself also accepts these.")
         global_options = options(tables[0].split("\n"))
         root = options(tables[1].split("\n")) if len(tables) > 1 else []
@@ -369,12 +287,7 @@ then
   exit 1
 fi
 
-# Each table is the part of a contract chapter between its two markers, which
-# the monorepo's CI holds to what the server defines: the code table to the
-# server's list of codes, and the permissions and event types to the
-# definitions it ships. The two settings tables have no markers: each is the
-# first table under its own level-2 heading, which the server's registry tests
-# find the same way.
+# Each table lies between two markers, or, for the two settings tables, is the first table under its own level-2 heading.
 # extract_table <chapter> <marker name> <output file> <what the table lists>
 extract_table() {
   if ! python3 - "$MARFA_ROOT/conformance/spec/$1" "$2" "$3" <<'PY'
@@ -413,7 +326,6 @@ try:
 except UnicodeDecodeError:
     sys.exit(1)
 
-# A heading inside a code fence is not a heading.
 lines, fence, headings = text.splitlines(), None, []
 for number, line in enumerate(lines):
     marker = re.match(r"\s*(`{3,}|~{3,})", line)
@@ -428,8 +340,6 @@ if len(wanted) != 1:
 start = wanted[0] + 1
 end = next((n for n, _ in headings if n > wanted[0]), len(lines))
 
-# The first run of table lines in the section is the table; rules and prose
-# after it are not.
 rows, seen = [], False
 for line in lines[start:end]:
     if line.startswith("|"):
@@ -456,12 +366,9 @@ extract_section_table instance.md "Stored settings" "$STORED_SETTINGS" "stored s
 extract_table keys-and-oauth.md permissions "$PERMISSIONS" permissions
 extract_table events.md event-types "$EVENT_TYPES" "event types"
 
-# The contract index lists every rule, so a page that cites one can be checked
-# against it later. A rule is a level-3 heading holding only its ID, and its
-# statement is the text up to the next heading of any level without its Tests
-# paragraph: a fixture renamed is not a rule changed. The hash is taken over
-# the text with its whitespace collapsed, so rewrapping a paragraph changes
-# nothing. README.md only shows how a rule is written and holds no rules.
+# A rule is a level-3 heading holding only its ID. Its statement runs to the next heading without
+# its Tests paragraph, whitespace-collapsed for the hash, so a renamed fixture or a rewrap is not a
+# change. README.md only shows how a rule is written.
 if ! python3 - "$MARFA_ROOT/conformance/spec" "$INDEX" <<'PY'
 import glob, hashlib, json, os, re, sys
 
@@ -517,21 +424,10 @@ then
   exit 1
 fi
 
-# The Catalog tab lists the shipped types, edge types and the names a type may
-# not use, from the monorepo's type catalog, and the shape of an item, an edge
-# and an event, from the spec's schemas. Everything goes into a temporary
-# directory that replaces src/generated/catalog only once every other check has
-# passed, so a file that is no longer written disappears.
-#
-# The script renders values under labels and writes no explanation of its own;
-# what a value means is on the page that includes the file. Descriptions are
-# written the way the contract's own generator writes them: an em dash becomes
-# a colon, and a pipe inside a table cell is escaped.
-#
-# The script says what is wrong itself, because only it knows which part of its
-# input failed. A shape it does not know is refused rather than left out, so a
-# field, key or role the catalog gains cannot go missing from the Catalog
-# without someone seeing it here.
+# Everything goes into a temporary directory that replaces src/generated/catalog only once every
+# other check has passed. A shape it does not know is refused, so nothing the catalog gains goes
+# missing unseen. Descriptions are written as the contract's generator writes them: an em dash
+# becomes a colon, and a pipe in a table cell is escaped.
 if ! python3 - "$MARFA_ROOT/core/marfa-rules/src/builtin_catalog.json" "$MARFA_ROOT/openapi.json" "$CATALOG_DIR" <<'PY'
 import json, os, re, sys
 
@@ -582,7 +478,6 @@ def write(name, lines):
         out.write("\n".join(lines).strip("\n") + "\n")
 
 
-# The type catalog
 
 FIELD_KEYS = {"type", "label", "description", "required", "format", "enum_values", "items_type", "items_fields", "status_values", "minimum", "maximum"}
 MEMBER_KEYS = {"type", "label", "description", "required", "enum_values", "format", "minimum", "maximum"}
@@ -673,7 +568,6 @@ def check_fields(owner, fields, allowed):
         if "label" in field and not (isinstance(field["label"], str) and field["label"]):
             refuse(catalog_path, f"has a field {owner}.{name} whose label is not a label")
         if field["type"] == "status":
-            # A subtype may declare the status field it inherits without its words.
             values = field.get("status_values", [{"value": "inherited", "group": "inherited"}])
             if not isinstance(values, list) or not values or not all(
                 isinstance(v, dict) and set(v) == {"value", "group"} and all(isinstance(x, str) and x for x in v.values()) for v in values
@@ -892,8 +786,6 @@ def render_types(types):
     for t in top:
         write(t["id"] + ".md", page(t))
 
-    # The Catalog's front page: each family's top-level types, linked to their pages, which list
-    # their subtypes.
     index = []
     for family, heading in (("core", "Core types"), ("system", "System types")):
         rows = [[f"[{code(t['id'])}](/catalog/{slug(t)})", t["description"]] for t in top if t["id"].split(".")[0] == family]
@@ -1020,7 +912,6 @@ def render_catalog():
             refuse(catalog_path, f"has no {key} list")
     render_types(types)
     render_edges(edges, {t["id"] for t in types if isinstance(t, dict)})
-    # Each name list is one paragraph, which the page puts a sentence above.
     for key, stem in (
         ("reserved_type_roots", "reserved-type-roots"),
         ("reserved_field_names", "reserved-field-names"),
@@ -1031,10 +922,7 @@ def render_catalog():
         out.write(src.read())
 
 
-# The spec's schemas
 
-# An item and an edge have a Catalog section of their own, so a field that
-# holds one links there.
 LINKS = {"Item": "/catalog/items#fields-every-item-has", "Edge": "/catalog/edges#fields-every-edge-has"}
 schemas = {}
 
@@ -1115,8 +1003,7 @@ def rows(props, enums=False, skip=()):
     return out
 
 
-# The fields every item has, in groups a reader looks for. A field the spec
-# gains is refused until it has a group here, so none goes missing.
+# A field the spec gains is refused until it has a group here.
 ITEM_GROUPS = (
     ("Identity", ("id", "type", "tier")),
     ("Links", ("web_url", "app_url")),
@@ -1221,9 +1108,6 @@ mv "$CATALOG_DIR" "$GENERATED/catalog"
 trap - EXIT
 cp "$MARFA_ROOT/GLOSSARY.md" "$GENERATED/GLOSSARY.md"
 printf '{"version":"%s"}\n' "$RELEASE" > "$GENERATED/marfa-release.json"
-# The macOS install the CLI page includes, for the release the archive is
-# published with. Both programs move, because a native server install runs the
-# marfa-server beside marfa. A release sync changes it with no page edit.
 cat > "$GENERATED/cli-download.md" <<DOWNLOAD
 \`\`\`bash
 curl -fsSL https://github.com/withmarfa/marfa/releases/download/${RELEASE}/marfa-${RELEASE#v}-darwin-arm64.tar.gz | tar -xz
@@ -1232,8 +1116,7 @@ sudo mv marfa marfa-server /usr/local/bin/
 marfa --version
 \`\`\`
 DOWNLOAD
-# The server image is tagged with the release without its v. The loopback
-# publish is deliberate: Docker publishes a bare port on every interface.
+# The loopback publish is deliberate: Docker publishes a bare port on every interface.
 cat > "$GENERATED/server-image.md" <<IMAGE
 \`\`\`bash
 docker pull ghcr.io/withmarfa/marfa-server:${RELEASE#v}
@@ -1242,9 +1125,7 @@ docker run --name marfa -d --restart unless-stopped -p 127.0.0.1:8600:8600 \\
 \`\`\`
 IMAGE
 
-# A connector's header, a type family's header and the indexes link a type to its
-# Catalog page when the catalog has one, so a catalog change moves those links.
-# Rewrite them against the catalog just written, from the copies the docs hold.
+# Types link to their Catalog page only when the catalog has one, so a catalog change moves the links.
 if [ -s "$GENERATED/connectors/connectors.json" ]; then
   bash "$SCRIPT_DIR/sync-from-plugins.sh" --relink > /dev/null
 fi

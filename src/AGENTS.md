@@ -1,6 +1,6 @@
 # Site code
 
-The code of the docs site and the status page. The root `AGENTS.md` still applies.
+The code of the docs site and the status page. The root `AGENTS.md` still applies, including its Comments section.
 
 The shared look and plumbing is `@withmarfa/docs-kit` (withmarfa/docs-kit): the header, page and error components, the MDX components, the styles, search, the Markdown copies, `llms.txt`, the sitemap, the Worker stages, the build constants and the page-limits check. InkKit's docs build on it too, so a change to what a kit export does is made in the kit, with a version bump, and not patched here. This repository keeps what is Marfa's: the content, the MCP server, the JSON addresses, agent-read counting, the rate limit, the figures, the API reference and the status page's own parts.
 

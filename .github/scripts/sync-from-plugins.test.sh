@@ -1,31 +1,6 @@
 #!/usr/bin/env bash
-# Runs scripts/sync-from-plugins.sh against throwaway checkouts of the docs and
-# of the plugins repository, and pins what it writes and when it refuses.
-#
-# It reads connectors/<name>/plugin/plugin.json as committed, derives the list the docs
-# hold into src/generated/connectors (a connector carries changes back when a kind has the
-# direction out or both, and carries those kinds' types), writes the connector index (a
-# table of mark, name and what each brings in, ordered by file name) and a header for each
-# connector (its source, its types, what it can carry back and the release that added it), and a page for each
-# connector that has none. A page that exists is never touched. A checkout with no
-# manifest, a manifest that is not JSON, lacks a field, names another folder, has a
-# direction or mark it does not know or repeats a type, a docs checkout with no type
-# catalog, and a plugins checkout that is not at origin/main (or at the tag
-# MARFA_PLUGINS_TAG names) must stop the script before it changes anything, with one
-# line saying so. It records the commit and the tag in source.json, leaves the folder's
-# meta.json alone, writes a stub's description and job line from the connector's title and
-# source name so they fit the page limits, and with --relink rewrites only the index and
-# the headers from the list it already holds, against the current type catalog.
-# It also reads types/<name>/ the way the plugins repository lists a family: a
-# folder with plugin.json is a family, a folder without one is refused, and a
-# file of types/ other than README.md is refused. It writes a header for each
-# family (its types, with their kinds or groups, status words, guidance and, when a
-# release tag names the commit, the plugin version) and one list of every plugin,
-# each row a connector, a type family or both, with no count. A malformed family stops the script before it
-# writes anything.
-# Each header and each stored plugin says the release that added it: the lowest
-# v<x>.<y>.<z> tag merged into HEAD whose tree holds the plugin's plugin.json, or
-# that it is in no release yet. A shallow checkout is refused.
+# Runs scripts/sync-from-plugins.sh against throwaway checkouts of the docs and of the
+# plugins repository, and pins what it writes and every input it refuses.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,8 +16,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "${work}/tmp"
 
-# Three connectors: a source of its own with a mark, two with one source and a lucide
-# mark or none, one that carries back and two that do not.
+# Three connectors: one with a source of its own, two sharing a source; one carries back.
 manifest() { # manifest <name> <title> <description> <source> <source name> <mark or empty> <kinds>
   local mark=""
   [ -n "$6" ] && mark="\"mark\":\"$6\","
@@ -169,7 +143,6 @@ first="$(everything good)"
 sync good
 check "syncing again changes nothing" "${first}" "$(everything good)"
 
-# A change in the working copy that is not committed is not read.
 printf '%s\n' '{"name":"todoist"}' > "${work}/good/plugins/connectors/todoist/plugin/plugin.json"
 mkdir -p "${work}/good/plugins/connectors/uncommitted/plugin"
 printf 'not json\n' > "${work}/good/plugins/connectors/uncommitted/plugin/plugin.json"
@@ -177,7 +150,6 @@ sync good
 check "an uncommitted edit and an uncommitted connector are ignored" 0 "${status}"
 check "and the committed list is still the one derived" "${good_list}" "$(cat "${docs}/connectors.json")"
 
-# Where the list came from.
 head_commit="$(git -C "${work}/good/plugins" rev-parse HEAD)"
 check "source.json records the plugins commit, and no tag when none names it" \
 "{
@@ -190,8 +162,7 @@ check "the folder's meta.json is left as it was" '{
   "defaultOpen": false
 }' "$(cat "${pages}/meta.json")"
 
-# A stub's description and job line are written from the list's fields, and fit the limits
-# (40 and 30 words) however long the connector's own description is.
+# A stub's description and job line fit the limits (40 and 30 words) whatever the connector's description.
 long_description="$(printf 'word %.0s' $(seq 1 80))"
 fixture stub "$(printf '%s' "${good}" | sed "s/Reader documents\./${long_description}/")"
 sync stub
@@ -203,7 +174,6 @@ check "the stub's description is not the long one" "no" "$(case "${stub_descript
 check "the stub's description is at most 40 words" "yes" "$([ "$(printf '%s' "${stub_description}" | wc -w)" -le 40 ] && echo yes || echo no)"
 check "the stub has a job line of at most 30 words" "yes" "$([ -n "${stub_job}" ] && [ "$(printf '%s' "${stub_job}" | wc -w)" -le 30 ] && echo yes || echo no)"
 
-# A tag names the commit.
 fixture tagged "${good}"
 git -C "${work}/tagged/plugins" tag v0.0.9
 git -C "${work}/tagged/plugins" push -q origin v0.0.9
@@ -211,7 +181,6 @@ sync tagged
 check "a commit that a release tag names syncs" 0 "${status}"
 check "and source.json records the tag" '  "tag": "v0.0.9"' "$(grep '"tag"' "${work}/tagged/docs/src/generated/connectors/source.json")"
 
-# A tag can be named, and the checkout must be at it, even when main has moved on.
 fixture release "${good}"
 git -C "${work}/release/plugins" tag v0.0.7
 git -C "${work}/release/plugins" push -q origin v0.0.7
@@ -225,8 +194,6 @@ out="$(TMPDIR="${work}/tmp" MARFA_PLUGINS_ROOT="${work}/release/plugins" MARFA_P
 check "a checkout at the named tag syncs, though main has moved on" 0 "${status}"
 check "and the list is the tag's, added in that release" "${good_list//\"addedIn\": null/\"addedIn\": \"0.0.7\"}" "$(cat "${work}/release/docs/src/generated/connectors/connectors.json")"
 
-# --relink rewrites the headers and the index against the current type catalog, from the
-# copy the docs hold, and reads no checkout.
 fixture relink "${good}"
 sync relink
 before_relink="$(everything relink)"
@@ -401,7 +368,6 @@ status=0
 out="$(TMPDIR="${work}/tmp" MARFA_PLUGINS_ROOT="${work}/history/nowhere" bash "${work}/history/docs/scripts/sync-from-plugins.sh" --relink 2>&1)" || status=$?
 check "a relink keeps the release lines from the stored lists" "0 same" "${status} $([ "${synced}" = "$(everything history)" ] && echo same || echo changed)"
 
-# A stored list that does not say is refused, not read as "no release".
 python3 - "${work}/history/docs/src/generated/connectors/connectors.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -433,7 +399,6 @@ check "and its row says both" \
 | `lucide:book-open` | [Readwise Reader](/catalog/connectors/reader) | Connector  | Reader documents. |' \
 "$(cat "${work}/both/docs/src/generated/plugins/index.md")"
 
-# A family with no page gets one. A page that exists is covered above.
 fixture family-stub "$(printf 'reader %s\n' "${reader_manifest}")"
 stub_root="${work}/family-stub/plugins/types/labels"
 mkdir -p "${stub_root}/types"

@@ -1,34 +1,7 @@
 #!/usr/bin/env bash
-# Runs scripts/sync-from-marfa.sh against throwaway checkouts of the docs and of
-# the monorepo, and pins what it writes and when it refuses.
-#
-# The parts that need a test are the files the script rewrites rather than
-# copies. It turns the spec's info.description into
-# src/generated/api-overview.md, moving each heading down a level, and takes the
-# command reference's global options and exit codes, each without its heading,
-# into src/generated/cli/global-options.md and exit-codes.md, writes every command
-# with its options into src/generated/cli-commands.json, and it takes the code table from the errors chapter into
-# src/generated/error-codes.md and the stored and start-only settings tables from
-# the instance chapter, each the first table under its heading, into
-# src/generated/stored-settings.md and settings.md, the tables of the permissions and event types
-# from their chapters into src/generated/permissions.md and event-types.md, and it hashes every rule of
-# the contract's chapters into src/generated/contract-index.json. It writes the
-# Catalog's files into src/generated/catalog, replaced whole: a Markdown file per
-# top-level type from the monorepo's type catalog, with its subtypes inside, an
-# index of those types, the
-# edge types (a section for each, and a table), three name lists, and the item, edge and event fields from the
-# spec's schemas. A description
-# that is missing, blank or the wrong type, a spec whose top level or `info` is
-# not an object, or a command reference that is missing, empty, not UTF-8, with a
-# comment that never closes, without its global options or exit codes, or with
-# either repeated or empty, or a chapter with no table between its markers or
-# under its heading, or a
-# contract with no rules, a repeated rule ID or an ID under another chapter, must
-# stop the script before it changes anything, with one line saying so, never a
-# Python traceback, and so must a type catalog that is missing, not JSON, or of a
-# shape the Catalog does not write, and a spec without the schemas it reads. The
-# script is copied into each fixture so that its docs root
-# is the fixture, and the real tree is never touched.
+# Runs scripts/sync-from-marfa.sh against throwaway checkouts of the docs and of the monorepo,
+# and pins what it writes and every input it refuses with one line and no traceback. The
+# script is copied into each fixture, so the real tree is never touched.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,15 +15,11 @@ check() { # check <label> <expected> <actual>
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-# The script's own temporary files and folders go here, so that one left behind
-# can be seen at the end.
+# The script's temporary files go here, so one left behind can be seen at the end.
 mkdir "${work}/tmp"
 
-# The command reference every fixture holds: the generated-file comment, the
-# title, the intro, the global options, the exit codes with a fenced block whose
-# lines look like headings, and three commands (status, owner and search). A real
-# reference has the commands, and the script must write nothing from them. The
-# two files it writes follow.
+# The command reference every fixture holds: its fences hold heading-shaped lines, and the
+# commands must write nothing but the two files and the tree.
 commands="$(cat <<'EOF'
 <!-- Generated from the command tree. Do not edit by hand. -->
 
@@ -166,7 +135,6 @@ With --json a refusal is one JSON object on stderr:
 EOF
 )"
 
-# The errors chapter every fixture holds, and the table the script takes from it.
 errors="$(cat <<'EOF'
 # Errors
 
@@ -191,8 +159,7 @@ errors_expected="$(cat <<'EOF'
 EOF
 )"
 
-# The instance chapter every fixture holds, and the two tables the script takes from it.
-# Each table is the first one under its own heading, and rules after it are not the table.
+# Each settings table is the first one under its heading, and rules after it are not the table.
 instance_chapter() { # instance_chapter <stored table> <start-only table>
   printf '# The instance\n\n| Not | This |\n| --- | ---- |\n\n## Settings\n\nProse.\n\n## Stored settings\n\nA bound.\n\n%s\n\n### After the table\n\n| Not | Either |\n| --- | ------ |\n| `x` | y |\n\n## Start-only settings\n\nRead once.\n\n%s\n' "$1" "$2"
 }
@@ -206,16 +173,12 @@ instance="$(instance_chapter "${stored_table}" "${start_only_table}")"
 instance_expected="${start_only_table}"
 stored_expected="${stored_table}"
 
-# The catalogue chapters every fixture holds, and the table the script
-# takes from the two it reads tables from. The types chapter only feeds the
-# contract index.
 catalogue_chapter() { # catalogue_chapter <marker> <header> <row>
   printf '# Chapter\n\n<!-- %s-table:start -->\n\n%s\n| --- | --- |\n%s\n\n<!-- %s-table:end -->\n' "$1" "$2" "$3" "$1"
 }
 catalogue_expected() { # catalogue_expected <header> <row>
   printf '%s\n| --- | --- |\n%s' "$1" "$2"
 }
-# The edges chapter holds rules for the contract index and no table the script reads.
 edges_chapter="$(printf '# Edges\n\nNo table here.\n')"
 types_chapter="$(catalogue_chapter types '| Type | Family |' '| `core.note` | core |')"
 permissions_chapter="$(catalogue_chapter permissions '| Permission | Lets |' '| `keys.mint` | Minting keys. |')"
@@ -223,10 +186,7 @@ permissions_expected="$(catalogue_expected '| Permission | Lets |' '| `keys.mint
 events_chapter="$(catalogue_chapter event-types '| Event | Sent to |' '| `item.created` | Streams |')"
 events_expected="$(catalogue_expected '| Event | Sent to |' '| `item.created` | Streams |')"
 
-# The contract chapters that hold rules, and the standard that only shows how a
-# rule is written. The index takes a hash of each rule's sentence and reason
-# from the chapters, never from the standard and never from a Tests line, and
-# a heading-shaped line inside a fence is not a rule.
+# The standard only shows how a rule is written, and a heading-shaped line inside a fence is not a rule.
 blobs_chapter="$(cat <<'EOF'
 # Blobs
 
@@ -305,10 +265,8 @@ index_expected="$(cat <<EOF
 EOF
 )"
 
-# The type catalog every fixture holds: a type with a subtype that makes a field
-# required and adds others, a system type, two edge types and the name lists. The
-# descriptions carry what the script must change or escape: an em dash, a pair of
-# them around an aside, a pipe and a bare angle bracket.
+# The descriptions carry what the script must change or escape: an em dash, a pair of them around an
+# aside, a pipe and a bare angle bracket.
 catalog_json="$(cat <<'EOF'
 {
   "types": [
@@ -599,8 +557,6 @@ event_fields_expected="$(cat <<'EOF'
 EOF
 )"
 
-# The glossary every fixture holds. The script copies it and shows nothing of it
-# but its banned terms, which the content lint reads.
 glossary="$(cat <<'EOF'
 # Glossary
 
@@ -614,12 +570,8 @@ Intro.
 EOF
 )"
 
-# fixture <name> <spec file>
-#
-# Builds <name>/docs, holding the script and a stale copy of everything it
-# writes, and <name>/marfa, a git checkout of a monorepo at release v1.2.3 that
-# holds the spec and the command reference. The stale copies are what a refusal
-# must leave as they were.
+# fixture <name> <spec file>: <name>/docs holds the script and stale copies of everything it writes
+# (a refusal must leave them as they were); <name>/marfa is a monorepo checkout at release v1.2.3.
 fixture() {
   local dir="${work}/$1"
   mkdir -p "${dir}/docs/scripts" "${dir}/docs/src/generated" "${dir}/marfa"
@@ -665,7 +617,6 @@ fixture() {
   git -C "${dir}/marfa" tag v1.2.3
 }
 
-# everything <name>: the docs side's files and their contents, in one string.
 everything() {
   (cd "${work}/$1/docs" && find . -type f -not -path './scripts/*' | sort | while read -r file; do
     printf '== %s\n' "${file}"
@@ -673,7 +624,6 @@ everything() {
   done)
 }
 
-# sync <name>: runs the script, leaving its output in $out and its status in $status.
 sync() {
   status=0
   out="$(TMPDIR="${work}/tmp" MARFA_ROOT="${work}/$1/marfa" bash "${work}/$1/docs/scripts/sync-from-marfa.sh" 2>&1)" || status=$?
@@ -681,10 +631,8 @@ sync() {
 
 # ------------------------------------------------------------- a good description
 
-# Headings one to five move down a level. A sixth-level heading has nowhere to
-# go and stays, as do an indented line, a `#` with no space after it, and
-# everything inside a fence, whatever its marker or length. The text is trimmed
-# and ends with one newline.
+# A sixth-level heading has nowhere to go and stays, as do an indented line, a `#` with no space
+# after it, and everything inside a fence.
 description="$(cat <<'EOF'
 
 Intro paragraph.
@@ -742,10 +690,7 @@ Intro paragraph.
 EOF
 )"
 
-# spec_with_schemas <description>: a spec whose info.description is the argument and whose
-# schemas hold what the Catalog reads: an item, an edge, the item, rows, edge and attention
-# events, a webhook body for each (the item's with its own delivery fields, the others with a
-# shared schema), and the six frames of a stream that are not events.
+# spec_with_schemas <description>: a spec whose schemas hold what the Catalog reads.
 spec_with_schemas() {
 python3 - "$1" <<'PY'
 import json, sys
@@ -853,9 +798,6 @@ check "nothing else is left in the generated folder" \
   "GLOSSARY.md api-overview.md catalog cli cli-commands.json cli-download.md contract-index.json error-codes.md event-types.md housekeeping.md marfa-release.json permissions.md server-image.md settings.md stored-settings.md" "$(ls "${work}/good/docs/src/generated" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 
 
-# The Catalog's files: a Markdown file for each top-level type with its subtypes
-# in it, the edge types, the three name lists and the fields that the spec's
-# schemas give an item, an edge and an event. The directory is replaced whole.
 catalog_dir="${work}/good/docs/src/generated/catalog"
 check "the catalog directory holds what the script writes, and the stale files are gone" \
   "builtin-catalog.json core.note.md edge-fields.md edge-types.md edges.md event-fields.md item-fields.md reserved-field-names.md reserved-type-roots.md searched-field-names.md system.folder.md types.md" \
@@ -888,8 +830,7 @@ for file in "${catalog_dir}"/*.md; do
     "$(python3 -c 'import sys; t = open(sys.argv[1]).read(); print(t.endswith("\n") and not t.endswith("\n\n") and not t[0].isspace())' "${file}")"
 done
 
-# The split must not depend on the folder being there already, or on how the
-# reference's lines end.
+# The split must not depend on the folder existing or on the reference's line endings.
 echo "a command reference in other conditions"
 fixture first "${work}/good.json"
 rm -r "${work}/first/docs/src/generated/cli"
@@ -911,11 +852,8 @@ check "Windows line endings: the files are the same" \
 
 # ----------------------------------------------------------------- every refusal
 
-# refuse <label> <expected message> <spec text>
-#
-# The script exits 1 with the one line, shows no traceback, and leaves every
-# file it writes as it found it. In the message, @marfa@ and @docs@ stand for
-# the fixture's two checkouts.
+# refuse <label> <expected message> <spec text>: exit 1 with the one line, no traceback, every
+# written file as found. @marfa@ and @docs@ stand for the fixture's two checkouts.
 n=0
 refuse() {
   n=$((n+1))
@@ -951,7 +889,6 @@ refuse "null at the top" "${nodesc}" 'null'
 refuse "invalid JSON" "@marfa@/openapi.json is not valid JSON. @docs@/openapi.json is unchanged." '{"info": {"description": "Intro."'
 
 echo "a checkout the script refuses"
-# No release tag: the spec is good, and still nothing is written.
 spec_with_schemas "Intro." > "${work}/untagged.json"
 fixture untagged "${work}/untagged.json"
 git -C "${work}/untagged/marfa" tag -d v1.2.3 > /dev/null
@@ -962,9 +899,7 @@ check "no release tag: says so" \
   "No release tag found in ${work}/untagged/marfa (run 'git fetch --tags' there). Nothing has changed." "${out}"
 check "no release tag: changes nothing" "${before}" "$(everything untagged)"
 
-# refuse_commands <label> <expected message> <command reference text, or
-# "absent" for no file>: the spec and the tag are good, and still nothing is
-# written. The message's @marfa@ is the fixture's monorepo.
+# refuse_commands <label> <expected message> <reference text, or "absent">: the spec and tag are good.
 m=0
 refuse_commands() {
   m=$((m+1))
@@ -979,7 +914,6 @@ refuse_commands() {
   check "${1}: shows no traceback" 0 "$(printf '%s' "${out}" | grep -c 'Traceback\|File "' || true)"
   check "${1}: changes nothing" "${before}" "$(everything "${name}")"
 }
-# The parts a reference is made of, to build one that lacks or breaks one.
 cli_head='<!-- Generated. -->\n\n# Command reference\n\nIntro.\n\n'
 cli_global='## Global options\n\nEvery command accepts these.\n\n'
 cli_exit='## Exit codes\n\n| Code | Meaning |\n| --- | --- |\n| 0 | Done. |\n\n'
@@ -1012,8 +946,6 @@ refuse_commands "global options with nothing under them" \
 refuse_commands "exit codes with only blank lines under them" \
   "${cli_file} has nothing under '## Exit codes'. Nothing has changed." "${cli_head}${cli_global}## Exit codes\n\n\n\n${cli_status}"
 
-# The command tree needs every command to be named once, with a usage and
-# options it can read, and at least one command to be there.
 refuse_commands "no command sections" \
   "${cli_file} has no '### marfa' command sections. Nothing has changed." "${cli_head}${cli_global}${cli_exit}"
 refuse_commands "a command that repeats" \
@@ -1027,9 +959,6 @@ refuse_commands "an option row that is not code" \
   "${cli_file} has an option row this sync cannot read: | plain | No. |. Nothing has changed." \
   "${cli_head}${cli_global}${cli_exit}${cli_status}| Option | Description |\n| --- | --- |\n| plain | No. |\n\n"
 
-# What is not a command, the global options or the exit codes is not read: a
-# section can be called anything or hold nothing, and the script still writes
-# the two files and the tree.
 echo "a command reference with odd sections"
 fixture odd "${work}/untagged.json"
 printf '%b' "${cli_head}${cli_global}${cli_exit}## Status\n\n## sign_ins\n\nAbout.\n\n## 2fa\n\n## sign ins\n\n## exit-codes\n\nAbout.\n\n${cli_status}" \
@@ -1048,9 +977,7 @@ for name in odd; do
     "$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["commands"], sort_keys=True))' "${work}/${name}/docs/src/generated/cli-commands.json")"
 done
 
-# refuse_table <heading> <chapter file> <marker> <noun> <label> <chapter text, or
-# "absent" for no file>: the spec, the tag, the command reference and every
-# other chapter are good, and still nothing is written.
+# refuse_table <heading> <chapter file> <marker> <noun> <label> <chapter text, or "absent">: all else is good.
 t=0
 refuse_table() {
   t=$((t+1))
@@ -1072,8 +999,7 @@ refuse_table() {
   check "$2, ${5}: changes nothing" "${before}" "$(everything "${name}")"
 }
 
-# refuse_table_cases <chapter file> <marker> <noun> <header cell>: the same nine
-# chapters for every table.
+# refuse_table_cases <chapter file> <marker> <noun> <header cell>: the nine chapters for every table.
 refuse_table_cases() {
   local f="$1" m="$2" n="$3" h="$4"
   local start="<!-- ${m}-table:start -->" end="<!-- ${m}-table:end -->"
@@ -1089,8 +1015,7 @@ refuse_table_cases() {
   refuse_table "$f" "$f" "$m" "$n" "prose between the markers" "${start}\\nNot a table.\\n${head}\\n| \`x\` | y |\\n${end}\\n"
   refuse_table "$f" "$f" "$m" "$n" "a chapter that is not UTF-8" "${start}\\n| \\xff | y |\\n| --- | --- |\\n| \`x\` | y |\\n${end}\\n"
 }
-# refuse_section <chapter file> <heading> <noun> <label> <chapter text, or "absent">: the same
-# as refuse_table for a table with no markers, which is the first one under a level-2 heading.
+# refuse_section <chapter file> <heading> <noun> <label> <chapter text, or "absent">: refuse_table for a table with no markers.
 sec=0
 refuse_section() {
   sec=$((sec+1))
@@ -1144,9 +1069,7 @@ refuse_table housekeeping housekeeping.md housekeeping "housekeeping jobs" "dupl
 refuse_table_cases keys-and-oauth.md permissions permissions Permission
 refuse_table_cases events.md event-types "event types" Event
 
-# The hash covers the rule and its reason and nothing else: a new Tests line, a
-# reflowed paragraph and an edited intro leave every hash alone, and an edited
-# rule changes only its own.
+# A new Tests line, a reflow and an edited intro leave every hash alone; an edited rule changes only its own.
 echo "what the contract index hashes"
 fixture hashed "${work}/untagged.json"
 spec_dir="${work}/hashed/marfa/conformance/spec"
@@ -1167,7 +1090,6 @@ check "an edit to a rule changes its hash only" \
   "$(printf '%s\n' "${index_expected}" | sed "s/$(rule_hash 'The server MUST answer a range.')/$(rule_hash 'The server MUST answer a byte range.')/")" \
   "$(cat "${work}/hashed/docs/src/generated/contract-index.json")"
 
-# refuse_contract <label> <text for the blobs chapter> [alone: no other chapter]
 c=0
 refuse_contract() {
   c=$((c+1))
@@ -1191,8 +1113,7 @@ refuse_contract "a rule ID that names another chapter" '### `items/a`\n\nThe ser
 refuse_contract "a chapter that is not UTF-8" '### `blobs/a`\n\nThe server MUST \xff.\n'
 
 
-# refuse_catalog <label> <message after the path> <catalog text, "absent" for no file>:
-# everything else is good, and still nothing is written. @marfa@ is the fixture's monorepo.
+# refuse_catalog <label> <message after the path> <catalog text, or "absent">: all else is good.
 k=0
 refuse_catalog() {
   k=$((k+1))
@@ -1256,8 +1177,6 @@ refuse_catalog "an edge type that names a role the sync does not know" "${cat_fi
 refuse_catalog "an edge type with a reverse name that is not a name" "${cat_file} has the edge type parent-of with a reverse_name that is not a name. Nothing has changed." "$(catalog_with 'c["edge_types"][1]["reverse_name"] = 7')"
 refuse_catalog "a field whose required is not true or false" "${cat_file} has a field core.note.body whose required is not true or false. Nothing has changed." "$(catalog_with 'c["types"][0]["fields"]["body"]["required"] = "yes"')"
 
-# Shapes the sync writes without a rule of its own: a default of both copies says which fields do not
-# keep them, and a type with nothing to add has no table.
 echo "a type catalog in other shapes"
 fixture shapes "${work}/untagged.json"
 catalog_with 'c["types"][0]["merge_policy"] = {"default": "keep_both_copies", "fields": {"title": "last_writer_wins", "language": "last_writer_wins"}}; c["types"].append({"id": "core.note.bare", "parent": "core.note", "label": "Bare", "description": "A note.", "version": 0, "fields": c["types"][0]["fields"]}); c["edge_types"][2]["from_type_constraints"] = ["core.note", "core.note.memo"]' \
@@ -1272,8 +1191,6 @@ check "an edge type that constrains its source adds a From types column, and sev
 check "a subtype with nothing to add is a heading and its description" \
   "$(printf '### core.note.bare [#core-note-bare]\n\nA note.')" "$(sed -n '/^### core.note.bare \[#core-note-bare\]$/,$p' "${work}/shapes/docs/src/generated/catalog/core.note.md")"
 
-# A subtype says what its parent does not already say: display hints and a merge policy only where
-# they differ from the parent's, and nothing where they are equal.
 echo "a subtype that repeats or changes what its parent says"
 fixture drift "${work}/untagged.json"
 catalog_with 'base = c["types"][0]; c["types"].append({"id": "core.note.same", "parent": "core.note", "label": "Same", "description": "Says what the parent says.", "version": 0, "fields": base["fields"], "display_hints": dict(base["display_hints"]), "merge_policy": json.loads(json.dumps(base["merge_policy"]))}); c["types"].append({"id": "core.note.drift", "parent": "core.note", "label": "Drift", "description": "Says something else.", "version": 0, "fields": base["fields"], "display_hints": {"title_field": "language", "body_field": "body"}, "merge_policy": {"default": "keep_both_copies"}})' \
@@ -1290,8 +1207,6 @@ check "a subtype that differs says its hints and merge policy as values" \
 check "the parent says its own hints once, and a subtype equal to it adds none" 1 \
   "$(grep -cE '^\| \[`title_field`\].*\| `title` +\|$' "${drift_file}")"
 
-# A type's guidance is Markdown under a heading of its own: before the fields on a top-level type's
-# page, and after the description of a subtype, escaped for MDX outside code spans.
 echo "a type catalog with guidance"
 fixture guidance "${work}/untagged.json"
 catalog_with 'base = c["types"][0]; base["guidance"] = "**Use for**\n\n- A thought. A `core.note`, not {this} or <that>.\n"; c["types"].append({"id": "core.note.guided", "parent": "core.note", "label": "Guided", "description": "A guided note.", "guidance": "Use for guided notes.", "version": 0, "fields": base["fields"]})' \
@@ -1310,8 +1225,6 @@ refuse_catalog "empty guidance" "${cat_file} has guidance for core.note that is 
 refuse_catalog "guidance with a heading" "${cat_file} has guidance for core.note with a heading or a code fence, which the sync does not write. Nothing has changed." "$(catalog_with 'c["types"][0]["guidance"] = "Intro" + chr(10) + "## Use for"' | sed 's/\\/\\\\/g')"
 refuse_catalog "guidance with a code fence" "${cat_file} has guidance for core.note with a heading or a code fence, which the sync does not write. Nothing has changed." "$(catalog_with 'c["types"][0]["guidance"] = chr(10).join(["```", "x", "```"])' | sed 's/\\/\\\\/g')"
 
-# Keys a type and its fields gain: a plural, field labels, a list of entries with members, a range,
-# a status field's words and groups, and an edge type's acyclic flag.
 echo "a type catalog with plurals, labels, members, ranges and statuses"
 fixture labels "${work}/untagged.json"
 catalog_with 'n = c["types"][0]; n["plural"] = "Notes"; n["fields"]["title"]["label"] = "Heading"; n["fields"]["rating"] = {"type": "integer", "description": "A rating", "minimum": 1, "maximum": 5}; n["fields"]["progress"] = {"type": "status", "description": "Progress", "status_values": [{"value": "planned", "group": "not_started"}, {"value": "done", "group": "completed"}]}; n["fields"]["stage"] = {"type": "status", "description": "Stage", "status_values": [{"value": "not_started", "group": "not_started"}, {"value": "completed", "group": "completed"}]}; n["fields"]["links"] = {"type": "array", "description": "Links", "items_type": "object", "items_fields": {"value": {"type": "url", "label": "Link", "description": "The link", "required": True}}}; c["edge_types"][1]["acyclic"] = True' \
@@ -1333,8 +1246,6 @@ refuse_catalog "a range that is not a number" "${cat_file} has a minimum on core
 refuse_catalog "members on a field that is not a list of objects" "${cat_file} has items_fields on core.note.body, which is not an array of objects. Nothing has changed." "$(catalog_with 'c["types"][0]["fields"]["body"]["items_fields"] = {"a": {"type": "string", "description": "A"}}')"
 refuse_catalog "an acyclic flag that is not true or false" "${cat_file} has the edge type in-collection with an acyclic that is not true or false. Nothing has changed." "$(catalog_with 'c["edge_types"][0]["acyclic"] = "yes"')"
 
-# A type that declares a table: its name, description and order, then its columns with their kind,
-# whether each is required or searchable, and what a column adds to its description.
 echo "a type catalog with tables"
 fixture tables "${work}/untagged.json"
 table_setup='n = c["types"][0]; n["tables"] = {"entries": {"label": "Log", "description": "What was logged", "order": "at", "columns": {"at": {"type": "datetime", "description": "When", "required": True}, "text": {"type": "string", "description": "What", "searchable": True, "max_length": 80}, "kind": {"type": "enum", "description": "Which", "enum_values": ["a", "b"], "label": "Kind"}, "file": {"type": "item", "description": "A file", "type_constraints": ["core.note"]}, "cost": {"type": "number", "description": "Cost", "minimum": 0, "adds_up": "sum"}}}}'
@@ -1395,9 +1306,7 @@ check "the housekeeping rows are copied without their markers" \
 | --- | ------------ |
 | `trash-purge` | Purges expired trash. |' "$(cat "${work}/good/docs/src/generated/housekeeping.md")"
 
-# The connector headers and the index link a type to its Catalog page, so a sync that writes the
-# catalog writes them again from the copies of the connectors' and families' lists the docs hold:
-# and writes nothing for the connectors when the docs hold no copy.
+# The headers and indexes link types to Catalog pages, so the sync rewrites them from the held lists, and writes nothing for the connectors when the docs hold none.
 echo "the connectors' headers after a catalog change"
 check "with no copy of the connectors' list, the sync writes nothing for the connectors" "no" \
   "$([ -e "${work}/good/docs/src/generated/connectors" ] && echo yes || echo no)"
