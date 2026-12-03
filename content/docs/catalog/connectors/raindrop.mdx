@@ -1,0 +1,81 @@
+---
+title: Raindrop.io
+description: Bookmarks, collections, highlights, copies and files from one Raindrop.io account, what Marfa carries back, and the token, settings and holds you meet.
+job: A reader learns what the Raindrop.io connector keeps, what it sends back and what it never does.
+---
+
+<include cwd>src/generated/connectors/raindrop.md</include>
+
+**This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What it brings
+
+It reads one account through Raindrop's REST API, as five kinds, each on its own type:
+
+| Type | What it is |
+| --- | --- |
+| `raindrop.bookmark` | A saved bookmark, from every collection, Unsorted and Trash. |
+| `raindrop.collection` | A collection, nested as Raindrop nests it. |
+| `raindrop.highlight` | A highlighted passage of a bookmark, with its note. |
+| `raindrop.copy` | A permanent copy of a bookmark's page, attached to it. |
+| `raindrop.file` | A file uploaded to Raindrop, attached to its bookmark. |
+
+A bookmark joins its collection with `in-collection`, and a collection its parent with `child-of`. A highlight points to its bookmark with `excerpt-of`, and a copy or file with `attached-to`. A bookmark in Unsorted has no collection edge.
+
+A bookmark's tags are Marfa tags, and a favorite is the Marfa tag `favorite`. A tag Marfa refuses, one over 128 characters, stays in `original_values` and raises one condition. [Choose tags, favorites and pictures](/use/choose-tags-favorites-and-pictures) says where tags land. The bookmark's `thumbnail` is a small picture made from its cover, made again only when the cover's address changes, and left out, with no condition, when the cover gives none.
+
+A bookmark in Raindrop's Trash is archived with `in_trash` set, and comes back when it leaves Trash. Once a day the connector reads every bookmark. It archives one Raindrop has deleted for good only when Raindrop's counts agree with what it listed and Raindrop then says the bookmark is gone. A collection or highlight that Raindrop stops listing is archived.
+
+## What goes back
+
+Bookmarks, collections and highlights go back on the next run, and a row you make in Marfa is made in Raindrop. **Copies and files never go back.**
+
+| In Marfa | In Raindrop |
+| --- | --- |
+| A bookmark's title, description, note, cover or reminder changed | Sent. A title over 1,000 characters, or a description or note over 10,000, is refused, never cut. |
+| A tag or the favorite changed | The connector reads the current tags, applies your change and sends the full list. The `favorite` tag sets Raindrop's favorite. |
+| A bookmark moved to another collection | Moved. A bookmark sits in one collection in Raindrop, so a second one is taken back, with a condition. |
+| A bookmark moved to the bin | Moved to Raindrop's Trash. |
+| A bookmark purged | Left in Raindrop's Trash, unless `raindrop_purge_deletes` is `true`. |
+| A bookmark restored | Taken out of Trash, or made again if Raindrop deleted it for good. |
+| A collection moved to the bin | Its bookmarks, and those of collections nested in it, move to Unsorted first. Then it is deleted with those nested in it. |
+| A highlight's note or color changed | Sent. The passage is Raindrop's and is never sent. |
+
+**A bookmark is never deleted in Raindrop unless you turn on `raindrop_purge_deletes`.** A collection is never deleted while a bookmark is left in it. Collections shared with you, and bookmarks in a collection you can only view, are declined with a condition and taken back on the next read.
+
+`raindrop_read_only` set to `true` sends Raindrop nothing. A token for another account than the first one read stops the run with exit code 4 and changes nothing.
+
+## Copies, files and your plan
+
+Raindrop keeps a permanent copy of a page for **Pro** accounts only, and an uploaded file for any account. Each is a row attached to its bookmark, with its bytes held in Marfa. On a free account the connector keeps no copies and raises one condition, `copies-need-pro`.
+
+A copy or file over `raindrop_file_max_bytes` is not kept, with a condition naming its bookmark. A run fetches at most 40, about 1 GiB, and the rest wait. Turn the `copy` and `file` kinds off in [the mapping](/use/map-a-connector) and the connector asks Raindrop for none of their bytes.
+
+## Sign in and settings
+
+1. In Raindrop.io, open **Settings** and, under **For Developers**, create an app. Copy its **test token**. It reads and changes everything in your account, so keep it private.
+2. Install the plugin, assign it to a connector host and store the token:
+
+```bash
+marfa plugins install raindrop
+marfa plugins assign raindrop --host <host>
+marfa plugins secret raindrop raindrop_token
+```
+
+| Setting | What you decide |
+| --- | --- |
+| `raindrop_token` | Secret. The app's test token. Required. |
+| `raindrop_requests_per_minute` | The most requests a minute. Default 60. |
+| `raindrop_file_max_bytes` | The largest copy or file to keep. Default 314572800. |
+| `raindrop_read_only` | `true` to send nothing back. Default is off. |
+| `raindrop_purge_deletes` | `true` to delete a purged bookmark for good in Raindrop. Default is off. |
+
+Store each as [Give a connector its settings and secrets](/use/connector-settings) describes. The plugin's `plugin.json` lists every setting, including the API address. The connector keeps to its rate and to the pace Raindrop reports ([the kit's request pacer](/reference/connector-kit-helpers#pacing-requests)).
+
+## Holds on large batches
+
+A run that would delete more than 20 bookmarks, and more than a quarter of the library, counting collections deleted with their parent, sends nothing and stops. The condition `deletes-held` gives a value. Store it in `raindrop_confirm_deletes` to let that one batch through. Archives are held the same way, for collections and highlights, with `archives-held` and `raindrop_confirm_archives`. A bookmark Raindrop reports in Trash or as gone is not held. [The kit's holds](/reference/connector-kit-helpers#holds-on-large-batches) say how a value is spent.
+
+## What to know
+
+Mapped onto a type other sources also write to, the connector reaches only the items it made itself. On its own types, it carries every item of the type, whoever made it, so a bookmark made by hand there is made in Raindrop. Its connector runs on a connector host ([Run a plugin's connector](/use/run-a-plugin-connector)).

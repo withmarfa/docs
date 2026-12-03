@@ -1,0 +1,4 @@
+- **Source:** `raindrop`, shown as Raindrop.io
+- **Types:** `raindrop.bookmark`, `raindrop.collection`, `raindrop.highlight`, `raindrop.copy`, `raindrop.file`
+- **Can carry changes back:** Yes, for `raindrop.bookmark`, `raindrop.collection`, `raindrop.highlight`
+- **Added in:** no plugins release yet
