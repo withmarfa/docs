@@ -30,6 +30,7 @@
 | `author`       | `string`           | Who created the original content.                                |
 | `published_at` | `datetime`         | When the original content was published. Label: Published.       |
 | `image_url`    | `url`              | Preview image. Label: Image URL.                                 |
+| `thumbnail`    | `thumbnail`        | A small preview, supplied by whoever saved it.                   |
 | `language`     | `string` (`bcp47`) | BCP 47 language code.                                            |
 | `notes`        | `string`           | Your own comments, kept apart from the saved content.            |
 

@@ -19,6 +19,7 @@
 | `addresses[].postal_code`    | `string`                     | Postcode or ZIP code.                                                                                                          |
 | `addresses[].country`        | `string`                     | Country name or code.                                                                                                          |
 | `image_url`                  | `url`                        | Logo or brand image. Label: Image URL.                                                                                         |
+| `thumbnail`                  | `thumbnail`                  | A small preview, supplied by whoever saved it.                                                                                 |
 | `legal_name`                 | `string`                     | Official registered name.                                                                                                      |
 | `founded`                    | `date`                       | Founding date (ISO 8601).                                                                                                      |
 | `notes`                      | `string`                     | Your own comments, kept apart from the entity's details.                                                                       |
