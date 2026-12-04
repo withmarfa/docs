@@ -1,4 +1,4 @@
 - **Source:** `readwise`, shown as Readwise
-- **Types:** `readwise.source`, `readwise.highlight`, `readwise.file`
+- **Types:** `readwise.source`, `readwise.highlight`, `readwise.file`, `readwise.picture`
 - **Can carry changes back:** Yes, for `readwise.source`, `readwise.highlight`
 - **Added in:** plugins release 0.0.14
