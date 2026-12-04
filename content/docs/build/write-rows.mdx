@@ -1,7 +1,7 @@
 ---
 title: Write a table's rows
-description: Add, change and delete a table's rows in one batch, change a row only if it still holds what you read, keep a long text out of a row, and take a batch back.
-job: A builder writes a table's rows in a batch that overwrites nothing unseen and can be taken back.
+description: Add, change and delete a table's rows in one batch, keep a long text out of a row, send a batch again safely, and take a batch back.
+job: A builder writes a table's rows in a batch that can be sent again and taken back.
 ---
 
 Every write to a [table](/build/tables) is a batch: a list of operations on one table of one item, applied in order, **all of them or none.** The examples write a trip budget, a `core.table` item whose one table is named `table`. In the TypeScript examples, `marfa` is a client made as [the TypeScript SDK](/reference/typescript-sdk#create-a-client) shows.
@@ -41,29 +41,9 @@ const { data, error } = await marfa.POST("/items/{id}/tables/{table}/rows", {
 - **`patch`** sets the columns it names and keeps the rest. `null` clears a column.
 - **`delete`** removes a row. A row that is already gone is answered `absent`.
 
-The answer names the `batch` and, in `results`, each row's `id` and `outcome`. `marfa rows put` and `rows patch` each send a batch of one operation, and `rows delete` a batch of deletes.
+The answer names the `batch` and, in `results`, each row's `id` and `outcome`. A `put` or `patch` also answers the `version` it left the row at, and `previous_version` where the row was there before the batch. `marfa rows put` and `rows patch` each send a batch of one operation, and `rows delete` a batch of deletes.
 
-## Change a row only if it holds what you read
-
-A row has no version, so a `patch` overwrites whatever another writer left. **To write only over the values you read, name them in `expect`,** on a `patch` or a `delete`:
-
-```json
-{ "op": "patch", "id": "<row>", "values": { "amount": 55 }, "expect": { "amount": 48.5 } }
-```
-
-If a column named in `expect` holds another value, Marfa writes nothing of the batch and answers `409 row_changed`. `details.operation` is the operation's place in the batch, and `details.row` holds the values the row has now:
-
-```json title="Response" status="409"
-{ "error": { "code": "row_changed", "message": "The row no longer holds the values expect names, so nothing of the batch was written. Read the row again.",
-  "details": { "operation": 0, "row": { "id": "01a2394f-0f72-748b-ad84-2b309109a0c4", "values": { "amount": 52 } } } } }
-```
-
-- **Only the columns you name are compared.** `null` expects a column with no value.
-- **Numbers compare by value,** so `1` matches a stored `1.0`.
-- **Each `expect` is compared with the row as the operations before it in the batch left it,** and is never stored.
-- **A `put` takes no `expect`.** It is refused `400 validation_error`, as is a column the table doesn't declare.
-
-Show the person the values in `details.row`, read the row again, and send the write with what they choose. A [working copy](/build/working-copies) never sends `expect`: it refuses a row write that names one, and gives a write that replaced another writer's value the verdict `conflicted` once the server takes it.
+**A `patch` overwrites what another writer saved since you read the row, and a `delete` removes it.** To write only over what you read, name it in the operation, as [Change or delete a table row only as you read it](/build/write-rows-as-read) shows.
 
 ## Keep a long text out of a row
 
