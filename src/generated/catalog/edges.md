@@ -85,7 +85,7 @@ Runs from the excerpt to the item it was taken from. When saving a highlight or 
 
 ## in-collection
 
-Runs from the member to its container, such as a collection, a series or an album. When saving a member, in-collection names the container. A container does not nest inside another.
+Runs from the member to its container, such as a collection, a series or an album. When saving a member, in-collection names the container. A container is never a member: nest it with parent-of.
 
 | Setting             | Value                              |
 | ------------------- | ---------------------------------- |
