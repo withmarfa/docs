@@ -13,6 +13,17 @@ check() { # check <label> <expected> <actual>
   else fail=$((fail+1)); printf '  FAIL  %s: expected %s, got %s\n' "$1" "$2" "$(printf '%s' "$3" | head -c 200)"; fi
 }
 
+# slurp <name> <<'EOF' ... EOF: set the variable to the here-document, trailing newlines
+# removed. Bash 3.2, which macOS ships, misparses a here-document inside $(...) when its
+# text holds a parenthesis, so the fixtures are read this way instead. read -d '' returns 1
+# at the end of the input, which set -e must not see.
+slurp() {
+  local slurp_text
+  IFS= read -r -d '' slurp_text || true
+  while [[ "${slurp_text}" == *$'\n' ]]; do slurp_text="${slurp_text%$'\n'}"; done
+  printf -v "$1" '%s' "${slurp_text}"
+}
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # The script's temporary files go here, so one left behind can be seen at the end.
@@ -20,7 +31,7 @@ mkdir "${work}/tmp"
 
 # The command reference every fixture holds: its fences hold heading-shaped lines, and the
 # commands must write nothing but the two files and the tree.
-commands="$(cat <<'EOF'
+slurp commands <<'EOF'
 <!-- Generated from the command tree. Do not edit by hand. -->
 
 # Command reference
@@ -111,16 +122,14 @@ marfa search many [OPTIONS] <QUERIES>...
 | `--type <TYPE>...` | Search only these types. |
 
 EOF
-)"
-cli_global_expected="$(cat <<'EOF'
+slurp cli_global_expected <<'EOF'
 Every command accepts these.
 
 | Option | Description |
 | --- | --- |
 | `--json` | Print the answer as JSON. |
 EOF
-)"
-cli_exit_expected="$(cat <<'EOF'
+slurp cli_exit_expected <<'EOF'
 | Code | Meaning |
 | --- | --- |
 | 0 | Done. |
@@ -133,9 +142,8 @@ With --json a refusal is one JSON object on stderr:
 {"exit":N}
 ```
 EOF
-)"
 
-errors="$(cat <<'EOF'
+slurp errors <<'EOF'
 # Errors
 
 | Not | This |
@@ -151,13 +159,11 @@ errors="$(cat <<'EOF'
 
 <!-- errors-table:end -->
 EOF
-)"
-errors_expected="$(cat <<'EOF'
+slurp errors_expected <<'EOF'
 | Code        | Status | Meaning       |
 | ----------- | ------ | ------------- |
 | `not_found` | 404    | No such path. |
 EOF
-)"
 
 # Each settings table is the first one under its heading, and rules after it are not the table.
 instance_chapter() { # instance_chapter <stored table> <start-only table>
@@ -187,7 +193,7 @@ events_chapter="$(catalogue_chapter event-types '| Event | Sent to |' '| `item.c
 events_expected="$(catalogue_expected '| Event | Sent to |' '| `item.created` | Streams |')"
 
 # The standard only shows how a rule is written, and a heading-shaped line inside a fence is not a rule.
-blobs_chapter="$(cat <<'EOF'
+slurp blobs_chapter <<'EOF'
 # Blobs
 
 Intro that states no rule.
@@ -221,8 +227,7 @@ Intro to reading.
 
 The server MUST answer a range.
 EOF
-)"
-housekeeping_chapter="$(cat <<'EOF'
+slurp housekeeping_chapter <<'EOF'
 # Housekeeping
 
 <!-- housekeeping-table:start -->
@@ -239,17 +244,15 @@ The server MUST answer `404`.
 
 **Tests:** `compliance/housekeeping.test.ts › one`.
 EOF
-)"
-standard="$(cat <<'EOF'
+slurp standard <<'EOF'
 # The contract
 
 ### `housekeeping/run-unknown-name`
 
 An example in the standard, which is not a rule.
 EOF
-)"
 rule_hash() { printf '%s' "$1" | shasum -a 256 | cut -c1-16; }
-index_expected="$(cat <<EOF
+slurp index_expected <<EOF
 {
   "chapters": {
     "blobs": {
@@ -263,11 +266,10 @@ index_expected="$(cat <<EOF
   }
 }
 EOF
-)"
 
 # The descriptions carry what the script must change or escape: an em dash, a pair of them around an
 # aside, a pipe and a bare angle bracket.
-catalog_json="$(cat <<'EOF'
+slurp catalog_json <<'EOF'
 {
   "types": [
     {
@@ -355,8 +357,7 @@ catalog_json="$(cat <<'EOF'
   "searched_field_names": ["body", "title"]
 }
 EOF
-)"
-note_expected="$(cat <<'EOF'
+slurp note_expected <<'EOF'
 ## Fields
 
 | Field      | Kind               | Description        |
@@ -392,24 +393,21 @@ A memo (for a team) with a level.
 | `level` | `enum`              | How urgent. Values: `low`, `high`. |
 | `to`    | `array` of `string` | Who it is for.                     |
 EOF
-)"
-folder_expected="$(cat <<'EOF'
+slurp folder_expected <<'EOF'
 ## Fields
 
 | Field   | Kind               | Description        |
 | ------- | ------------------ | ------------------ |
 | `title` | `string`, required | The folder's name. |
 EOF
-)"
-edge_table_expected="$(cat <<'EOF'
+slurp edge_table_expected <<'EOF'
 | Edge type       | Label         | Reverse label   | Reverse name | Cardinality    | `cascade_on_delete` | `written_from` | To types                           |
 | --------------- | ------------- | --------------- | ------------ | -------------- | ------------------- | -------------- | ---------------------------------- |
 | `in-collection` | In collection | In collection   | None         | `many-to-many` | `orphan`            | `from`         | Any type with the role `container` |
 | `parent-of`     | Children      | Parent          | `child-of`   | `one-to-many`  | `cascade`           | `to`           | Any type                           |
 | `in-folder`     | In folder     | Folder contents | None         | `many-to-many` | `orphan`            | `none`         | `system.folder`                    |
 EOF
-)"
-catalog_edges_expected="$(cat <<'EOF'
+slurp catalog_edges_expected <<'EOF'
 ## in-collection
 
 Member of a container.
@@ -463,9 +461,8 @@ Placement of an item in a folder.
 | `flat`              | `false`         |
 | `acyclic`           | `false`         |
 EOF
-)"
 
-types_index_expected="$(cat <<'EOF'
+slurp types_index_expected <<'EOF'
 ## Core types
 
 | Type                         | Description                |
@@ -478,9 +475,8 @@ types_index_expected="$(cat <<'EOF'
 | ---------------------------------- | --------------------------------------- |
 | [`system.folder`](/catalog/folder) | A folder's settings. Active \| revoked. |
 EOF
-)"
 
-item_fields_expected="$(cat <<'EOF'
+slurp item_fields_expected <<'EOF'
 ### Identity
 
 | Field | Kind     | Description    |
@@ -499,15 +495,13 @@ item_fields_expected="$(cat <<'EOF'
 | ------- | ------ | ----------------------------------------------- |
 | `state` | `enum` | The item's state. Values: `active`, `archived`. |
 EOF
-)"
-edge_fields_expected="$(cat <<'EOF'
+slurp edge_fields_expected <<'EOF'
 | Field     | Kind     | Description         |
 | --------- | -------- | ------------------- |
 | `id`      | `string` | The edge's ID.      |
 | `version` | `number` | The edge's version. |
 EOF
-)"
-event_fields_expected="$(cat <<'EOF'
+slurp event_fields_expected <<'EOF'
 ## Item event fields
 
 | Field        | Kind                                           | Description                |
@@ -555,9 +549,8 @@ event_fields_expected="$(cat <<'EOF'
 | `cursor_ahead`      | `head`      | `string`           | The latest ID.    |
 | `reach_changed`     | None        |                    |                   |
 EOF
-)"
 
-glossary="$(cat <<'EOF'
+slurp glossary <<'EOF'
 # Glossary
 
 Intro.
@@ -568,7 +561,6 @@ Intro.
 | ---- | ----------- |
 | record | item |
 EOF
-)"
 
 # fixture <name> <spec file>: <name>/docs holds the script and stale copies of everything it writes
 # (a refusal must leave them as they were); <name>/marfa is a monorepo checkout at release v1.2.3.
@@ -633,7 +625,7 @@ sync() {
 
 # A sixth-level heading has nowhere to go and stays, as do an indented line, a `#` with no space
 # after it, and everything inside a fence.
-description="$(cat <<'EOF'
+slurp description <<'EOF'
 
 Intro paragraph.
 
@@ -661,8 +653,7 @@ Intro paragraph.
 ## After the fences
 
 EOF
-)"
-expected="$(cat <<'EOF'
+slurp expected <<'EOF'
 Intro paragraph.
 
 ## Top
@@ -688,7 +679,6 @@ Intro paragraph.
 ````
 ### After the fences
 EOF
-)"
 
 # spec_with_schemas <description>: a spec whose schemas hold what the Catalog reads.
 spec_with_schemas() {

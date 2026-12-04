@@ -170,7 +170,7 @@ check "a stub for a connector with a long description syncs" 0 "${status}"
 stub="${work}/stub/docs/content/docs/catalog/connectors/reader.mdx"
 stub_description="$(sed -n 's/^description: "\(.*\)"$/\1/p' "${stub}")"
 stub_job="$(sed -n 's/^job: "\(.*\)"$/\1/p' "${stub}")"
-check "the stub's description is not the long one" "no" "$(case "${stub_description}" in *word\ word*) echo yes ;; *) echo no ;; esac)"
+check "the stub's description is not the long one" "no" "$([[ "${stub_description}" == *'word word'* ]] && echo yes || echo no)"
 check "the stub's description is at most 40 words" "yes" "$([ "$(printf '%s' "${stub_description}" | wc -w)" -le 40 ] && echo yes || echo no)"
 check "the stub has a job line of at most 30 words" "yes" "$([ -n "${stub_job}" ] && [ "$(printf '%s' "${stub_job}" | wc -w)" -le 30 ] && echo yes || echo no)"
 
