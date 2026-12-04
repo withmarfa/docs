@@ -2,8 +2,8 @@
 title: Items and views in the Swift SDK
 sidebar_label: Items and views
 headTitle: Swift SDK items and views
-description: Read and write the items, edges, tags, table rows and saved views that a working copy holds, and make an item's ID before its create.
-job: A Swift builder looks up the calls that read and write items, edges, tags, rows and views.
+description: Read and write the items, edges, tags and saved views that a working copy holds, and make an item's ID before its create.
+job: A Swift builder looks up the calls that read and write items, edges, tags and views.
 ---
 
 A working copy answers reads from its store with no request and **queues every write,** which shows at once and reaches the server at the next [drain](/reference/swift-sdk/queue). Each write returns its `QueuedWrite`. [Write in a working copy](/build/write-in-a-working-copy) explains the model.
@@ -22,7 +22,7 @@ A working copy answers reads from its store with no request and **queues every w
 | `items.conflictedCopies(of:)`, `items.original(ofConflictedCopy:)` | The two ends of a `derived-from` edge. |
 | `copy.counts(of:_ Counted)` | An `ItemCount` for each ID. |
 
-An `Item` has the API's fields, with `title` and `body` read from the type's fields, plus **`readOnly`** (advice, as [Working copy](/reference/swift-sdk/working-copy#declare-pin-catch-up) says) and `unreadableProperties`, which says why `properties` is empty where the copy can't read a row.
+An `Item` has the API's fields, with `title` and `body` read from the type's fields, plus **`readOnly`** (advice, as [Working copy](/reference/swift-sdk/working-copy#declare-pin-catch-up) says) and `unreadableProperties`, which says why `properties` is empty where the copy can't read a row. `restoredAt` says when the item last came back from the bin. Once it is set, the [feed window](/build/items-and-types#library-and-feed) leaves the item alone.
 
 `ListFilters` and `SearchFilters` share `types`, `states`, `allStates`, `tier`, `tags`, `occurredAfter`, `occurredBefore`, `filter` and `beneath`. A list adds `source`, `updatedAfter`, `updatedBefore`, `limit` and `offset`.
 
@@ -56,6 +56,7 @@ Call these on `copy.items`:
 | `update(_:_ Edit)` | An update. **Throws `invalid` unless `baseVersion` is the held version.** |
 | `updateAsRead(_:_ Edit)` | An update on an older version, merged against what was read. Takes version `0` for an item this copy created once the server answers. |
 | `delete(_:)`, `restore(_:)`, `transition(_:to:from:)` | A move to the bin, a restore, or a change to `.active`, `.archived`, `.trashed` or `.revoked`. **Pass `from`, the state the person saw,** to refuse a stale move. |
+| `trashNamed(_:)` | A move of the named item alone to the bin. **Its children and parts stay where they are.** A refusal arrives as the write's verdict: `edge_constraint_violation` for a `block` edge, and `blocked` for a version the server has moved past. |
 | `bin(type:after:limit:)` | One `BinPage` of the server's bin, read online. |
 | `purge(_:version:)` | **Destroys a binned item on the server now.** Never queued. Needs `items.purge`. |
 
@@ -86,7 +87,7 @@ A date before 1970, after the year 10889 or not finite is held to the nearest ti
 
 **Every edge read and write throws `hydrationIncomplete` until the copy is whole.** A move of the from end expires the copy once the server accepts it: the drain then throws `copyExpired` with `reach_changed`. A write refuses **in the server's order, with its code,** judged from what the copy holds: `edge_cycle`, `item_not_found` for an end in the bin, `edge_constraint_violation` for a type the edge type doesn't admit, and with `details.constraint` of `"duplicate"` or `"cardinality"`. **Returning isn't the server's verdict:** what the copy doesn't hold, such as a cycle outside its slice, reaches the server.
 
-## Tags, extensions and tables
+## Tags and extensions
 
 | Call | Queues |
 | --- | --- |
@@ -94,18 +95,7 @@ A date before 1970, after the year 10889 or not finite is held to the nearest ti
 | `metadata.replaceTags(of:with:)` | Every tag in one write. |
 | `extensions.write(_ namespace:_ body:on:readRevision:)`, `extensions.delete(_ namespace:from:readRevision:)` | An extension's whole body, or its removal. Given a read's `revision`, a write over a later change is blocked `conflict_unresolved`, keeping your value. |
 
-A [table](/build/tables) row is never an item. The copy holds a table **whole or not at all,** and reads others from the server.
-
-| Call | Does |
-| --- | --- |
-| `tables.hold(_ table:ofType:)`, `tables.letGo(_:ofType:)` | Hold that table of every held item of a type and fill it, answering a `TableHold` with its `fill`, or drop the choice. Queued writes stay. |
-| `tables.held()`, `tables.fill()` | The choices and each table's `state` (`.owed`, `.filling`, `.whole` or `.online`), and one fill pass, which answers `nil` while another call is reading from the server. |
-| `tables.rows(of:in:_ RowsQuery)`, `tables.row(_:of:in:)`, `tables.totals(of:in:filter:)` | A `TableRowPage`, one `TableRow`, and `TableTotals`. |
-| `tables.write(_ [RowOperation]:to:of:)`, `tables.undo(batch:in:of:)` | One batch (`.put`, `.patch` or `.delete`), and its undo. **No row changes until the server's event arrives.** |
-
-**A fill never waits for another read from the server.** The copy reads from the server one call at a time: a hydration, a catch-up, another fill, or the follow, which keeps the copy current while the app holds a `changes()` stream or an `updates()` sequence. While one of those runs, `fill()` answers `nil` at once and fills nothing, so `nil` is the usual answer while the app holds a stream. Each table that isn't whole stays owed for the next follow, catch-up or fill. To learn the result, read `held()`, or call `fill()` again once the other call ends. A `TableHold` whose `fill` is `nil` means the same. `TableFill.failed` counts the tables whose fill failed, and the next pass tries them again.
-
-**A `TableAnswer` sets `held` when the copy answered.** Otherwise the server did, after checking it is the instance the copy was built from, or the read throws `copyExpired`. **The server takes all of a batch or none of it,** and a drain gives each batch its own verdict. `RowsQuery` takes `limit` (1 to 1,000), `cursor`, `filter`, `sort` and `direction`.
+An item's table rows are read and written through `copy.tables` ([Tables](/reference/swift-sdk/tables)).
 
 ## Saved views
 
@@ -115,6 +105,7 @@ A saved view is a `system.view` item, a `SavedView`, never named `View`. **Hydra
 | --- | --- |
 | `items.views()`, `items.view(_:)` | The held views, or one. |
 | `items.list(inView:limit:offset:)`, `items.groups(inView:timeZone:)`, `copy.search(_:inView:limit:)` | The view's items in its sort order, its `ViewGroup`s, and a search narrowed to it. |
+| `Server.groups(ofView:timeZone:)` in `MarfaAPI` | The view's groups from the server, for an app with no copy. With no `timeZone`, dates group in UTC. |
 | `copy.createView(_ ViewSettings, idempotencyKey:)`, `changeView(_:_ ViewSettingsChange, baseVersion:idempotencyKey:)`, `deleteView(_:idempotencyKey:)` | Write a view **at once, never through the queue.** A delete is for good. |
 
 **A view's reads never answer in part:** they throw `hydrationIncomplete` while the copy fills or is stale, `notFound` for a view not held, and `invalid` where the copy can't answer the whole view, such as a type outside the slice or a revoked view. `ViewSettings` holds `title`, `query` (`types`, `tier`, `states`, `filter`, `beneath`), `sort` and `group` (`by`, `bucket`, `order`, `hidden`). A `filter` takes `status_group`. With no server a write throws `noServer`. **After a `network` failure retry with the same `idempotencyKey`.** A setting changed since `baseVersion` throws `versionConflict`. [Save and read a view](/build/views) shows a view on screen.
