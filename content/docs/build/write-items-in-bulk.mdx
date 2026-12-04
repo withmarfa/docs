@@ -1,7 +1,7 @@
 ---
 title: Write many items in one request
 sidebar_label: Write items in bulk
-description: Create or update up to 5,000 items in one request, match each to the item it wrote before, say which version and tags you read, and share a source between importers.
+description: Create or update up to 5,000 items in one request, match each to the item it wrote before, say which version and tags you read, send a page again without writing it twice, and share a source between importers.
 job: A builder writes many items in one request so that a repeat updates the same items and overwrites nothing unseen.
 ---
 
@@ -55,6 +55,29 @@ An entry that matches an item updates it, whatever another writer did since. **T
 - **An entry with an `id` and a `version` other than `0`, whose natural key matches another item,** is refused `validation_error` naming `id`.
 
 Tags don't move an item's version. **Send `read_tags`, the tags you read, with an entry that sets `tags`:** if the item holds another set, the entry is refused `version_conflict` and writes nothing. Order and repeats don't count. An entry that creates an item passes only with an empty list.
+
+## Send a page again after a lost answer
+
+**Send each page with an `Idempotency-Key`,** such as a UUID. When you can't tell whether it was written, such as when its answer never came, send the same page again under the same key:
+
+```bash tab="CLI" tab-group="client"
+marfa items bulk --file bookmarks.json --idempotency-key 0199a9d1-4e5f-7a6b-9c7d-8e9f0a1b2c3d
+```
+
+```http tab="HTTP"
+POST /items/bulk
+Authorization: Bearer <key>
+Idempotency-Key: 0199a9d1-4e5f-7a6b-9c7d-8e9f0a1b2c3d
+Content-Type: application/json
+
+<the same page>
+```
+
+- **Marfa answers a repeat with the first answer** and `Idempotency-Replayed: true`, and writes nothing twice, with `atomic` true or false.
+- **Entries `errored` with `error.details.write_outcome: "unknown"`** are safe to send again this way.
+- **The same key with another page** is refused `422 idempotency_key_reused`.
+
+**Without a key, never send a page again:** read each `unknown` entry's item first.
 
 ## Share a source between importers
 
