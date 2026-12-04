@@ -38,8 +38,10 @@ The answer's `type` is your definition with its defaults written out, and `regis
 
 ## Replace the type
 
+**A replacement names the `revision` of the type you read,** so it never undoes another writer's change. [Get a type](/reference/api/types/getType) answers it:
+
 ```bash tab="CLI" tab-group="client"
-marfa types replace app.example.receipt --file receipt.json
+marfa types replace app.example.receipt --file receipt.json --revision "$revision"
 ```
 
 ```http tab="HTTP"
@@ -47,13 +49,13 @@ PUT /types/app.example.receipt
 Authorization: Bearer $MARFA_API_KEY
 Content-Type: application/json
 
-<the contents of receipt.json>
+<the contents of receipt.json, with "revision": "<the revision you read>">
 ```
 
 ```ts tab="TypeScript"
 const { data, error } = await marfa.PUT("/types/{id}", {
   params: { path: { id: "app.example.receipt" } },
-  body: definition,
+  body: { ...definition, revision },
 });
 ```
 
@@ -61,14 +63,15 @@ const { data, error } = await marfa.PUT("/types/{id}", {
 import Foundation
 import MarfaAPI
 
-let update = try JSONDecoder().decode(
+var update = try JSONDecoder().decode(
     Components.Schemas.TypeDefinitionUpdate.self, from: Data(contentsOf: receiptURL))
+update.revision = revision
 _ = try await api.replace(itemType: "app.example.receipt", with: update)
 ```
 
-**Send the `version` every time:** a replacement without one sets it back to 0. A type Marfa ships can't be replaced or deleted: `403 core_type_immutable`.
+**A replacement or delete without a `revision` is refused `400 missing_required_field`.** The CLI sends `--revision`, or else the file's `revision`, or else one it reads just before writing. If the type changed since, Marfa writes nothing, even with `force=true`, and answers `409 version_conflict`: read the type again and make your change over it. In Swift that is `MarfaError.versionConflict`, and its `currentRevision` is the type's revision now.
 
-**Send the `revision` you read, so you never undo another writer's change.** [Get a type](/reference/api/types/getType) answers it. Put it in the replacement's body, which the CLI sends from the file as it is, or a delete's query. If the type changed since, Marfa writes nothing, even with `force=true`, and answers `409 version_conflict`: read the type again and make your change over it. In Swift that is `MarfaError.versionConflict`, and its `currentRevision` is the type's revision now.
+**Send the `version` every time:** a replacement without one sets it back to 0. A type Marfa ships can't be replaced or deleted: `403 core_type_immutable`.
 
 **A replacement changes no item you already hold,** and a property you made required is checked the next time an item's properties are written. One that removes a [table](/build/tables) or column that holds rows, or changes the kind of a column that holds values, is refused `409 type_in_use`. Forcing a column to `item` [hides its text from some keys](/build/read-rows#text-in-a-column-changed-to-item) for a while. [Type definition](/catalog/type-definition#parent-and-inheritance) says what a subtype may not reshape.
 
@@ -78,7 +81,7 @@ _ = try await api.replace(itemType: "app.example.receipt", with: update)
 
 **Register the new type first,** as [Define a type](/build/define-a-type) shows, with the same parent so moved receipts stay file items. `expense.json` is `receipt.json` with a new `id` and one more field, `"paid": { "type": "boolean", "required": true }`.
 
-**Preview with `--dry-run`,** or `dry_run: true` over HTTP. It changes nothing and doesn't judge the items against the new type. It lists every item of exactly that type your key can see, in any state, the settings that name the type, and the keys and apps whose type map names it:
+**Preview with `--dry-run`,** or `dry_run: true` over HTTP. It changes nothing and doesn't judge the items against the new type. It lists every item of exactly that type your key can see, in any state, the settings that name the type, and the keys and apps whose type map names it, and gives a `confirm` value for the move:
 
 <Terminal>
 
@@ -92,6 +95,7 @@ would change these settings once every item has moved:
   view 01a1fc5e-d8a7-70d9-8adf-122160bfc116 query.types
 these keys and apps name the type and are left as they are:
   key 01a1fc5e-d8b4-747a-90ea-bb3084b857e5 Receipt reader
+to move only this, run it again with --confirm 3fed217d90daed45aad1ef51f96fcfd393bb93bba3aaf3d474027b914be9fc06
 ```
 
 </Terminal>
@@ -109,10 +113,11 @@ An app's key can't be widened: make a new key and revoke the old one. An app's g
 
 **Settle what the move can't change.** A folder or view needs write on `system.folder` or `system.view`. **A webhook can be changed only by the key or app that made it,** and a move by any other, the owner's included, is refused `409 type_move_blocked`. Move with its maker, or delete the webhook first: signed in as you, `marfa webhooks list` shows every webhook with its maker, and `marfa webhooks delete <webhook-id>` removes any, even one whose key was revoked. A [table](/build/tables) column's `type_constraints` still name the old type after a move, so row writes that reference moved items fail `400 validation_error`; edit those first.
 
-**Move the items.** Marfa checks each against the new type, as it checks any write, so send each property the new type requires in `properties`. Those values are merged into every item. An item in the bin moves too, and stays in the bin:
+**Move the items.** Marfa checks each against the new type, as it checks any write, so send each property the new type requires in `properties`. Those values are merged into every item. An item in the bin moves too, and stays in the bin. **Send the preview's `confirm`** so the move does only what you saw:
 
 ```bash tab="CLI" tab-group="client"
-marfa types move app.example.receipt app.example.expense --properties '{"paid":false}'
+marfa types move app.example.receipt app.example.expense --properties '{"paid":false}' \
+  --confirm 3fed217d90daed45aad1ef51f96fcfd393bb93bba3aaf3d474027b914be9fc06
 ```
 
 ```http tab="HTTP"
@@ -120,13 +125,13 @@ POST /types/app.example.receipt/move
 Authorization: Bearer $MARFA_API_KEY
 Content-Type: application/json
 
-{ "to": "app.example.expense", "properties": { "paid": false } }
+{ "to": "app.example.expense", "properties": { "paid": false }, "confirm": "<the preview's confirm>" }
 ```
 
 ```ts tab="TypeScript"
 const { data: job, error } = await marfa.POST("/types/{id}/move", {
   params: { path: { id: "app.example.receipt" } },
-  body: { to: "app.example.expense", properties: { paid: false } },
+  body: { to: "app.example.expense", properties: { paid: false }, confirm },
 });
 ```
 
@@ -140,7 +145,9 @@ let job = try await api.follow(moveJob: started.id)
 
 Over HTTP, Marfa answers `202` with a [bulk-action job](/reference/api/bulk-actions/getBulkActionJob); the CLI and Swift's `follow(moveJob:)` wait for it. Each moved item writes an `item.updated` [event](/build/events).
 
-**Read the job to its end before you delete anything.** Even a job that ends `completed` can leave items behind, and a job can also end `failed` or `canceled`. Check that `result.remaining` is `0`, `result.remaining_hidden` is `false` and `result.settings_rewritten` is `true`. Had you left out `properties`, the CLI would name each item the new type refused (`invalid_properties`: `paid` is missing), leave it where it is and exit `1`. An item whose [edge types](/build/edges) don't admit the new type is refused too (`edge_constraint_violation`). Both count in `errored`. Deal with them and run the move again: it moves what is left, then changes the settings.
+**If the items or settings that name the type changed since the preview, nothing moves:** `409 confirmation_stale`. Preview again. A confirmed move changes only the settings its preview listed, and leaves others in `result.settings_left`.
+
+**Read the job to its end before you delete anything.** Even a job that ends `completed` can leave items behind, and a job can also end `failed` or `canceled`. Check that `result.remaining` is `0`, `result.remaining_hidden` is `false` and `result.settings_rewritten` is `true`. Had you left out `properties`, the CLI would name each item the new type refused (`invalid_properties`: `paid` is missing), leave it where it is and exit `1`. An item whose [edge types](/build/edges) don't admit the new type is refused too (`edge_constraint_violation`). Both count in `errored`. Deal with them, then preview and move again: it moves what is left, then changes the settings.
 
 **Once every item has moved, Marfa changes the folders, views and webhooks that name the old type** to name the new one, a webhook's `type_filter` only when it is exactly the type, never a pattern. Until then, moved items drop out of folders and views that still name the old type. A folder keeps its files where they are.
 
@@ -153,17 +160,17 @@ A move, a preview included, is refused `409 type_move_blocked` when Marfa can't 
 Marfa deletes a type that **no item holds,** in any state, the bin included, that no folder, view, webhook or [table](/build/tables) column names, and that no type names as its parent.
 
 ```bash tab="CLI" tab-group="client"
-marfa types delete app.example.receipt
+marfa types delete app.example.receipt --revision "$revision"
 ```
 
 ```http tab="HTTP"
-DELETE /types/app.example.receipt
+DELETE /types/app.example.receipt?revision=<the revision you read>
 Authorization: Bearer $MARFA_API_KEY
 ```
 
 ```ts tab="TypeScript"
 await marfa.DELETE("/types/{id}", {
-  params: { path: { id: "app.example.receipt" } },
+  params: { path: { id: "app.example.receipt" }, query: { revision } },
 });
 ```
 
