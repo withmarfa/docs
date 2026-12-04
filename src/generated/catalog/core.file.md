@@ -17,6 +17,11 @@
 
 - `attached-to` runs from this file to the item it belongs to. When saving the file, `attached-to` names that item.
 
+**Transcripts**
+
+- What is said in a recording is a `core.file` holding WebVTT, with `mime_type` `text/vtt`.
+- `derived-from` runs from the transcript to its recording, a `core.file.audio`. A transcript with no recording is fine.
+
 ## Fields
 
 | Field            | Kind               | Description                                                                                               |
@@ -48,6 +53,18 @@
 ### core.file.audio [#core-file-audio]
 
 A recording, a music file or a voice memo.
+
+#### Guidance [#core-file-audio-guidance]
+
+**Use for**
+
+- A recording, a music file or a voice memo.
+
+**Transcript**
+
+- What is said is its own item, not a field here: a `core.file` holding WebVTT, with `mime_type` `text/vtt`, so each line keeps its time and a player can jump to it.
+- `derived-from` runs from the transcript to this recording. When saving the transcript, `derived-from` names the recording.
+- The transcript stays when the recording is deleted.
 
 | Setting                                          | Value               |
 | ------------------------------------------------ | ------------------- |
