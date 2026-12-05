@@ -1,0 +1,62 @@
+---
+title: Ask for a conflicted copy of an item
+sidebar_label: Ask for a conflicted copy
+description: Keep content that Marfa can't lay over an item as a conflicted copy beside it, so the person loses nothing and decides later.
+job: A builder keeps content the server refused to merge as a conflicted copy beside the original item.
+---
+
+An app can hold an edit that Marfa won't merge: the item's version now holds other content than the edit was made from ([Version fingerprints](/build/version-fingerprints)), or the snapshot it was made from is gone. Writing the edit over the item would undo what the app never saw. **Ask Marfa for a conflicted copy instead:** a new item that holds the edit, beside the original. You need a key that may read the original and write the copy's type.
+
+## Ask for the copy
+
+Send [Create an item](/reference/api/items/createItem) with `conflicted_copy_of`, the original's ID, and an **`id` you make for the copy**, a UUIDv7 in lowercase. Keep that `id` with the edit until Marfa answers.
+
+```http tab="HTTP" tab-group="client"
+POST /items
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{
+  "id": "01a2450b-ec2c-7a2b-b790-20c2a338b689",
+  "type": "core.note",
+  "conflicted_copy_of": "01a2450b-be71-746f-bf22-f8ef8cea83a3",
+  "properties": { "title": "Lisbon", "body": "Take the train from Porto, then the tram." }
+}
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.POST("/items", {
+  body: {
+    id: copyId,
+    type: "core.note",
+    conflicted_copy_of: originalId,
+    properties: { title: "Lisbon", body: "Take the train from Porto, then the tram." },
+  },
+});
+```
+
+Marfa answers `201` with the copy, at version 1. It writes all of this in one step, or none of it:
+
+- **The copy holds what you sent:** the `type`, `properties`, `tier`, `occurred_at` and any `tags`.
+- **It takes the original's source and tags,** and the tag `conflicted-copy`. It has no `source_id`.
+- **It takes the original's edges** where its type may hold them, and a `derived-from` edge to the original.
+
+The original stays as it is. The copy is also written when the original is in the bin.
+
+## Send it again after a lost answer
+
+**Send the same request with the same `id`.** Marfa answers `200` with the copy as it stands and `acknowledged: true`, and writes nothing, whatever properties the retry names. An edit made to the copy since is kept.
+
+## When the request is refused
+
+| Answer | When |
+| --- | --- |
+| `400 missing_required_field` | The request names no `id`. |
+| `400 validation_error` | The request names `source`, `source_id`, `version`, `mode`, `state` or `edges`, which a copy takes from the original or doesn't have. |
+| `404 item_not_found` | No item has the original's ID, or your key can't read it. |
+| `409 id_reused` | Another item holds the copy's `id`. |
+| `409 link_taken` | The copy's properties name, in the type's [link field](/catalog/type-definition#link-field), a value that another item holds. Keep the content and ask the person. |
+
+A link field value that the original holds is left off the copy, and no request is refused for it.
+
+[Sort out a conflicted copy](/use/conflicts) shows what a person does with one. The rules are in the contract's [versions](https://github.com/withmarfa/marfa/blob/main/conformance/spec/versions.md#a-conflicted-copy-a-client-asks-for) chapter.
