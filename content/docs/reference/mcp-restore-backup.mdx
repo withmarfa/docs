@@ -1,0 +1,63 @@
+---
+title: MCP backup restore tool
+description: How marfa_restore_backup restores a backup by name at /mcp/admin, with what its preview shows, what its confirmation holds to, and how a long restore answers.
+job: A developer looks up how an agent restores a backup with the marfa_restore_backup tool.
+---
+
+`marfa_restore_backup` restores one backup that `marfa_backups` lists, as [Restore a backup](/reference/api/export-and-restore/restoreBackup) does. [`/mcp/admin`](/reference/mcp-admin-tools) offers it to a credential that holds `backups.manage`. **A restore adds what the instance lacks and changes nothing it holds,** as [What a restore changes](/run/export-and-restore#what-a-restore-changes) says. The rules are in the contract's MCP chapter, under [Restoring a backup](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md#restoring-a-backup).
+
+## Arguments
+
+| Argument | What it holds |
+| --- | --- |
+| `instance_id` | Required. The instance that took the backup. |
+| `name` | Required. The backup's name. |
+| `allow_missing_files` | `true` restores without the files the backup folder lacks. `false` when left out. |
+| `confirm` | The token from the preview. Leave it out to preview. |
+
+## A recent sign-in
+
+Both calls need an app whose owner [signed in within 900 seconds](/run/sign-in-as-the-owner#confirm-its-you):
+
+- **An older sign-in** gets `insufficient_user_authentication`, with `details.max_age` `900`. The person signs in to the app's connection again, [as for settings](/reference/mcp-admin-tools#settings-that-need-a-recent-sign-in).
+- **A key** gets `app_sign_in_required`.
+
+## The preview
+
+A call without `confirm` restores nothing. It answers:
+
+| Field | What it holds |
+| --- | --- |
+| `created_at`, `written_by`, `size_bytes` | When the backup was taken, the release that took it, and its size. |
+| `holds` | How many of each kind of thing the backup holds. |
+| `from_this_instance` | Whether this instance took the backup. For another instance's backup, `previous_instance` describes that instance. |
+| `missing_files` | With a backup folder, the files the backup names that neither the instance nor the folder holds whole. `missing_files_left_out` counts those that didn't fit the answer. |
+| `adds` | That a restore only adds. |
+| `not_restored` | What no restore carries, which the person sets again afterward. |
+| `confirm`, `expires_at` | The token, and when its five minutes end. |
+
+**A backup with `missing_files` is refused `backup_files_missing`** unless the call sends `allow_missing_files: true`. Ask the person to put the files back in the backup folder, or to agree to restore without them, then preview again.
+
+## The confirmation
+
+Once the person agrees, the agent sends the same `instance_id`, `name` and `allow_missing_files` again with `confirm`. The answer holds `status: "restored"`, `restored: true` and the counts the API answers. `blobs_missing` names each file the restore left out: its item is restored without its bytes.
+
+The token is refused with `confirmation_stale`, and nothing is restored, when:
+
+- **The backup changed.** Another backup now sits under the same name. The answer holds a new preview.
+- **`allow_missing_files` changed,** or with it `true`, the files the folder lacks are no longer those the preview listed. The answer holds a new preview.
+- **The token belongs elsewhere:** another credential sends it, it came from another backup's preview, or five minutes have passed.
+
+With `allow_missing_files: true`, a file found damaged when it is read, or lost while the restore runs, is also left out and named in `blobs_missing`.
+
+A restore the API would refuse is refused with the same code. **A restore that fails leaves the token unspent,** so the same token restores once the cause is mended, within its five minutes.
+
+## A long restore
+
+The call waits 25 seconds. **A restore still running then answers `status: "running"`, and goes on even if the client ends the call.** Call again with the same arguments and token for the outcome:
+
+- **While it runs,** the answer is `running`. One token starts one restore, however many calls send it.
+- **Once it has restored,** the answer holds the counts, with `already_done: true`. The server keeps the counts until five minutes after the restore ends, or until the token expires if that is later.
+- **After the server restarts,** a spent token answers `already_done: true` without the counts, until the token expires.
+
+A restore that started within the token's five minutes finishes after they end.
