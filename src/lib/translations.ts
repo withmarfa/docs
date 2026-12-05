@@ -45,8 +45,4 @@ export const translations: Record<string, string> = {
   'Client Credentials(OAuth dialog)': 'Client credentials',
   'Device Authorization(OAuth dialog)': 'Device authorization',
   'Resource Owner Password Flow(OAuth dialog)': 'Resource owner password flow',
-
-  'Image Thumbnails(image zoom)(aria-label)': 'Image thumbnails',
-  'Zoom In(image zoom)(aria-label)': 'Zoom in',
-  'Zoom Out(image zoom)(aria-label)': 'Zoom out',
 };
