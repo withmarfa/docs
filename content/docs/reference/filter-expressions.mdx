@@ -1,0 +1,59 @@
+---
+title: Filter expressions
+description: How to write a filter, the text that selects items by their fields, with its fields, operators and values, how conditions join and group, and its limits.
+job: A builder looks up how to write a filter expression that a listing, a search, a view or a folder takes.
+---
+
+A **filter** is text that selects items by their fields, such as `properties.mime_type starts_with "image/"`. One grammar serves a [listing, a count and a search](/build/list-filter-search#filter-by-properties), a bulk action, a [saved view](/build/views), a [synced folder](/use/sync-a-folder), the [`marfa_find`](/reference/marfa-mcp-server#everyday-tools) tool and a [working copy](/build/write-in-a-working-copy). The rules are in the contract's [search and filters](https://github.com/withmarfa/marfa/blob/main/conformance/spec/search-and-filters.md#filter-grammar) chapter.
+
+## Conditions
+
+A condition is `<field> <operator> <value>`. `exists` and `not_exists` take no value.
+
+| Field | Tests |
+| --- | --- |
+| `properties.<name>` | One property. |
+| `properties.<field>.<member>` | One member of the objects in a list, with `eq` and `in` only. |
+| `id`, `type`, `state`, `tier`, `source`, `source_id`, `version`, `created_at`, `updated_at`, `occurred_at` | A field every item has. `type` names one type, without the types beneath it. |
+| `tags` | A whole tag, with `contains`, `in`, `exists` and `not_exists`. |
+| `status_group` | The group of an item's [status word](/catalog/field-kinds): `not_started`, `in_progress`, `completed` or `canceled`. |
+| `edge[<edge type>]` | The items with that edge to a given item. |
+| `backref[<edge type>]` | The items a given item points to by that edge. |
+| `part` | Whether an item is a [part](/build/edges) of another, such as an attached file: `true` or `false`. |
+
+The operators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts_with`, `in`, `exists` and `not_exists`, in lower case.
+
+A value is a string in double quotes, a number, `true` or `false`. For a property that is missing or `null`, use `not_exists`: Marfa refuses a comparison with `null`.
+
+**A list is compared member by member**: `properties.words eq "kitchen"` finds a list holding `kitchen`, and `properties.marks eq 5` one holding the number `5`, not the text `"5"`. With a string, `contains` and `starts_with` match inside one member; with a number or a boolean, `contains` means `eq`. `neq` finds a list with no such member, even an empty one. A range selects no list.
+
+## Joins and groups
+
+Conditions join with `AND` or with `OR`, in upper case. **One level never holds both.**
+
+Parentheses make a group, which counts as one condition of the filter around it. This finds the notes tagged `home` or `garden`:
+
+```text
+(tags contains "home" OR tags contains "garden") AND type eq "core.note"
+```
+
+A group holds conditions only, never another group. A parenthesis inside a quoted string is text.
+
+## A list of values
+
+`in` takes 1 to 50 values in square brackets, and never `null`:
+
+```text
+type in ["core.note", "core.task"] AND tags in ["home", "garden"]
+```
+
+It selects what `eq` selects for any one of the values, so every field that takes `eq` takes `in`. `tags` takes it too, and selects the items that carry any one of the tags.
+
+## Limits
+
+- **A filter holds at most 10 conditions.** A group adds none, and an `in` condition counts once, whatever the length of its list.
+- **A filter is at most 2,048 characters.**
+- **A folder refuses a `backref` condition,** inside a group too.
+- **A listing or a count refuses the query parameter `edge[<edge type>]` or `backref[<edge type>]` beside a filter whose conditions join with `OR`.** Put the filter's `OR` conditions in a group.
+
+A filter Marfa can't read is refused `400 validation_error`, with a message that names the position of the fault.
