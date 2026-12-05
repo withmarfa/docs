@@ -1,0 +1,43 @@
+---
+title: Version fingerprints
+description: How a fingerprint beside each version tells a write that the content under a version number is the content it read, also after a server is restored.
+job: A builder learns what a version's fingerprint is and when to send it with a write.
+kind: concept
+---
+
+A [version](/build/versions) is a counter, and a counter can repeat. A server restored from a backup, or from a copy of its data directory, goes back to earlier numbers and gives them out again to other content. **A fingerprint says what a version holds,** so a version and its fingerprint together name one state.
+
+## What a fingerprint is
+
+Marfa keeps a fingerprint beside every version of an item, an edge and a table row, and answers it as `fingerprint` beside `version`:
+
+```json
+{ "version": 1, "fingerprint": "1:8ec51953ff28dd5be1ef54df91c94776a3c4aeb714f670631d9ff69e0fb6360f" }
+```
+
+It is `1:` and the SHA-256 digest of the content the version counts. **Equal fingerprints mean equal content.** Compare one whole, and never read into it.
+
+- **An item's** covers its `type`, `tier`, `occurred_at`, `source_id` and `properties`. Tags, extensions, edges and state leave it alone, as they leave the version.
+- **An edge's** covers its type, both ends and its properties.
+- **A row's** covers its values.
+
+An item's snapshot in its [history](/build/versions#history) has the fingerprint the item had at that version.
+
+## When it is null
+
+**A fingerprint gives away the content it covers,** because short content can be guessed from it. Marfa answers one only to a key that may read all of that content, and `null` otherwise, such as for a row that holds an item your key can't read.
+
+After an upgrade from a release without fingerprints, Marfa works through the versions it already holds while it answers requests. A version it hasn't reached answers `null`. [Item summaries](/reference/api/items/listItemSummaries) never carry one.
+
+## Send it with a write
+
+Wherever a write names a `version`, it can name the `fingerprint` it read beside it. **Marfa then writes only if that version still holds that content.** If it holds other content:
+
+- **An update that would merge** is refused `409 ancestor_unavailable`, also at the current version. Read the item and make your change again.
+- **Any other write,** such as an exact update, a delete or a tag change, is refused `409 version_conflict`.
+
+A write that names no fingerprint is judged on its version alone. That is enough for a script. An app that holds content for a long time, such as one that works offline, sends the fingerprint, and can [keep content the server refused as a conflicted copy](/build/ask-for-a-conflicted-copy).
+
+A fingerprint in another form, or with no version beside it, is refused `400 validation_error`. Where the fingerprint you read is `null`, send the version alone.
+
+The rules, and the exact bytes a fingerprint is made from, are in the contract's [versions](https://github.com/withmarfa/marfa/blob/main/conformance/spec/versions.md#the-fingerprint-of-a-version) chapter.
