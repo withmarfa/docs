@@ -3,7 +3,7 @@ import { createOpenAPIPage } from 'fumadocs-openapi/ui';
 import { ResponseBody, ResponseExamples } from './response-codes';
 
 // The default operation layout's detail column is `flex-1` and grows without bound; this caps it at a readable width with the code rail on the right.
-// Slot order mirrors fumadocs-openapi 12.4.1's default, except the description sits under the heading; keep it in sync when bumping the package, since a new slot will not appear by itself.
+// Slot order mirrors fumadocs-openapi 12.6.11's default, except the description sits under the heading; keep it in sync when bumping the package, since a new slot will not appear by itself.
 function CentredLayout({ main, rail }: { main: ReactNode; rail: ReactNode }) {
   return (
     <div className="@container flex flex-col gap-y-4 @5xl:grid @5xl:grid-cols-[minmax(0,1fr)_minmax(0,680px)_minmax(0,1fr)] @5xl:items-start @5xl:gap-x-12">

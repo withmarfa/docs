@@ -1,11 +1,13 @@
 import { translations as base } from '@withmarfa/docs-kit';
 
-// A key is the label's English text followed by its context in parentheses, as in `.translations/keys.js` in each package (fumadocs-openapi 12.4.1); a value replaces the whole label. The OpenAPI anchors, such as `response-body`, are fixed in the package and do not follow it.
+// A key is the label's English text followed by its context in parentheses, as in `.translations/keys.json.js` in each package (fumadocs-openapi 12.6.11); a value replaces the whole label. The OpenAPI anchors, such as `response-body`, are fixed in the package and do not follow it.
 export const translations: Record<string, string> = {
   ...base,
 
   'Cookie Parameters(operation page)': 'Cookie parameters',
+  'Example Request(operation page)': 'Example request',
   'Example Requests(operation page)': 'Example requests',
+  'Example Response(operation page)': 'Example response',
   'Header Parameters(operation page)': 'Header parameters',
   'Path Parameters(operation page)': 'Path parameters',
   'Query Parameters(operation page)': 'Query parameters',
@@ -15,8 +17,6 @@ export const translations: Record<string, string> = {
   'Add Item(playground)': 'Add item',
   'Enter Property Name(playground)': 'Enter property name',
   'Enter Value(playground server select)': 'Enter value',
-  'Field Info(playground)': 'Field info',
-  'New Item(playground)': 'New item',
   'Property Name(playground)': 'Property name',
   'Remove Item(playground)(aria-label)': 'Remove item',
   'Request Failed(playground result display)': 'Request failed',
