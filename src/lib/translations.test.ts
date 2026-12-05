@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { translations as base } from '@withmarfa/docs-kit';
 import { translations } from './translations';
 
 const packages = [
@@ -14,7 +15,7 @@ async function packageKeys(): Promise<string[]> {
         (
           await import(
             /* @vite-ignore */ new URL(
-              `../../node_modules/${name}/.translations/keys.js`,
+              `../../node_modules/${name}/.translations/keys.json.js`,
               import.meta.url,
             ).href
           )
@@ -27,6 +28,8 @@ async function packageKeys(): Promise<string[]> {
 // A label with a later word that starts with a capital is in title case, unless
 // the word is a name: Markdown, GitHub, OpenID and the like.
 const NAMES_AND_TEXT = new Set([
+  'Failed to load the OpenID Connect configuration(OAuth dialog)',
+  'Loading the OpenID Connect configuration...(OAuth dialog)',
   'Check the server URL. If the API does not allow cross-origin requests from this site, a proxy is needed.(playground result display)',
   'Copied Markdown(page actions)',
   'Copy Markdown(page actions)',
@@ -59,9 +62,9 @@ describe('translations', () => {
     expect(missing).toEqual([]);
   });
 
-  it('names only labels that Fumadocs still has', async () => {
+  it("names only labels that Fumadocs still has, apart from the kit's", async () => {
     const keys = new Set(await packageKeys());
-    expect(Object.keys(translations).filter((key) => !keys.has(key))).toEqual([]);
+    expect(Object.keys(translations).filter((key) => !(key in base) && !keys.has(key))).toEqual([]);
   });
 
   it('gives sentence case: only the first word is capitalized', () => {

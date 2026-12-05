@@ -174,15 +174,19 @@ describe('the search rows', () => {
 
   // The page's MDX is a paragraph and `<Changelog />`, which has no text. Run the steps the site's build runs, up to the index.
   function indexOf(releases: Release[]) {
+    const position = (start: number, end: number) => ({
+      start: { line: 1, column: start + 1, offset: start },
+      end: { line: 1, column: end + 1, offset: end },
+    });
     const tree = {
       type: 'root',
       children: [
-        { type: 'paragraph', children: [{ type: 'text', value: 'Intro.' }] },
-        { type: 'mdxJsxFlowElement', name: 'Changelog', attributes: [], children: [] },
+        { type: 'paragraph', position: position(0, 6), children: [{ type: 'text', value: 'Intro.', position: position(0, 6) }] },
+        { type: 'mdxJsxFlowElement', name: 'Changelog', position: position(8, 21), attributes: [], children: [] },
       ],
     };
     remarkChangelogIndex(() => releases)()(tree);
-    const file = { data: {} as { structuredData?: { headings: { id: string; content: string }[]; contents: { heading: string; content: string }[] } } };
+    const file = { toString: () => 'Intro.\n\n<Changelog />', data: {} as { structuredData?: { headings: { id: string; content: string }[]; contents: { heading: string; content: string }[] } } };
     (remarkStructure as unknown as () => (tree: unknown, file: unknown) => void)()(tree, file);
     return file.data.structuredData!;
   }
