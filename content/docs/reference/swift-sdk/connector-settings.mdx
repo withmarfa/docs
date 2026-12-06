@@ -1,0 +1,66 @@
+---
+title: Connector settings in the Swift SDK
+sidebar_label: Connector settings
+headTitle: Swift SDK connector settings
+description: Read the settings of a plugin's connector, tell a secret's state, change values and secrets, and read what a refused change with a secret keeps.
+job: A Swift builder looks up how an app reads and changes a connector's settings and secrets.
+---
+
+A plugin's connector declares its settings, such as a feed address or a client ID, and the owner gives them values. [Give a connector its settings and secrets](/use/connector-settings) does it with the CLI. These `Server` calls from `MarfaAPI` need `connectors.manage`. A plugin that isn't installed throws `pluginNotFound`, and one with no connector `connectorNotFound` ([refusals](/reference/swift-sdk/connectors#refusals)).
+
+## Read the settings
+
+`connectorSettings(ofPlugin:)` returns a `ConnectorSettings`: `plugin`, `settings` in the order the connector declares them, and `missing`. **`missing` names each required setting with no value the instance can read and no default.** The connector doesn't run until each is set.
+
+| `ConnectorSetting` field | Type | Description |
+| --- | --- | --- |
+| `name`, `label` | `String` | The setting's name, and what to show the owner. |
+| `kind` | `Kind` | `.text`, `.number`, `.boolean`, `.choice(choices)` or `.other`. |
+| `isRequired`, `isSecret` | `Bool` | Whether the connector needs it, and whether it is a secret. |
+| `state` | `State` | What it holds. |
+
+**A secret's value and default are never read.** `state` says what a setting holds:
+
+| `State` | Means |
+| --- | --- |
+| `.plain(value:defaultValue:isSet:)` | A setting that isn't secret: the value set, or the default while `isSet` is `false`. |
+| `.secret(.set)` | A secret holds a value. |
+| `.secret(.unset)` | A secret holds none. |
+| `.secret(.unreadable)` | A secret holds a value the instance can't open, after a restore, a move or a lost settings key. **Ask the owner to set it again.** |
+
+## Change settings
+
+`changeConnectorSettings(_:ofPlugin:expecting:)` takes the changes by setting name and returns the settings after. **The instance stores every change or none.**
+
+| `ConnectorSettingChange` | Sends |
+| --- | --- |
+| `.text(_:)` | Text, 1 to 65,536 characters. |
+| `.secret(_:)` | Text for a setting whose `isSecret` is `true`. |
+| `.number(_:)` | An `Int`, or a `Double`. A `Double` that isn't finite throws `invalid` before any request. |
+| `.boolean(_:)` | `true` or `false`. |
+| `.remove` | Removes the value, so the setting takes its default again. |
+
+```swift
+import MarfaAPI
+
+let after = try await server.changeConnectorSettings(
+    ["google_client_id": .text(clientID), "google_client_secret": .secret(clientSecret)],
+    ofPlugin: "google-calendar", expecting: instanceID)
+```
+
+**Send a secret as `.secret(_:)`.** Printing, dumping or reflecting the change then shows `secret(<secret>)`, and a refusal keeps none of the server's words. A `.text(_:)` change sent to a secret setting is shown like any other text.
+
+The instance refuses with `validation` a setting the connector doesn't declare, a value that doesn't fit its kind, and a secret that starts or ends with a blank character, such as a pasted line break.
+
+## A refused change with a secret
+
+The instance or a redirect can echo a secret in its answer. **When the changes hold a `.secret(_:)`, the error thrown carries no text the server or a redirect wrote.** Its message is a fixed sentence. It keeps:
+
+- The case and the status.
+- A `code` only in the shape of a code, else `unknown`.
+- A request ID only in the server's shape.
+- For `validation`, only the `path` of each `server?.details` entry that names a setting you sent.
+
+A code or a request ID that holds a secret you sent is left out too. A change with no secret throws its errors unchanged.
+
+The rules are in the contract's [settings](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#a-connectors-settings) and [secrets](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#a-connectors-secrets) sections.

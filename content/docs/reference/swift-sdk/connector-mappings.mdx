@@ -1,0 +1,87 @@
+---
+title: Connector mappings in the Swift SDK
+sidebar_label: Connector mappings
+headTitle: Swift SDK connector mappings
+description: Read and save the mapping of a plugin's connector, count and ask for a rewrite of what it brought, and preview how a kind would land.
+job: A Swift builder looks up how an app reads, saves and previews a connector's mapping.
+---
+
+A connector's mapping is the owner's choice for each kind of record it brings: whether it comes in, the type and tier it lands as, and how its fields are filled. [Choose where a connector's records land](/use/map-a-connector) says what each choice does. These `Server` calls from `MarfaAPI` need `connectors.manage`, take `expecting:` on a write, and refuse as [Connectors](/reference/swift-sdk/connectors#refusals) lists.
+
+## Read a mapping
+
+`connectorMapping(ofPlugin:)` returns a `ConnectorMapping`. Until one is saved, each kind takes its default at version `0`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `version` | `Int` | The mapping's version, `0` until one is saved. A save names it. |
+| `kinds` | `[String: ConnectorMappingKind]` | Each kind's entry, by the kind's name. |
+| `rewrites` | `[ConnectorPendingRewrite]` | The [rewrites](#rewrite-what-it-brought) waiting on the connector. A save doesn't send them. |
+| `unknownMembers` | `JSONObject` | The mapping's members this build doesn't read. **Read only, and never sent.** |
+
+A `ConnectorMappingKind` holds the members of one kind's entry. Each is `nil` where the entry holds none.
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `enabled` | `Bool?` | Whether the kind comes in. |
+| `targetType` | `String?` | The type the kind lands as. |
+| `tier` | `ConnectorMappingTier?` | `.feed`, `.library` or `.other`. |
+| `statusOverrides` | `[String: String]?` | A status word of the kind's own type mapped to one of the target type. |
+| `fields` | `[String: ConnectorMappingField]?` | Each field of the target type: `.from(field)`, `.fixed(value)`, `.template(text)`, or `.other` for a form this build doesn't know. |
+| `tags` | `ConnectorMappingTags?` | `.marfa`, `.omit`, `.field(name)` or `.other`. Only on a kind that declares tags. |
+| `favorite` | `Bool?` | Whether the service's favorite becomes the `favorite` tag. Only on a kind that declares it. |
+| `ownerItems` | `Bool?` | Whether the connector may read, write and delete the owner's own items of the target type. Only on a kind whose direction is `both`. |
+| `unknownMembers` | `JSONObject` | The entry's members this build doesn't read, and a known member in a form it doesn't read. |
+
+## Save a mapping
+
+`saveConnectorMapping(_:ofPlugin:expecting:)` replaces the mapping and returns it as stored. **A save sends only `version` and `kinds`.** Each kind goes with its own `unknownMembers` whole, so a member this build doesn't know comes back unchanged. The mapping's `unknownMembers` and `rewrites` stay out.
+
+**A save is the whole mapping.** The instance gives a member left out its default, so edit the mapping you read and send it back, rather than build one. Saving changes no item: the connector applies the mapping to what it writes next.
+
+```swift
+import MarfaAPI
+
+var mapping = try await server.connectorMapping(ofPlugin: "rss")
+mapping.kinds["entry"]?.tier = .library
+do {
+    mapping = try await server.saveConnectorMapping(mapping, ofPlugin: "rss", expecting: instanceID)
+} catch let error as MarfaError {
+    guard case .mappingStale = error.connectorRefusal else { throw error }
+    // Read the mapping again, make the owner's change over it, and save that.
+}
+```
+
+**A save at a version that is no longer current throws `mappingStale(currentVersion:)`** and stores nothing. Another app saved in between: read the mapping again and make the change over it. A kind, field or value the types don't take throws `validation`, with each fault's `path` in `server?.details`.
+
+## Rewrite what it brought
+
+`rewriteConnectorItems(ofPlugin:kinds:dryRun:expecting:)` counts the connector's items that a rewrite would move onto each kind's target type. `kinds` limits it to those kinds, else every enabled kind. Items already on the target type aren't counted, and a kind that is off counts 0.
+
+With `dryRun: true` it stores nothing. With `false` it stores a request, which the connector reads from the mapping's `rewrites` and clears. It returns a `ConnectorRewrite`: `isDryRun`, `number` (the request's number, `nil` for a dry run), `version`, and `kinds`, each a `ConnectorRewriteCount` with `targetType` and `count`. [Rewrite a connector's records](/use/rewrite-connector-records) says what the connector does with it.
+
+A waiting `ConnectorPendingRewrite` holds `number`, `version`, `kinds`, `from` (each kind's types its items move from) and `requestedAt`.
+
+## Preview a kind
+
+The connector renders a preview on one of its items, so a preview waits until the connector runs. The instance keeps it for 10 minutes.
+
+| `Server` call | Does |
+| --- | --- |
+| `createMappingPreview(ofPlugin:kind:itemID:mapping:expecting:)` | Asks for `kind` rendered on the item `itemID`, under the draft entry `mapping`, or the mapping in force when `nil`. Returns the preview, pending. **With 20 previews waiting, it throws `previewsFull(limit:)`.** |
+| `mappingPreviews(ofPlugin:status:)` | The previews that haven't expired, oldest first, only those with `status` when given. A plugin holds at most 20, so there is one answer. |
+| `mappingPreview(id:ofPlugin:)` | One preview. Poll it for the answer. **Once it expires, it throws `previewNotFound`.** |
+
+A `ConnectorPreview` holds `id`, `kind`, `itemID`, `mapping` (the draft as a save would store it), `status` (`.pending`, `.ready`, `.failed` or `.other`), `result`, `error` (why the connector couldn't render it), `createdAt`, `expiresAt` and `answeredAt`.
+
+`result` is a `ConnectorPreviewResult` once `status` is `.ready`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `type` | `String` | The type the item would land as. |
+| `properties` | `JSONObject` | The fields it would land with, by the target type's field names, in the order the connector sent them. |
+| `title` | `String?` | The title it would show. |
+| `tags` | `[String]?` | The tags it would land with. |
+| `sourceItem` | `String?` | The ID of the item the connector rendered, or `nil` where it rendered from its service. |
+
+The rules are in the contract's [mapping](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#a-connectors-mapping), [rewrite](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#rewriting-existing-items) and [preview](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#mapping-previews) sections.
