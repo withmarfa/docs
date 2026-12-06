@@ -1,0 +1,101 @@
+---
+title: Connectors in the Swift SDK
+sidebar_label: Connectors
+headTitle: Swift SDK connectors
+description: Pause, run and schedule a plugin's connector, assign it to a connector host, manage hosts, read registrations and runs, and tell each refusal apart.
+job: A Swift builder looks up how an app controls a plugin's connector for the owner.
+---
+
+A plugin's connector runs on a [connector host](/use/install-a-connector-host), a machine that runs connectors. These `Server` calls from `MarfaAPI` are the owner's controls, the ones [Pause, resume or run a plugin's connector](/use/pause-or-run-a-connector) makes with the CLI. **Each needs `connectors.manage`,** except reading registrations: an app asks for it with `permissions: [.connectorsManage]` when it [signs in](/reference/swift-sdk/sign-in). Writes take `expecting:` as the other [server calls](/reference/swift-sdk#calls-on-the-server) do, and every call takes a `timeout:` of 20 seconds unless you set it.
+
+A plugin's name is lowercase words and numbers joined by hyphens, up to 64 characters. Any other name throws `invalid` before any request.
+
+## Control a connector
+
+| `Server` call | Does |
+| --- | --- |
+| `connectorControl(ofPlugin:)` | Reads the connector's controls. |
+| `pauseConnector(ofPlugin:expecting:)` | Pauses it, and drops a run the owner asked for. The connector stops itself, and the instance still takes its writes. |
+| `resumeConnector(ofPlugin:expecting:)` | Resumes it. |
+| `runConnectorNow(ofPlugin:expecting:)` | Asks it to run now. A paused connector throws `paused`. |
+| `setConnectorInterval(_:ofPlugin:expecting:)` | Sets the minutes between runs, in place of the plugin's own. **A number outside 5 to 1440 throws `invalid`** before any request. |
+| `clearConnectorInterval(ofPlugin:expecting:)` | Removes the owner's interval, so the plugin's own applies. |
+| `assignConnector(ofPlugin:toHost:expecting:)` | Assigns it to the host with that ID, or to none with `nil`. **Moving it revokes the key its former host minted.** |
+
+```swift
+import MarfaAPI
+
+let control = try await server.pauseConnector(ofPlugin: "rss", expecting: instanceID)
+// control.isPaused is true, and control.runRequestedAt is nil
+_ = try await server.resumeConnector(ofPlugin: "rss", expecting: instanceID)
+```
+
+Each call but `assignConnector` returns a `ConnectorControl`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `plugin`, `source` | `String` | The plugin and its connector's source. |
+| `host` | `String?` | The ID of the host the connector is assigned to. |
+| `registration` | `String?` | The ID of the registration the connector's current key made. |
+| `isPaused` | `Bool` | Whether the owner paused it. |
+| `runRequestedAt` | `Date?` | When the owner asked for a run now, until the connector reports that run. |
+| `mappingVersion` | `Int` | The [mapping](/reference/swift-sdk/connector-mappings)'s version, `0` until one is saved. |
+| `pendingRewrites`, `pendingPreviews` | `Int` | The rewrite requests and the mapping previews waiting on the connector. |
+| `runEveryMinutes` | `Int` | The interval in force. |
+| `runEveryMinutesDefault`, `runEveryMinutesSet` | `Int`, `Int?` | The plugin's interval, and the owner's or `nil`. |
+| `hostSandbox` | `ConnectorHostSandbox?` | The [sandbox](/use/connector-sandbox) the host last reported for the current key: `mode` (`.on`, `.off` or `.other`) and a `warning`. |
+
+`assignConnector` returns a `ConnectorAssignment`: `plugin`, `source`, `host`, and `keyMinted`, whether that host minted a key for the connector that still stands.
+
+## Manage connector hosts
+
+| `Server` call | Does |
+| --- | --- |
+| `connectorHosts()` | Every host, oldest first, with the connectors assigned to each. |
+| `connectorHost(id:)` | One host. |
+| `createConnectorHost(named:expecting:)` | Makes a host, and returns a `ConnectorHostLink`. A name empty once trimmed, or over 100 characters, throws `invalid` before any request. |
+| `createConnectorHostLink(id:expecting:)` | Makes a fresh link, to move the host to another machine. It ends the host's unredeemed link, and redeeming it revokes the host's key. |
+| `deleteConnectorHost(id:expecting:)` | Deletes the host and its link, revokes its key and every connector key it minted, and assigns its connectors to no host. |
+
+A `ConnectorHost` holds `id`, `name`, `createdAt`, `updatedAt`, `lastSeenAt`, `isLinked` (whether it holds a live key), `linkExpiresAt` (when its unredeemed link ends) and `connectors`. Each of those is an `AssignedConnector` with `plugin`, `version` and `keyMinted`.
+
+**A `ConnectorHostLink` holds the one-time `link` and `code`,** with the `host` and `expiresAt`, 15 minutes after it was made. They work once, and the instance never shows them again. **Printing, dumping or reflecting the value shows neither,** so show `link` to the owner yourself, who gives it to the [installer](/use/install-a-connector-host).
+
+`deleteConnectorHost` returns a `ConnectorHostRemoval`: the host's `id` and `name`, `revokedKeys` counting the keys revoked, and `unassigned`, the plugins whose connectors now have no host.
+
+## Read registrations and runs
+
+A registration is a connector process that registered under a key. These calls only read.
+
+| `Server` call | Does |
+| --- | --- |
+| `connectors()` | The registrations the sign-in can read, newest first: every one with `connectors.manage`, else its own. |
+| `connector(id:)` | One registration. Another key's, read without `connectors.manage`, throws `connectorNotFound`. |
+| `connectorRuns(id:after:limit:)` | A `ConnectorRunPage` of the registration's runs, newest first. `limit` is 1 to 200, or the server's default when `nil`. Another number throws `invalid` before any request. |
+
+A `Connector` holds `id`, `keyID`, `source`, `name`, `description`, `registeredAt`, `updatedAt`, `lastHeartbeatAt`, `readOnlyTypes`, `lastRun`, `holdExpiresAt`, `hostSandbox` and `problems`. **`problems` is a list of `ConnectorProblem`** (`key`, `message`) in the server's order, with each `key` kept byte for byte.
+
+A `ConnectorRun` holds `id`, `connectorID`, `outcome` (`.succeeded`, `.failed` or `.other`), `startedAt`, `finishedAt`, `summary`, `error` and `reportedAt`. Pass a page's `next` as `after` for the next page. **A page can be short, or empty, with more to follow:** stop only when `next` is `nil`.
+
+## Values this build doesn't know
+
+An open enum reads a value the server names and this build doesn't know as `.other`, holding the server's word. They are the sandbox `mode`, a run's `outcome`, a preview's `status`, a mapping's `tags` and `tier`, a setting's `kind` and a sign-in's `state`. A mapping keeps the members it doesn't read and sends them back ([Connector mappings](/reference/swift-sdk/connector-mappings#save-a-mapping)).
+
+## Refusals
+
+**`MarfaError.connectorRefusal` names the refusals an app tells apart** in the plugin, connector, host, mapping, preview, settings and sign-in calls, and is `nil` for every other error. A refusal any call can meet stays a [`MarfaError`](/reference/swift-sdk/errors) case: `validation`, `forbidden`, `instanceChanged` and `rateLimited`. A sign-in without `connectors.manage` throws `forbidden`, with `required_scope` in `server?.details`.
+
+| `ConnectorRefusal` | Means |
+| --- | --- |
+| `.pluginNotFound` | No plugin of that name is installed (404 `plugin_not_found`). |
+| `.pluginConnectorNotFound` | The plugin is installed, and its bundle has no connector (404 `plugin_connector_not_found`). The control, interval, mapping and preview calls answer it. |
+| `.connectorNotFound` | No registration has that ID, or the plugin has no connector to assign, set or sign in (404 `connector_not_found`). |
+| `.connectorHostNotFound` | No connector host has that ID (404 `connector_host_not_found`). |
+| `.mappingStale(currentVersion:)` | A mapping save named a version that is no longer current, and stored nothing (409 `connector_mapping_stale`). `currentVersion` is the version to read again at, or `nil`. |
+| `.paused` | The connector is paused, so it takes no run now (409 `connector_paused`). |
+| `.previewsFull(limit:)` | The plugin holds `limit` previews, all waiting (409 `connector_previews_full`). |
+| `.previewNotFound` | The plugin holds no preview with that ID, or it expired (404 `connector_preview_not_found`). |
+| `.signInNotDeclared(plugin:)` | The plugin's connector declares no sign-in (409 `connector_sign_in_not_declared`). |
+| `.signInSettingsMissing(settings:)` | A setting the sign-in needs holds no value the instance can read (409 `connector_sign_in_settings_missing`). `settings` names each. |
+
+The rules are in the contract's [plugins](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#pausing-and-running-a-connector) and [connectors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#reading-registrations) chapters.

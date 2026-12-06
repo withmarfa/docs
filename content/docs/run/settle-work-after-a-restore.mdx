@@ -1,0 +1,50 @@
+---
+title: Settle the work devices kept after a data directory restore
+sidebar_label: Settle work after a restore
+description: Send back, or drop, the changes each app and synced directory made after the moment of the copy you restored, without overwriting what the instance holds.
+job: An owner who restored a copy of the data directory sends or drops the work each device kept.
+kind: how-to
+---
+
+After you [restore a copy of the data directory](/run/restore-the-data-directory), **each device still holds the work the copy lost.** An app, a `marfa device` copy or a synced directory that wrote after the copy's moment finds that the server went back, and holds that work, blocked `server_restored`. Nothing goes back unasked: you may have restored the copy to undo it.
+
+## Find the held work
+
+**A device finds out only when it next talks to the server.** Until then, `marfa folders status` shows every file in step and `marfa device queue` lists the writes as accepted. For a directory, run a push first; it sends nothing, and the files then show `waiting` in `marfa folders status`:
+
+```bash
+marfa folders push ~/Documents/Home
+```
+
+`marfa device queue --db ~/Documents/Home/.marfa/core.sqlite` lists the held writes. An app with a working copy gives its own `--db` to the same commands.
+
+## Send the held work
+
+```bash
+marfa device release --reason server_restored --db ~/Documents/Home/.marfa/core.sqlite
+marfa folders push ~/Documents/Home
+```
+
+**A release overwrites nothing the instance holds, except an edge.** The device compares each item's content with the instance's, never its version number or time:
+
+- **The instance already holds your content:** nothing is sent.
+- **It holds the version you changed, perhaps with changes to other fields since:** your change goes on, and the other changes stay.
+- **It holds other content, or the item is in the bin:** your version becomes a [conflicted copy](/use/conflicts#a-change-kept-after-a-restore) beside the item, which stays as the instance holds it.
+
+**Tags and states come back only as you left them.** Each tag the instance lacks is added back, and none is removed, so a tag you removed since stays: remove it again. A move into or out of the bin, or an archive, goes back only if this device made it. **Nothing someone kept goes back to the bin:** an item taken out of the bin after your move stays out, with what lies beneath it.
+
+**An edge** someone changed since the restore is replaced by yours.
+
+**A read-only item,** such as one a connector brings, comes back only where you changed it on this device. **A table row** comes back as your writes left it, where the instance's row doesn't hold that already.
+
+**An item the instance lost comes back under the source it was made under,** with its natural key. If the device's key can't claim that source, its create stays blocked `credential_refused`, and the drain names the source it lacks; it goes on the first drain after the key claims it. If another item took its ID or natural key, the create stays held; a second release compares your work with that item.
+
+**A write someone overtook stays held.** If someone changes an item's state, an edge or a row after the device compared it, the release holds that write again, and `--reason server_restored` skips it. Find it with `marfa device queue` and compare it with the instance. To send it anyway, release it alone: `marfa device release <id> --db ~/Documents/Home/.marfa/core.sqlite`.
+
+## Or drop it
+
+**A withdrawn write is gone for good,** so note its change first. `marfa device withdraw <id> --db ~/Documents/Home/.marfa/core.sqlite` drops one write. The next push writes the file back as the instance holds it.
+
+**In a synced directory, a change that would become a conflicted copy stays held.** To keep it, copy its file out of the directory, withdraw the write, and bring the text back by hand.
+
+A restore from an archive or a backup only adds to what the server holds, and sets off none of this. [Work a device keeps after a server restore](/build/work-kept-after-a-restore) explains the rules and the few cases a release can't settle. The rules are in the [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#a-server-restored-to-an-earlier-point) chapter of the contract.

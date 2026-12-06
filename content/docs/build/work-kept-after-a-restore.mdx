@@ -1,0 +1,52 @@
+---
+title: Work a device keeps after a server restore
+sidebar_label: Work kept after a restore
+description: How a working copy finds what a restored server lost, and puts the person's work back without overwriting what the server holds.
+job: A builder learns how a device keeps and puts back the work a server restored to an earlier point lost.
+kind: concept
+---
+
+A server put back to an earlier copy of its data directory no longer holds what it took after that point, and gives its version numbers out again to other content. **The person's work is still in the working copy.** The device keeps it and puts it back, judging what the server holds by [fingerprint](/build/version-fingerprints), never by a version or a time alone. So a device works only with a server from Marfa 0.0.130 on, the first with fingerprints, and refuses an older one `server_too_old`.
+
+## What the device keeps
+
+For 30 days, a device keeps each write it sent, its **base** (the version and fingerprint it was made from) and the version and fingerprint the answer gave. Once a catch-up finds that the server went back, the copy expires, and the next hydration compares what the copy held:
+
+- **An item** is found where the server's item or its history holds the copy's version with the copy's fingerprint. A read-only item counts only where this device wrote to it.
+- **An edge** is found where the server holds it with the fingerprint this device's write got. **A row**, where the server's row shows what this device's writes left.
+- **Tags and states** carry no fingerprint, so they are compared by time.
+
+Everything not found is queued again, blocked `server_restored`, until a person releases or withdraws it ([Release or withdraw a blocked write](/build/release-or-withdraw-a-write)).
+
+## What a release sends for an item
+
+The device reads the item again just before it sends:
+
+| The server holds | The device sends |
+| --- | --- |
+| The copy's content, at any version | Nothing. The write is `accepted`, and the copy takes the server's item. |
+| The base, as its current version | One [update](/reference/api/items/updateItem) of the copy's fields, `version_match: exact`, naming the current version and fingerprint. |
+| The base in its history | One update naming the base, with no `conflict`. The server keeps changes since to other fields; a clash on one field makes a conflicted copy. |
+| Other content, or the item in the bin | A [conflicted copy](/build/ask-for-a-conflicted-copy) beside the item. The write is `conflicted`. |
+| No item | A create under the item's own ID, `mode: create_only`. |
+
+A `409` to either update ends in a conflicted copy too. A write with no base, such as one older than 30 days, goes as a copy.
+
+For example, a phone wrote version 2 of a note, and the server came back at version 1. Another app then wrote a different version 2. Version 2's fingerprint differs from the phone's, and version 1 is in the history, so the phone sends a merge on version 1.
+
+## Tags, states, edges and rows
+
+- **Tags** go back as one `add_tag` each. Recovery never removes a tag.
+- **A state** goes back only from this device's own change, as a [transition](/reference/api/items/transitionItem) naming `from`, the version and the fingerprint the server held when compared. A delete goes as a transition to `trashed`. Where someone took an item out of the bin after the person's delete, the device [trashes by name](/reference/api/items/trashNamedItems) only the item and what else the delete took that nobody took out since.
+- **An edge or a row** names the version and fingerprint the server held, or `version: 0` to put back a row the server lacks.
+
+A `409` keeps any of these blocked, with the server's state as its new base. Releasing by reason skips it; releasing that write alone sends it.
+
+## Limits
+
+- **An edge** another writer changed after the restore and before the comparison is replaced on release: the server keeps no history of edges.
+- **A clock set back** can make a tag or state compare wrongly.
+- **A synced directory makes no conflicted copy:** the write stays blocked.
+- **A server opening a copy from before 0.0.130** answers `null` for a fingerprint it hasn't computed yet. A write refused for that goes again at a later drain.
+
+The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#a-server-restored-to-an-earlier-point) chapter.

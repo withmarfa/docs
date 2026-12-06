@@ -1,0 +1,90 @@
+---
+title: Connector sign-in in the Swift SDK
+sidebar_label: Connector sign-in
+headTitle: Swift SDK connector sign-in
+description: Sign the owner in to the service of a plugin's connector, such as Google, from an app's sheet, and read how the sign-in ended.
+job: A Swift builder looks up how an app signs the owner in to a connector's service.
+---
+
+A connector that declares a sign-in, such as Google Calendar, gets its access through the owner's browser. The owner signs in at the service, and the instance keeps the refresh token as a secret setting. The client ID and secret must be [set first](/reference/swift-sdk/connector-settings), as [Give a plugin's connector access to your Google account](/use/connector-google-access) shows. These `Server` calls from `MarfaAPI` need `connectors.manage`.
+
+## Sign in from a sheet
+
+For an app signed in through [`Authorization`](/reference/swift-sdk/sign-in), `signInConnector` does the whole sign-in in the system's web authentication sheet. It starts the sign-in, opens the service's page, and returns a `ConnectorSignInOutcome` once the sign-in ends.
+
+**The app must register a custom-scheme redirect,** such as `com.example.shoebox:/signed-in`, as its `Authorization.Client` `redirect`. The call sends that redirect as the sign-in's return address, and the sheet ends when the browser comes back to it.
+
+```swift
+import AuthenticationServices
+import MarfaAPI
+import SwiftUI
+
+struct GoogleCalendarSignIn: View {
+    @Environment(\.webAuthenticationSession) private var session
+    let server: Server
+    @State private var signedIn = false
+
+    var body: some View {
+        Button("Sign In to Google") {
+            Task {
+                do {
+                    let outcome = try await server.signInConnector(ofPlugin: "google-calendar", using: session)
+                    signedIn = outcome.isSignedIn
+                } catch {
+                    // canceled: the owner closed the sheet. Otherwise show the error.
+                }
+            }
+        }
+    }
+}
+```
+
+| Form | Closes the sheet early |
+| --- | --- |
+| `signInConnector(ofPlugin:presentingFrom:prefersEphemeralWebBrowserSession:expecting:)` | **Early.** It reads the status every 2 seconds, and closes the sheet once the sign-in fails, expires or is replaced, or a read is refused for good, such as `404` or `403`. |
+| `signInConnector(ofPlugin:using:expecting:)` | **Never.** It takes SwiftUI's `webAuthenticationSession`, waits for the sheet to end, then reads the status. |
+
+The anchor form times out on the device's own clock. After the sign-in's lifetime plus 30 seconds, one more read decides the outcome. A read that fails for a moment, such as offline or a `5xx`, is tried again until then.
+
+## The outcome
+
+**A `ConnectorSignInOutcome` is decided from the instance's status, never from the address the sheet returns.**
+
+| Member | Description |
+| --- | --- |
+| `started` | The `ConnectorSignInStart` the call made. |
+| `status` | The `ConnectorSignInStatus` read that decided the outcome. |
+| `isReplaced` | A later sign-in, started elsewhere, replaced this one. |
+| `isSignedIn` | This sign-in stored the service's token. |
+
+The sheet calls throw:
+
+| Error | When |
+| --- | --- |
+| `appSignInRequired` | The `Server` was made from a key. Thrown before any request: [start the sign-in](#start-and-read-a-sign-in) and open its `url` instead. |
+| `invalid` | The app's sign-in has no custom-scheme redirect, thrown before any request, or the sheet itself failed. |
+| `signedOut` | The app is no longer signed in. Thrown before any request. |
+| `canceled` | The owner closed the sheet while the sign-in was pending, or the task was canceled. The anchor form closes the sheet on a cancel. The SwiftUI form returns at once, and the system may leave the sheet open. A sheet closed after the sign-in ended returns the outcome. |
+| Any other `MarfaError` | A status read refused for good, or the last read failed. |
+
+## Start and read a sign-in
+
+Any caller with `connectors.manage`, a key included, can run the sign-in step by step.
+
+| `Server` call | Does |
+| --- | --- |
+| `startConnectorSignIn(ofPlugin:returningTo:expecting:)` | Starts a sign-in and returns a `ConnectorSignInStart`: `id`, the service's `url` to open in the owner's browser, and `expiresAt`, ten minutes on. A later start replaces it. |
+| `connectorSignIn(ofPlugin:)` | Reads the latest sign-in's `ConnectorSignInStatus`. |
+
+**`returningTo` is where the browser goes once the token is stored,** with `signed_in` added to its query. It is a path, an address on the instance, or, for an app signed in through `Authorization`, its registered redirect exactly. Any other throws `validation`. With `nil`, the instance shows a page. A sign-in that fails always shows a page.
+
+A start throws `signInNotDeclared(plugin:)` for a connector with no sign-in, and `signInSettingsMissing(settings:)` while the client ID or secret holds no value the instance can read ([refusals](/reference/swift-sdk/connectors#refusals)).
+
+| `ConnectorSignInStatus` field | Description |
+| --- | --- |
+| `state` | `.notStarted`, `.pending`, `.signedIn`, `.failed`, `.expired` or `.other`. |
+| `reason` | Why it failed, such as `access_denied`, or `nil` unless it failed. |
+| `id`, `startedAt`, `expiresAt`, `endedAt` | The latest sign-in, each `nil` where none was started. Compare `id` with your start's to tell it from a later one. |
+| `refusedReason`, `refusedAt` | Why the service refused the stored sign-in when the connector asked for an access token, such as `invalid_grant`, until a new sign-in finishes. |
+
+The rules are in the contract's [sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#a-connectors-sign-in) section.
