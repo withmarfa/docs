@@ -1,0 +1,90 @@
+---
+title: Owner access in the Swift SDK
+sidebar_label: Owner access
+headTitle: Swift SDK owner access
+description: Look up the typed owner calls on the profile, sign-ins, passkeys, API keys and app grants, and tell their refusals apart.
+job: A Swift builder looks up the typed calls an owner's app makes on who can reach the instance.
+---
+
+An app that looks after its owner's Marfa makes these calls. They are `Server` calls from `MarfaAPI`, so `import MarfaAPI` beside `Marfa`. **Sign in with the [owner preset](/reference/swift-sdk/sign-in#sign-in)** to ask for every permission they need. [Instance care](/reference/swift-sdk/instance-care), [Backups, files and bulk actions](/reference/swift-sdk/instance-data) and [Webhooks](/reference/swift-sdk/webhooks) hold the other owner calls.
+
+## How owner calls work
+
+Each call is sent at once, never queued, and throws `noConnection` offline. It takes a `timeout:` of 20 seconds unless you set it. **Pass a write's `expecting:` the instance ID** the person saw: another instance throws `instanceChanged`. A value this build doesn't know, such as a new kind of sign-in, reads as `.other` with the server's name.
+
+## Refusals
+
+A refusal throws a `MarfaError`. **`error.ownerRefusal` gives the `OwnerRefusal` an app tells apart,** or `nil` for any other error.
+
+```swift
+import MarfaAPI
+
+do {
+    try await server.revoke(key: keyID, expecting: instanceID)
+} catch {
+    if error.ownerRefusal == .keyNotFound { removeRow(keyID) } else { show(error.message) }
+}
+```
+
+Any owner call can meet these:
+
+| `OwnerRefusal` | Means |
+| --- | --- |
+| `.restoreRunning` | The server is restoring a backup or an archive, so it takes no write now. |
+| `.writeContention` | Another write held the database too long. Nothing changed: ask again. |
+| `.storeUnavailable` | A file store didn't answer in time, or hasn't finished an earlier write. |
+| `.changedDuringCall` | What the call meant to change was taken, full or changed, and nothing was kept. Read it again and decide. |
+
+**Some refusals stay `MarfaError` cases,** and `ownerRefusal` is `nil` for them: `validation`, `forbidden` (its `server?.details` names the `required_scope`), `confirmationRequired` and `appSignInRequired` for a call that needs a [recent sign-in](/reference/swift-sdk/sign-in#confirm-its-you), `instanceChanged`, and `rateLimited` for a 429 from any call. A connector the server doesn't know reads through `error.connectorRefusal` as `connectorNotFound`. Each call below names the other refusals it throws.
+
+## Profile and avatar
+
+| `Server` call | Does |
+| --- | --- |
+| `ownerProfile()` | The `OwnerProfile` fields the credential can read: `name`, `username`, `email` and `avatar`. **Each field needs its own read permission,** and one the credential can't read is `nil`. |
+| `updateOwnerProfile(name:username:email:removingAvatar:expecting:)` | Changes the name, username or email, or removes the avatar, in one write, and returns the profile. `email: .clear` removes the email. Sending nothing to change throws `invalid`. Each field sent needs write permission. A username change needs no confirmation. |
+| `ownerAvatar()` | The `OwnerAvatar`, with its `data` and `format`. Throws `notFound` when the owner has none, and `decoding` for a body that isn't a PNG, JPEG or WebP image. |
+| `replaceOwnerAvatar(_:expecting:)` | Makes the image the avatar. A PNG, JPEG or WebP of at most `AvatarFormat.maximumBytes` (2 MiB). Anything else throws `invalid` and sends nothing. |
+
+## Sign-ins and passkeys
+
+A `SignIn` is a browser, an app or a key that can reach Marfa: its `kind` is `.browser`, `.app` or `.key`. **The sign-in calls need `sign_ins.manage`.**
+
+| `Server` call | Does |
+| --- | --- |
+| `signIns()` | Every sign-in. |
+| `rename(signIn:to:expecting:)` | Renames an app or a key. Throws `signInNotFound`. |
+| `end(signIn:revokingKeys:data:expecting:)` | Ends one sign-in at once, even this client's own. [App data](/reference/swift-sdk/app-data) covers `revokingKeys` and `data`. |
+| `endSignIns(ofKind:keeping:revokingKeys:data:expecting:)` | Ends every sign-in of a kind except those in `keeping`, one at a time. **Pass this client's own sign-in in `keeping` to stay signed in.** |
+| `ownerPasskeys()` | The owner's passkeys, oldest first. Needs the owner's browser session or `sign_ins.manage`. |
+| `rename(passkey:to:expecting:)`, `deleteOwnerPasskey(id:expecting:)` | Renames or deletes a passkey. A deleted passkey can't sign in again, and sign-ins it already made stay. Needs `sign_ins.manage`, or the owner's browser session signed in within fifteen minutes. Both throw `passkeyNotFound` when no passkey has that ID. |
+| `passkeyAddURL()` | The address where the owner adds a passkey in their browser. It carries no credential. |
+
+`endSignIns` reads the list first, so a sign-in made while it runs isn't ended. **A failure of one call, a rate limit included, doesn't stop the rest:** its `SignInsEnded` lists the IDs `ended` and each `failed` one with its error. A failure to read the list throws. `end` and `endSignIns` return what they did besides: `vendorsStillInUse`, for each namespace whose data they removed, names the clients that still used it.
+
+## API keys
+
+| `Server` call | Does |
+| --- | --- |
+| `createKey(_ NewAPIKey, expecting:)` | Makes a key and returns a `CreatedAPIKey`, with the `secret` shown only here. Needs `keys.mint` or `keys.manage`, and **a key holds at most what its maker does.** An empty `label` or `source` throws `invalid`. Throws `keySourceTaken(source:)` while another live key holds the `source`. |
+| `apiKeys()` | The keys the credential can see: every key with `keys.manage`, else those within its own reach. Needs `keys.mint` or `keys.manage`. |
+| `currentKey()` | The key that signs this client's calls. Any key reads itself. |
+| `update(key:_ APIKeyChanges, expecting:)` | Changes a key and keeps its secret. A member left `nil` stays as it is. **`narrowOnly: true` refuses a change that would widen the key.** A change that names nothing throws `invalid`. |
+| `revoke(key:expecting:)` | Revokes a key, which ends its event streams and queued bulk actions. |
+
+`update` and `revoke` throw `keyNotFound` for a key out of reach, revoked or expired. A `NewAPIKey` that names none of `permissions`, the five access maps and `sources` gets everything its maker holds. One that names any holds only what it names. `ownerKey: true` makes the key the owner's, so ending the maker's access doesn't end it. **Keep the secret in the keychain, never in a log:** printing a `CreatedAPIKey` shows only the key's ID. [Manage keys](/use/manage-keys) says what each permission allows.
+
+## App grants and vendors
+
+An `AppGrant` is an app's standing access, what the owner approved when it signed in: its `clientID`, `clientName`, `scopes`, `vendors` and `status`.
+
+| `Server` call | Does | Needs |
+| --- | --- | --- |
+| `appGrants()` | Every active grant. | `grants.manage` |
+| `narrow(grant:to:expecting:)` | Narrows the grant to `to`, and returns a `NarrowedGrant` with the `scopes` it holds now and the `revokedKeys` count. | `grants.manage` |
+| `appVendors()` | Each `app.<vendor>` namespace and who holds it. `clientID` is `nil` while the owner holds it. | The owner's browser session or `grants.manage` |
+| `give(vendor:to:expecting:)` | Gives a namespace to another client, for an app with a [new identity](/build/app-vendors). | The owner's browser session or a `grants.manage` key the owner made |
+
+**`narrow`'s `expecting:` is the scopes you read the grant with,** not an instance ID. When the grant holds other access by now, the server narrows nothing and throws `changedDuringCall`. A `to` wider than the grant throws `forbidden`. Tokens, refresh chains and keys the app made that reach beyond the new access end, so the app may need to sign in again. To disconnect an app or remove what it keeps, see [App data](/reference/swift-sdk/app-data).
+
+The rules are in the contract's [keys and sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md) chapter.

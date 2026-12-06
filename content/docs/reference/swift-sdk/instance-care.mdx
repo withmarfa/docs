@@ -1,0 +1,76 @@
+---
+title: Instance care in the Swift SDK
+sidebar_label: Instance care
+headTitle: Swift SDK instance care
+description: Look up the typed owner calls that read what needs attention, the metrics and the audit log, run housekeeping, update the server, change settings and link Marfa Cloud.
+job: A Swift builder looks up the typed calls an owner's app makes to look after the instance.
+---
+
+These are `Server` calls from `MarfaAPI`. They work as [owner calls](/reference/swift-sdk/owner-access#how-owner-calls-work) do, and `error.ownerRefusal` tells their [refusals](/reference/swift-sdk/owner-access#refusals) apart. `health(timeout:)` and `storageUsage()` are in the [calls on the server](/reference/swift-sdk#calls-on-the-server). [Check an instance's health](/run/check-health) says what an owner does with each answer.
+
+## Attention, metrics and the audit log
+
+| `Server` call | Does | Needs |
+| --- | --- | --- |
+| `attention()` | What needs the owner's attention, as `AttentionItem`s with a `kind`, a `reference`, a `title` and a `description`. **Empty when every check finished without a concern.** A check that fails or runs out of time is an item of kind `.unavailable`. | `instance.read` |
+| `metrics()` | The instance-wide counters, as `InstanceMetrics`. The counts include items outside the sign-in's reach. File and disk usage come from `storageUsage()`. | `instance.read` |
+| `auditLog(_ AuditFilter, after:limit:)` | One `AuditPage` of the [audit log](/use/audit-log), newest first. | `audit.read` |
+
+An `AuditFilter` narrows the log by `action`, `resourceType`, `resourceID`, `kind` (`.access`, `.data`, `.settings` or `.housekeeping`), `text` and `createdAfter` or `createdBefore`. **`text` matches entries that hold every word,** in any order, ignoring ASCII case. A `limit` outside 1 to 200, or a `text` over 200 characters, throws `invalid` before any request. Pass a page's `next` as `after`, and stop only when it is `nil`: a page can be short, or empty, with more to follow.
+
+## Housekeeping and the clock
+
+| `Server` call | Does | Needs |
+| --- | --- | --- |
+| `housekeepingJobs()` | Every `HousekeepingJob`, with its `interval`, `nextRunAt`, `runningSince` and its last run. | `instance.read` |
+| `runHousekeeping(_:expecting:)` | Runs the job now, waits for it to finish and returns a `HousekeepingRun`. **A run that failed still returns,** with `outcome` `.failed` and its `error`. Raise `timeout` for a job that takes long. | `instance.maintain` |
+| `confirmClock(expecting:)` | Takes the server's clock as right, which lets the jobs that delete old records run, and returns the time the server now trusts. | `instance.maintain` |
+
+`runHousekeeping` throws `housekeepingJobNotFound` for a name the instance doesn't run, and `housekeepingJobRunning` while that job, a backup, an adopt or a restore runs. A name that isn't lowercase letters, digits and hyphens, starting with a letter, throws `invalid` before any request.
+
+## Updates
+
+| `Server` call | Does | Needs |
+| --- | --- | --- |
+| `updateStatus()` | An `UpdateStatus`: the `release` the server runs, the `latest` it found, `isAvailable`, the `method` (`.server` or `.manual`), the `step` for a manual update, its `progress` and the `last` update's outcome. | `instance.read` |
+| `startUpdate(expecting:)` | Starts the update to the newest release, and returns the status as it begins. | `instance.maintain` |
+
+**The server swaps its programs and restarts, so calls fail for a while after `startUpdate`.** Read `updateStatus()` until `progress.state` is `.idle` and `last` names the outcome. `startUpdate` throws `updateNotReady` when no newer release was found or the check is off, and `updateUnavailable(release:step:)` for a server that can't update itself: `step` says what to do on its host. [Update from the server](/run/update-from-the-server) shows the same steps from the CLI.
+
+## Settings
+
+| `Server` call | Does | Needs |
+| --- | --- | --- |
+| `overview()` | An `InstanceOverview`: what the instance holds that the credential reaches, such as types, edge types, tags, views and folders with their counts, and what the credential may do. `truncated` counts what each list cut short left out. | None |
+| `config()` | The [settings](/run/settings), as an `InstanceConfig`. | `config.manage` |
+| `updateConfig(_ ConfigChange, expecting:)` | Changes the settings the change names, and returns them as stored. | `config.manage` |
+| `replaceConfig(_ ConfigChange, expecting:)` | Replaces every setting: **a setting the change leaves out goes back to its default.** | `config.manage` |
+| `settings()` | A `SettingsListing`: each stored setting with its `value`, `defaultValue`, `stored` value and `rule`, the rules across settings, and the settings only the environment sets. | `config.manage` or `instance.read` |
+
+```swift
+var change = ConfigChange()
+change.set(.trashRetentionDays, to: 60)
+change.clear(.name)
+let config = try await server.updateConfig(change, expecting: instanceID)
+```
+
+- **A `ConfigKey` names each setting with the type of its value,** such as `.trashRetentionDays` or `.signInAddress`. `config[key]` reads one, `nil` when it is unset. `otherSettings` holds the settings this build has no key for.
+- **A secret setting's value is never returned.** `secretsSet` names the secret settings that hold a value, and printing a `ConfigChange` shows no secret's value.
+- **A key with `needsRecentSignIn` needs the owner signed in within fifteen minutes.** A [`confirming`](/reference/swift-sdk/sign-in#confirm-its-you) server signs the owner in again by itself. A key throws `appSignInRequired`.
+- **A change to `sign_in_address` throws `signInAddressChangeUnconfirmed(consequences:)`** until `confirmsSignInAddressChange` is set. Show the owner the `consequences` first. `check(_:)` and `apply(_:expecting:)` on `Client` take the owner through [a change of address](/run/address) in steps.
+- **Send `enforcementRevision` back with a change to `enforcement`.** A change made on an older revision throws `versionConflict`, which `error.ownerRefusal` reads as `changedSinceRead(currentVersion:)`. A value the server refuses throws `validation`.
+- `clear(_:)` removes a setting, so the default applies. In `replaceConfig` it has no effect, because a setting not named is cleared already.
+
+## Marfa Cloud
+
+These link the instance to [Marfa Cloud](/run/marfa-cloud), and each needs `config.manage`.
+
+| `Server` call | Does |
+| --- | --- |
+| `cloudLink()` | Where the link stands, as a `CloudLink`. Its `state` is `.notLinked`, `.linking`, `.linked` or `.failed`. While linking, `approval` holds the `userCode` and `approvalURL` the owner approves on Marfa Cloud. |
+| `startCloudLink(signInAddress:confirmingSignInAddressChange:expecting:)` | Starts linking and returns the code to approve. `signInAddress: .move` moves the sign-in address to the Marfa Cloud one once linked, which needs `confirmingSignInAddressChange: true`. |
+| `unlinkCloud(confirmingSignInAddressChange:expecting:)` | Ends the link, or cancels one still linking, and tells Marfa Cloud. Returns whether Marfa Cloud was told. Where the sign-in address is the Marfa Cloud one, it moves back to the one before, which needs the same confirmation. |
+
+`startCloudLink` throws `cloudLinkExists` while a link is linking, linked or unreadable, `cloudUnavailable(reason:)` when Marfa Cloud can't be reached or didn't start the link, and `noPublicListener` for a server that runs with only its control socket. A move of the sign-in address that wasn't confirmed throws `signInAddressChangeUnconfirmed(consequences:)`.
+
+The rules are in the contract's [instance](https://github.com/withmarfa/marfa/blob/main/conformance/spec/instance.md), [housekeeping](https://github.com/withmarfa/marfa/blob/main/conformance/spec/housekeeping.md), [updates](https://github.com/withmarfa/marfa/blob/main/conformance/spec/updates.md) and [cloud](https://github.com/withmarfa/marfa/blob/main/conformance/spec/cloud.md) chapters.

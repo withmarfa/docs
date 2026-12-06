@@ -1,0 +1,42 @@
+---
+title: Live lists in the Swift SDK
+sidebar_label: Live lists
+headTitle: Swift SDK live lists
+description: Show a long list from a working copy that reads only the rows on screen and stays current as the copy changes.
+job: A Swift builder looks up how a long list on screen stays current while reading only the rows it shows.
+---
+
+**`LiveList` holds the ordered IDs that a filter and sort select, and reads a row only when a view asks for it,** with a margin of rows around it. Its cost follows the screen, not the list. Use it for a list that can grow long; a [`LiveQuery`](/reference/swift-sdk/updates#live-queries) reads every row of its answer.
+
+```swift
+@State private var files = LiveList(copy, filters: ListFilters(types: ["core.file"]))
+
+var body: some View {
+    List(0..<files.count, id: \.self) { index in
+        if let item = files.item(at: index) {
+            Text(item.title ?? "Untitled")
+        } else {
+            ProgressView()
+        }
+    }
+}
+```
+
+`LiveList(_:filters:sort:)` is an `@Observable` class: create it on the main actor. It reads the IDs at once and keeps them current until it is released.
+
+| Member | Holds or does |
+| --- | --- |
+| `count` | How many items the list selects. |
+| `id(at:)` | The ID at an index, or `nil` past the end. |
+| `item(at:)` | The row at an index, or `nil` before it is read or past the end. **A row not read yet is read,** with the rows around it, and the list changes when they arrive. |
+| `prefetch(_:)` | Tells the list which indices are on screen, so it reads their rows, and the rows around them, before the view asks. |
+| `filters`, `sort` | What it selects, and in what order. `nil` `sort` is the copy's own order. **Assigning either clears the list** and reads the IDs again. |
+| `completeness` | Whether the copy was whole when the IDs were read: `.partial` before the first read. |
+| `isLoading` | Whether the IDs are being read, for the first time or again. |
+| `error` | Why the last read failed, `nil` after one succeeds. **The IDs and rows stay those of the last good read,** and no row is read on demand while it is set. |
+| `connection` | The copy's [connection](/reference/swift-sdk/updates#the-connection), `.connecting` until the first update. |
+| `refresh()` | Reads now, and returns after a read that began after the call. |
+
+**On a copy update, the list reads the IDs again when any item was added, removed or changed,** because an edit can move an item or take it out of the filter. It reads again only the held rows the update names. After an update that asks to read everything, it reads the IDs and the rows around the screen again, and drops the rows it held.
+
+The list reads with `items.listIDs(_:sort:)` and `items.get(_:includingBin:)`, which [Items and views](/reference/swift-sdk/items#read-items) covers. An app with its own read model can call them itself.
