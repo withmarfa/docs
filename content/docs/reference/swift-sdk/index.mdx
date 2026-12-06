@@ -36,6 +36,8 @@ Each is sent at once, never queued, and **throws `noConnection` offline.** A `Se
 | --- | --- |
 | `instanceDescription()` | The `name`, `version`, `instanceId`, `contract` and `features`, read without the key. |
 | `health(timeout:)` | An `InstanceHealth`, needing no key: `status` and each component's. **With `instance.read`, also errors, backup detail and housekeeping.** A down instance returns `.down`. |
+| `claim(username:password:name:email:code:timeout:)` | [Claims a new instance](/reference/swift-sdk/claim) for its first owner, sending no credential. |
+| `listItems(_:sort:after:includeHidden:timeout:)`, `searchItems(_:filters:sort:after:limit:includeHidden:timeout:)` | [Lists and searches items](/reference/swift-sdk/server-reads) on the instance, past the copy's slice. |
 | `snapshots(ofItem:after:limit:)` | A page of an item's earlier versions, oldest first. |
 | `sources()`, `source(_:)`, `updateSource(_:name:mark:)` | The `ItemSource`s the key can see, and a rename. |
 | `itemStats(by:filters:)`, `itemCounts(of:_:)` | Counts of the items `ItemStatsFilters` select, grouped `.state`, `.type` or `.source`, and counts for up to 100 IDs. Two source codes that differ only in Unicode normalization stay apart. |
@@ -65,24 +67,23 @@ _ = try await api.check(itemType: entry)
 _ = try await api.register(itemType: entry)
 ```
 
-- **Types:** `check(itemType:)`, `register(itemType:)`, `replace(itemType:with:)`, `delete(itemType:force:revision:)`, `register(edgeType:)`, `edgeTypes()` and `delete(edgeType:force:)`.
+- **Types:** `check(itemType:)`, `register(itemType:)`, `replace(itemType:with:)` and `delete(itemType:force:revision:)`.
+- **Edge types are `Server` calls from `MarfaAPI`:** `edgeTypes()`, `register(edgeType:expecting:)` and `delete(edgeType:force:expecting:)`. A `NewEdgeType` registers under the credential's own namespace, and an ID already registered is refused with 409 `conflict` unless `evolveConstraints` widens it. The answer's `isNew` is `false` for a widened type. A delete throws `edgeTypeNotFound`, and `edgeTypeInUse` while edges of it exist, unless `force`, which leaves them naming it.
 - **Send the revision you read.** `replace(itemType:with:)` sends the definition's `revision`, and `delete(itemType:force:revision:)` takes it. Marfa refuses either without one: `400 missing_required_field`. `getType`, `listTypes` and the answer of a register or a replace give it. So does a working copy's `ItemType`, as `revision`, which is `nil` for a shipped type.
-- **Send a webhook's `version`** in `updateWebhook`.
 - **A stale revision or version throws `versionConflict`** and writes nothing, even with `force`. Its `currentRevision` or `currentVersion` is the server's now: read the type or webhook again and make the change over it.
 - **A call waits 30 seconds** for the answer to start, then throws `network`. `Client(server, timeout:)` changes it.
 - **A delete of a type something names** throws `server` with `type_in_use`.
 
 ### Owner operations
 
+**Typed `Server` calls make most of an owner's tasks:** [owner access](/reference/swift-sdk/owner-access), [instance care](/reference/swift-sdk/instance-care), [backups, files and bulk actions](/reference/swift-sdk/instance-data) and [webhooks](/reference/swift-sdk/webhooks). These two stay on `Client`:
+
 | Calls | Do | Needs |
 | --- | --- | --- |
-| `getConfig`, `updateConfig` | Read and change the [settings](/run/settings). `updateConfig` can name `X-Marfa-Instance-Id` in `headers:`. | `config.manage` |
 | `check(_ AddressChange)`, `apply(_:expecting:)` | Check a [change of address](/run/address), then make exactly that change. Show the check's `consequences` first. | `config.manage` |
-| `listAppGrants`, `narrowAppGrant` | List the apps the owner approved, or narrow one. To end one, see [an app's data](/reference/swift-sdk/app-data). | `grants.manage` |
-| `restoreBackup` | [Restore a backup](/run/back-up-and-restore). | `backups.manage` |
 | `changePassword(from:to:)` | Replace the owner's password once the current one proves right. Ends every browser sign-in of the owner, keeps keys and apps. | `sign_ins.manage` |
 
-The restore and address calls need a [recent sign-in](/reference/swift-sdk/sign-in#confirm-its-you). `changePassword(from:to:)` returns a `PasswordChangeOutcome`: `.changed`, `.currentPasswordWrong`, `.newPasswordRefused`, `.notPermitted(requiredScope:)` or `.tooManyAttempts(retryAfterSeconds:)`. **A wrong current password counts as an attempt at the owner's sign-in.** A failure with no answer to read throws a `MarfaError`, and the password may or may not have changed.
+The address calls need a [recent sign-in](/reference/swift-sdk/sign-in#confirm-its-you). `changePassword(from:to:)` returns a `PasswordChangeOutcome`: `.changed`, `.currentPasswordWrong`, `.newPasswordRefused`, `.notPermitted(requiredScope:)` or `.tooManyAttempts(retryAfterSeconds:)`. **A wrong current password counts as an attempt at the owner's sign-in.** A failure with no answer to read throws a `MarfaError`, and the password may or may not have changed.
 
 ### Move the items of a type
 

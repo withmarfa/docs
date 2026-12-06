@@ -1,0 +1,49 @@
+---
+title: Webhooks in the Swift SDK
+sidebar_label: Webhooks
+headTitle: Swift SDK webhooks
+description: Look up the typed calls that make, change and redeliver the webhooks Marfa sends, and read what a connector's inbound endpoints received.
+job: A Swift builder looks up the typed calls on the webhooks Marfa sends and receives.
+---
+
+These are `Server` calls from `MarfaAPI`. They work as [owner calls](/reference/swift-sdk/owner-access#how-owner-calls-work) do, and `error.ownerRefusal` tells their [refusals](/reference/swift-sdk/owner-access#refusals) apart. [Receive webhooks](/build/receive-webhooks) says how a receiver checks and handles what Marfa sends.
+
+## Webhooks Marfa sends
+
+A `Webhook` sends its `events` to its `url`, for items of `typeFilter` and its subtypes, or every type when that is `nil`. It holds `isActive`, its `version` and its `maker`, the key or app that made it. **A key or app reads and changes only its own,** unless it also holds `keys.manage`.
+
+| `Server` call | Does |
+| --- | --- |
+| `webhooks()`, `webhook(id:)` | The webhooks the credential can read, or one. |
+| `createWebhook(url:events:typeFilter:secret:expecting:)` | Makes a webhook and returns a `CreatedWebhook` with its signing `secret`. Needs `webhooks.manage`. |
+| `updateWebhook(id:version:url:events:typeFilter:isActive:expecting:)` | Changes a webhook. A member left `nil` keeps its value, and `typeFilter: .clear` sends every type. |
+| `replaceWebhookSecret(id:secret:version:expecting:)` | Replaces the signing secret and returns the new one. What the webhook sends from now on, retries included, uses it. |
+| `deleteWebhook(id:expecting:)` | Deletes a webhook and its pending deliveries. |
+| `webhookDeliveries(id:after:limit:)` | A page of `WebhookDelivery`s, newest first, without their payloads. `limit` is 1 to 200. |
+| `redeliver(delivery:ofWebhook:expecting:)` | Queues a failed delivery again at the webhook's current URL. |
+
+- **A `secret` is at least 32 characters.** Leave it out and the server makes one. A webhook with no events, or a shorter secret, throws `invalid` and sends nothing.
+- **The server shows the secret only when it makes or replaces one.** Keep it where the receiver can read it, never in a log: printing a `CreatedWebhook` shows only the webhook's ID.
+- **Send the `version` you last read.** A webhook changed since throws `changedSinceRead(currentVersion:)`, and nothing is written: read it again at `currentVersion`.
+- `createWebhook` throws `privateAddressRefused` for an address that isn't public. The owner can allow one with the `allow_private_addresses` setting, which needs a [recent sign-in](/reference/swift-sdk/sign-in#confirm-its-you). It throws `webhookCap(cap:)` when the key or app already holds the most webhooks it may.
+- `webhook(id:)` and `deleteWebhook(id:expecting:)` throw `webhookNotFound`.
+- `redeliver` throws `redeliveryRefused(reason:)` for a delivery that can't be sent again. The reason is `.webhookInactive`, `.credentialUnavailable`, `.deliveryNotFailed`, `.deliveryExpired` or `.backlogFull`.
+
+A `WebhookEvent` is `.itemCreated`, `.itemUpdated`, `.itemTrashed`, `.itemRestored`, `.itemPurged`, `.itemStateChanged`, `.metadataChanged`, `.rowsChanged`, `.edgeCreated`, `.edgeUpdated`, `.edgeDeleted` or `.attentionRaised`. The [event types](/catalog/events) say what each carries.
+
+## A connector's inbound endpoints
+
+An `InboundEndpoint` is an address where a service posts to a connector without a credential. **Its `path` is the credential:** it is whole only in the answer that created the endpoint, and later ends in its last four characters. Printing an endpoint shows no `path`.
+
+| `Server` call | Does |
+| --- | --- |
+| `createInboundEndpoint(connector:label:duplicateHeader:expecting:)` | Makes an endpoint and returns it with its whole `path`. **Only the connector's own key can make one;** the owner's key throws `forbidden`. |
+| `inboundEndpoints(connector:)` | The connector's endpoints, retired ones included. |
+| `retire(inboundEndpoint:ofConnector:expecting:)` | Retires an endpoint, so it takes no more requests. |
+| `inboundDeliveries(connector:state:endpointID:after:limit:)` | A page of `InboundDelivery`s, oldest first, without their bodies. With no `state`, only those not yet handled: `.handled` or `.any` widens it. `limit` is 1 to 200. |
+| `inboundDeliveryBody(connector:delivery:)` | A delivery's body exactly as it arrived. |
+| `markInboundDeliveriesHandled(connector:ids:outcome:expecting:)` | Marks 1 to 200 deliveries handled with an `outcome` of `.processed`, `.duplicate` or `.rejected`, and returns them in the order named. **The first mark stands:** a delivery marked again comes back unchanged. |
+
+`label` is 1 to 200 characters, and `duplicateHeader` names the header whose value identifies a delivery. Either one malformed throws `invalid` and sends nothing. A delivery's `duplicateOf` names the earliest kept delivery with the same value. `createInboundEndpoint` throws `connectorNotFound`, read through `error.connectorRefusal`, `retire` throws `endpointNotFound`, and `inboundDeliveryBody` throws `deliveryNotFound`.
+
+The rules are in the contract's [events](https://github.com/withmarfa/marfa/blob/main/conformance/spec/events.md) and [inbound webhooks](https://github.com/withmarfa/marfa/blob/main/conformance/spec/inbound-webhooks.md) chapters.

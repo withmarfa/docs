@@ -1,0 +1,33 @@
+---
+title: Read items from the server in the Swift SDK
+sidebar_label: Server reads
+headTitle: Swift SDK server reads
+description: List and search items on the instance itself, for types outside the copy, hidden types, or before the first hydration has finished.
+job: A Swift builder looks up how an app lists and searches items on the server, past its working copy.
+---
+
+A working copy answers from what it holds. **`Server.listItems` and `Server.searchItems` ask the instance itself:** for types outside the copy's slice, the hidden ones, or before the first [hydration](/reference/swift-sdk/working-copy#fill-the-copy) has finished. Each is sent at once, never queued, and throws `noConnection` offline. [Items and views](/reference/swift-sdk/items#read-items) covers the copy's own reads.
+
+```swift
+var cursor: String?
+repeat {
+    let page = try await server.listItems(ListFilters(types: ["core.file"]), after: cursor)
+    show(page.items)
+    cursor = page.next
+} while cursor != nil
+```
+
+| `Server` call | Answers |
+| --- | --- |
+| `listItems(_ ListFilters, sort:after:includeHidden:timeout:)` | A `ServerItemPage` of `items`. Without `filters.limit` the server returns 50. |
+| `searchItems(_ text, filters:sort:after:limit:includeHidden:timeout:)` | A `ServerSearchPage` of `hits`, best match first unless `sort` names a field. `limit` is 1 to 100, and 20 when `nil`. |
+
+- **`filters` and `sort` mean what they do for a copy's list,** and the server decides what it takes. It throws `validation` for a filter, sort or cursor it refuses, and `forbidden` for a type the key may not read.
+- **Pass a page's `next` as `after`, and stop only when it is `nil`.** A page can be short, or empty, with more to follow.
+- **`filters.offset` throws `invalid` before any request,** because the server pages by cursor.
+- **Without `includeHidden`, `system.*` and `app.*` items are left out,** unless `filters.types` names one.
+- **An item's `title` and `body` are `nil`,** because only a copy applies a type's display hints. Each item comes with its tags.
+- **A search never matches the bin.** It throws `validation` for an empty `text`, one over 500 characters or one with more than 16 words.
+- **A hit on a table row has `row` set,** with the row's `table`, `id` and the `column` the snippet is drawn from. Its `item` is the row's item. A copy's search never sets `row`.
+
+The rules are in the contract's [search and filters](https://github.com/withmarfa/marfa/blob/main/conformance/spec/search-and-filters.md) chapter, and [List, filter and search items](/build/list-filter-search) shows the same reads over HTTP.

@@ -1,0 +1,78 @@
+---
+title: Backups, files and bulk actions in the Swift SDK
+sidebar_label: Backups, files and bulk actions
+headTitle: Swift SDK backups, files and bulk actions
+description: Look up the typed owner calls that back up, export and restore an instance, share and manage its files, act on many items at once and empty the bin.
+job: A Swift builder looks up the typed calls an owner's app makes on all of the instance's data.
+---
+
+These are `Server` calls from `MarfaAPI`. They work as [owner calls](/reference/swift-sdk/owner-access#how-owner-calls-work) do, and `error.ownerRefusal` tells their [refusals](/reference/swift-sdk/owner-access#refusals) apart.
+
+## Backups
+
+[Back up and restore](/run/back-up-and-restore) says where backups go and what a restore brings back. **Each backup call needs `backups.manage`.**
+
+| `Server` call | Does |
+| --- | --- |
+| `backups()` | The backups in the backup folder or object store, newest first, as `BackupSummary`s with a `name`, `instanceID`, `createdAt` and `size`. A backup's `instanceID` can name the instance this one replaced. |
+| `runBackup(expecting:timeout:)` | Takes a backup now, whether or not anything changed, and returns a `BackupRun`. `timeout` defaults to 600 seconds: raise it for a large instance. |
+| `adoptBackupFolder(expecting:)` | Starts afresh on a disk that replaced the backup folder's disk, where the folder holds no marker for this instance. Forgets the backups and file copies of the old disk. |
+| `restoreBackup(_:allowMissingFiles:expecting:timeout:)` | Restores a backup into this instance while other writes wait, and returns a `RestoreReport`. `timeout` defaults to 1,800 seconds. |
+
+`runBackup` throws `noBackupDestination` when the instance has nowhere to put backups, `storeUnavailable`, `entryUnrestorable(entry:)` for an item or edge a restore couldn't read back, and `housekeepingJobRunning` while a backup is under way.
+
+**A restore needs the owner signed in within fifteen minutes.** A [`confirming`](/reference/swift-sdk/sign-in#confirm-its-you) server signs the owner in again by itself. Any other throws `confirmationRequired`, and nothing was restored. A server reached with an API key throws `appSignInRequired`. `restoreBackup` also needs the permissions that adding settings, connectors and types need. It throws `backupNotFound`, `backupFilesMissing(blobs:)` and `backupPartsMissing(parts:)`. **With `allowMissingFiles`, a backup whose files are absent restores without them,** named in the report's `blobsMissing`.
+
+## Archives
+
+| `Server` call | Does |
+| --- | --- |
+| `exportArchive(to:format:filter:includingFiles:timeout:)` | Writes an export to a file you name, and returns how many bytes it holds. |
+| `restoreArchive(from:expecting:timeout:)` | Restores the archive in a file into this instance while other writes wait, and returns a `RestoreReport`. |
+
+- **`format`** is `.archive`, a tar file holding the items, their edges and, unless `includingFiles` is `false`, the files, which a restore reads. `.ndjson` writes one JSON line for each item or edge, with no files.
+- **`filter`** is an `ArchiveFilter` of `type`, `state`, `source`, `occurredAfter` and `occurredBefore`. With no `state` it holds everything except the bin; `.any` includes the bin.
+- **A dropped connection leaves the file as it was** and throws `network`: the export is moved into place only once all of it has arrived. An archive that ends before its tar trailer counts as dropped.
+- **`timeout` limits the time between bytes,** 120 seconds unless you set it.
+- `exportArchive` throws `enforcementUnreadable` when the enforcement settings don't read, and `entryUnrestorable(entry:)`, for an archive.
+- `restoreArchive` sends the file without reading it into memory, and asks for a recent sign-in as `restoreBackup` does. It throws `linkTaken` when two items of a restored type share a `link_field` value, `sourceHeld(plugin:keyID:)` while a plugin's connector or a live key holds a source, and `storeUnavailable`.
+
+**A `RestoreReport` counts what the restore wrote and skipped.** A count the server leaves out reads as zero. `notRestored` lists what the owner sets up again because an archive never carries it, and `secretsToSet` and `connectorSecretsToSet` name the secrets to set again. [Export and restore an archive](/run/export-and-restore) has the steps.
+
+## Files
+
+A file's bytes are a blob, named by its hash. [Files](/reference/swift-sdk/files) covers the files a copy holds.
+
+| `Server` call | Does | Needs |
+| --- | --- | --- |
+| `blobLink(_:lifetime:)` | A `BlobLink` whose `url` serves the file's bytes with no credential until `expiresAt`. An hour when `lifetime` is `nil`, and at most seven days. | Read on an item that references it |
+| `blobCopies(_:)` | The stores that hold a copy of the file, as `BlobCopy`s. | |
+| `deleteBlobCopy(_:in:expecting:)` | Deletes one store's copy of the file. | `blobs.manage` |
+| `blobStores()` | Every store the instance has attached, detached ones included, and `minCopies`, the fewest copies it keeps of a file. | `instance.read` |
+| `blobOrphans()` | The files nothing refers to, oldest first, as the last `blob-orphans` run found them. | `instance.read` |
+
+**A link keeps working for its whole lifetime, even when the credential that asked for it is revoked,** so share it only as far as the file may go. Printing a `BlobLink` shows no address. `blobLink` throws `blobNotFound` when no file has the hash or nothing the credential can read refers to it. `deleteBlobCopy` throws `blobNotFound`, `blobCopyNotFound`, `copiesBelowMinimum` where fewer live copies than `minCopies` would stay, `copyHeldByBackup` and `storeUnavailable`.
+
+## Bulk actions
+
+A `BulkAction` is what to do to each matched item: `.transition(to:)` (`.active`, `.archived` or `.trashed`), `.purge(confirmed:expectedIDs:)`, `.updateTags(add:remove:)`, `.updateTier(_:)`, `.updateProperties(_:)` or `.updateOccurredAt(_:)`. A `BulkFilter` matches by `type`, `state`, `source`, `tier`, `tags`, `occurredAfter`, `occurredBefore` and a [filter `expression`](/reference/filter-expressions). **With nothing set, it matches every item the credential can write.**
+
+| `Server` call | Does |
+| --- | --- |
+| `previewBulkAction(_:matching:maxItems:expecting:)` | What the action would match and do, as a `BulkActionResult` with `isDryRun` and the matched `ids`. Changes nothing. Needs write on the matched items. |
+| `startBulkAction(_:matching:maxItems:enableFanout:idempotencyKey:expecting:)` | Queues the action for every item the filter matches now, and returns the `BulkJob` as it begins. |
+| `bulkJob(_:)` | The job's `status` and counts, and its `result` once it has finished. |
+| `finishedBulkJob(_:pollingEvery:)` | Reads the job every second, or every `pollingEvery`, until it completed, failed or was canceled. **Canceling the task throws `canceled`, and the job goes on.** |
+| `cancelBulkJob(_:expecting:)` | Cancels a job. **Items it already processed stay processed,** and a job that already finished is left as it is. |
+
+- **More items than `maxItems` throws `bulkCapExceeded(cap:)`,** 10,000 when `maxItems` is `nil`, and nothing is done.
+- **A purge that isn't `confirmed` throws `purgeNotConfirmed`,** except in a preview. `expectedIDs` limits it to the items both listed and matched.
+- **`idempotencyKey` makes a repeat of the same request return the first job.** A key first used for another request throws `idempotencyKeyReused`.
+- `enableFanout` sends the changes to outbound [webhooks](/reference/swift-sdk/webhooks) too.
+- `bulkJob` and `cancelBulkJob` throw `bulkJobNotFound`.
+
+## Empty the bin
+
+`emptyTrash(after:expecting:)` deletes up to 200 items from [the bin](/build/the-bin) for good, and needs `items.purge`. Call it again with the page's `next` as `after`. **An item whose state or version changed meanwhile stays** and is named in `failures`. Where a failure's `outcomeIsUnknown` is `true`, read the item before deleting it again. `next` is `nil` once the whole bin was tried, which doesn't mean it is empty.
+
+The rules are in the contract's [archive](https://github.com/withmarfa/marfa/blob/main/conformance/spec/archive.md), [blobs](https://github.com/withmarfa/marfa/blob/main/conformance/spec/blobs.md) and [items](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md) chapters.

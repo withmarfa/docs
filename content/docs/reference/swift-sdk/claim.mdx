@@ -1,0 +1,45 @@
+---
+title: Claim an instance in the Swift SDK
+sidebar_label: Claim
+headTitle: Swift SDK claim
+description: Create the first owner of a new instance from an app, with the setup code its host logs, and tell each refusal apart.
+job: A Swift builder looks up how an app claims a new instance for its first owner.
+---
+
+A new instance has no owner until someone claims it with the setup code its host logs. **`Server.claim` creates the owner** and returns a `ClaimedOwner`. The owner then [signs the app in](/reference/swift-sdk/sign-in) as usual. [Install Marfa](/run/install) shows how an owner claims one in a browser.
+
+```swift
+import Marfa
+
+let server = try Server(url: serverURL, key: "")
+let owner = try await server.claim(
+    username: "rowan", password: password, name: "Rowan", code: setupCode)
+```
+
+`claim(username:password:name:email:code:timeout:)` sends no credential, whatever the `Server` was made from, and no `Origin`, so the server sets no browser session. **It neither logs nor keeps `password`.**
+
+| Parameter | Takes |
+| --- | --- |
+| `username` | 1 to 64 letters `a` to `z`, numbers, dots, dashes and underscores. The server stores it trimmed and in lowercase. |
+| `password` | The owner's password. |
+| `name` | The display name. None, or a blank one, gives the owner their username. |
+| `email` | An address that plays no part in signing in. None sets none. |
+| `code` | The setup code: 25 characters in five groups. |
+
+`ClaimedOwner` holds the `id`, `username`, `email`, `name` and `createdAt` the server stored.
+
+## Refusals
+
+**`error.ownerClaimRefusal` gives the `OwnerClaimRefusal`,** or `nil` for any other error. No refusal creates an owner. Read it only on a claim's error, because a 429 from any call gives `.rateLimited`.
+
+| `OwnerClaimRefusal` | Means | The app |
+| --- | --- | --- |
+| `.setupCodeRefused` | The code is wrong, spent, replaced by a newer one or expired (401 `setup_proof_invalid`). Only the newest code works. | Asks for a new code: [I lost the setup code](/run/troubleshooting/start-and-claim#i-lost-the-setup-code). |
+| `.alreadyClaimed` | The instance has an owner already, whatever the code (409 `owner_exists`). | Signs in instead. |
+| `.invalidDetails([FieldMessage])` | The details break the server's rules, with a message for each `field`: `.username`, `.password`, `.name`, `.email` or `.other` (400 `validation_error`). | Shows each message beside its field. |
+| `.rateLimited(retryAfterSeconds:)` | Too many setup codes were tried from this address (429). | Waits `retryAfterSeconds`, where the server says. |
+| `.needsSignInAddress` | The claim came from off the instance's machine, and the instance has no sign-in address (403 `forbidden`). | Claims from the server's own machine, or has the host set `MARFA_CLAIM_ADDRESS` first. |
+
+**A connection lost after the request left throws `network`,** and the owner may or may not exist. Read `health()`'s `claimed`, then sign in, rather than claim again.
+
+The rules are in the contract's [instance claim](https://github.com/withmarfa/marfa/blob/main/conformance/spec/instance-claim.md) chapter.
