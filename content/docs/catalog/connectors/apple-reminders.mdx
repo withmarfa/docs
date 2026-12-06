@@ -1,0 +1,97 @@
+---
+title: Apple Reminders
+description: Reminders and lists from Apple Reminders on a Mac, what Marfa carries back, and the bridge key and settings you decide.
+job: A reader learns what the Apple Reminders connector keeps.
+---
+
+<include cwd>src/generated/connectors/apple-reminders.md</include>
+
+**This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What it brings
+
+It reads Reminders on a Mac through [the Apple bridge](/use/connect-apples-apps-on-a-mac), never from Reminders' files. Each run reads the whole library in one snapshot, from every list of every active account, and writes only what changed. A run the bridge can't answer whole fails and archives nothing.
+
+| Type | What it is |
+| --- | --- |
+| `apple.reminders.reminder` | A reminder. |
+| `apple.reminders.list` | A list, which its reminders join with `in-collection`. |
+
+A subtask connects to its parent with `child-of`. A section is its name in `section`. Reminders' flag is the Marfa tag `favorite`, and its tags are Marfa tags. A due date with no time is a calendar date, the same day in every time zone. A due time with a zone keeps the zone in `due_timezone`. A due time with no zone follows the Mac's zone.
+
+A shared or read-only list, and each reminder in it, is marked not editable. A repeating reminder has `repeats` in words, and `recurrence` where its rule can be stated exactly. **A completed copy that Reminders leaves when a repeating reminder is completed arrives as its own completed task.** Groups of lists, smart lists and the lists of an inactive account are not read.
+
+Not carried: alarms, the start date, Reminders' own urgent mark, Early Reminders, attachments, images and the manual order. Where the bridge writes a timed due date, it also adds an alert at that time, as Reminders does. The connector writes no other alarm, image or repeat rule.
+
+**Repeat rules are read only.** The bridge was checked against a daily rule. A weekly, monthly or yearly rule is read as the bridge decodes it, by Reminders' own numbering of the frequency.
+
+Between runs the connector asks the bridge whether anything changed, so a change in Reminders starts a run at the next check.
+
+## What goes back
+
+A change in Marfa reaches Reminders on the next run. A reminder or list made by hand in Marfa is made in Reminders once.
+
+| In Marfa | In Reminders |
+| --- | --- |
+| A reminder made | Made in its list, with its tags, flag, parent and section. With no list, it goes to the list `apple_reminders_new_list` names, or Reminders' default list. |
+| A title, notes, priority, URL or due date changed | Sent. A value Reminders already holds is not sent. |
+| `completed` or `not_started` | Completed or opened. |
+| `canceled` | **Completed,** so a canceled task isn't left open on your phone. The row keeps `canceled`. |
+| A repeating reminder completed or canceled | That occurrence is completed, and the row comes back open with its next date. |
+| `in_progress` or `urgent` | `in_progress` leaves the reminder open. `urgent` is sent as high priority. The row keeps both. |
+| A tag or the `favorite` tag changed | Added or removed, or the flag set or cleared. A tag with a blank or `#` in it is refused. |
+| A move to another list | Moved. A reminder is in one list, so a second list is taken back, with a condition. **A reminder with subtasks isn't moved.** |
+| A parent or section set or cleared | Made a subtask, one level deep, or put in a section by name. A name the list lacks makes the section. A name that matches more than one is declined. |
+| A reminder moved to the bin | Deleted with its subtasks, into Recently Deleted. |
+| A reminder purged | Nothing, when the bin already deleted it. Otherwise declined with a condition. |
+| A reminder restored | Brought back from Recently Deleted. One Reminders no longer keeps there is made again, with a condition. |
+| A list made or renamed | Made or renamed. |
+| A list moved to the bin | **Deleted only while it holds no reminders,** completed ones included. Otherwise it is declined with a condition. |
+| A list restored | Made again, empty, with a condition, when Reminders deleted it. |
+
+**A purge never deletes a reminder still in Reminders,** because it may be one you brought back on your phone. So a reminder moved to the bin and purged between two runs stays there: delete it in Reminders. **A list Reminders deleted comes back empty,** because Reminders can't bring a list back.
+
+**A shared or read-only list is read and never written.** An edit to a reminder in one, a tag, a new reminder, a move in or out and a move to the bin are declined, and the edit is put back in Marfa with a condition. A reminder moved to the bin stays in the bin, and Reminders keeps it. A write to a list outside the limit you set with `apple-bridge limit` is declined with a condition too.
+
+`apple_reminders_read_only` set to `true` sends Reminders nothing.
+
+**[`owner_items`](/use/sync-your-own-items-with-a-connector) adds your own items to this sync.** When its record is deleted in Reminders, Marfa archives your item instead of deleting it. Mapped onto `core.task` with it on, every task you have is made in Reminders at the first run.
+
+## Sign in and settings
+
+1. [Set up the bridge](/use/connect-apples-apps-on-a-mac) on the Mac, with Full Disk Access and full access to Reminders.
+2. [Install it by name](/use/install-a-plugin#install-by-name) and assign it to the Mac's [connector host](/use/run-a-plugin-connector).
+3. Approve the plugin and store its key in one step.
+
+```bash
+marfa plugins install apple-reminders
+marfa plugins assign apple-reminders --host <host>
+apple-bridge approve apple-reminders | marfa plugins secret apple-reminders apple_bridge_key
+```
+
+To read everything first with writes off, run `marfa plugins settings apple-reminders --set apple_reminders_read_only=true`.
+
+| Setting | What you decide |
+| --- | --- |
+| `apple_bridge_key` | Secret. The plugin's key from `apple-bridge approve`. Required. |
+| `apple_bridge_port` | The port the bridge listens on. Default 47219. |
+| `apple_reminders_read_only` | `true` to send nothing back. Default is off. |
+| `apple_reminders_new_list` | The list a reminder with no list goes to, by ID or exact name. A shared list is refused. |
+| `apple_reminders_confirm_archives` | Confirms one large batch of archives. |
+| `apple_reminders_confirm_deletes` | Confirms one large batch of deletes. |
+| `apple_reminders_confirm_accounts` | Confirms one change of Apple accounts. |
+
+Store each as [Give a connector its settings and secrets](/use/connector-settings) describes.
+
+## Holds on large batches
+
+**A large batch waits for you.** A run that would archive every reminder or list, or more than 20 and more than a quarter of them, holds the batch until you set `apple_reminders_confirm_archives` to the value its condition names. A run whose bin and purges would delete more than 20 reminders and more than a quarter of a list or of the library sends nothing until you set `apple_reminders_confirm_deletes` the same way. When an Apple account the connector read from is gone or inactive, the run reads nothing and stops with exit code 4 until you set `apple_reminders_confirm_accounts` to the value its message names.
+
+## What to know
+
+- If the answer to a delete is lost and the reminder is back at the next run, it is left there with a condition.
+- Where Reminders keeps a reminder's URL as a rich link, the connector reads it and doesn't change it. A URL edit raises a condition, and the rest of the change is sent.
+- When Reminders changes a reminder after the run read it, nothing is written, and the next run sends what still differs.
+- The bridge writes tags, the flag, subtasks, sections and restores through a private part of macOS, and turns one off when its write doesn't show in Reminders. A change that needs it is refused under one condition, and the rest carries on.
+- When the bridge loses access to Reminders, reads carry on and changes wait under one condition.
+- Assignments in a shared list aren't read.

@@ -1,0 +1,4 @@
+- **Source:** `apple-reminders`, shown as Apple Reminders
+- **Types:** `apple.reminders.reminder`, `apple.reminders.list`
+- **Can carry changes back:** Yes, for `apple.reminders.reminder`, `apple.reminders.list`
+- **Added in:** plugins release 0.0.23
