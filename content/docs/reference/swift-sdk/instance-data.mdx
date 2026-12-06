@@ -16,12 +16,16 @@ These are `Server` calls from `MarfaAPI`. They work as [owner calls](/reference/
 | --- | --- |
 | `backups()` | The backups in the backup folder or object store, newest first, as `BackupSummary`s with a `name`, `instanceID`, `createdAt` and `size`. A backup's `instanceID` can name the instance this one replaced. |
 | `runBackup(expecting:timeout:)` | Takes a backup now, whether or not anything changed, and returns a `BackupRun`. `timeout` defaults to 600 seconds: raise it for a large instance. |
-| `adoptBackupFolder(expecting:)` | Starts afresh on a disk that replaced the backup folder's disk, where the folder holds no marker for this instance. Forgets the backups and file copies of the old disk. |
-| `restoreBackup(_:allowMissingFiles:expecting:timeout:)` | Restores a backup into this instance while other writes wait, and returns a `RestoreReport`. `timeout` defaults to 1,800 seconds. |
+| `adoptBackupFolder(expecting:)` | Starts afresh in the backup folder after its disk was replaced. See below. |
+| `restoreBackup(_:allowMissingFiles:expecting:timeout:)` | Restores a backup into this instance while other writes wait, as an archive restores, and returns a `RestoreReport`. `timeout` defaults to 1,800 seconds. |
 
 `runBackup` throws `noBackupDestination` when the instance has nowhere to put backups, `storeUnavailable`, `entryUnrestorable(entry:)` for an item or edge a restore couldn't read back, and `housekeepingJobRunning` while a backup is under way.
 
-**A restore needs the owner signed in within fifteen minutes.** A [`confirming`](/reference/swift-sdk/sign-in#confirm-its-you) server signs the owner in again by itself. Any other throws `confirmationRequired`, and nothing was restored. A server reached with an API key throws `appSignInRequired`. `restoreBackup` also needs the permissions that adding settings, connectors and types need. It throws `backupNotFound`, `backupFilesMissing(blobs:)` and `backupPartsMissing(parts:)`. **With `allowMissingFiles`, a backup whose files are absent restores without them,** named in the report's `blobsMissing`.
+**A restore needs the owner signed in within fifteen minutes.** A [`confirming`](/reference/swift-sdk/sign-in#confirm-its-you) server signs the owner in again by itself. Any other throws `confirmationRequired`, and nothing was restored. A server reached with an API key throws `appSignInRequired`. `restoreBackup` and `restoreArchive` also need `config.manage` to add settings, `connectors.manage` to add a connector, and `schema.write` to register a type with guidance. A missing one throws `forbidden`, naming it in `server?.details`. It throws `backupNotFound`, `backupFilesMissing(blobs:)` and `backupPartsMissing(parts:)`. **With `allowMissingFiles`, a backup whose files are absent restores without them,** named in the report's `blobsMissing`.
+
+**A restore adds what the instance lacks and changes nothing it already holds.** An item it holds counts in the report's `duplicates`, so restoring twice changes nothing more. A setting the instance hasn't set is taken from the backup or archive, and one it has set stays. [What a restore changes](/run/export-and-restore#what-a-restore-changes) lists what it can still change, and [Restore an instance from a backup](/run/restore-a-backup) has the steps.
+
+**`adoptBackupFolder` is for a backup disk that was replaced,** when every backup fails because the folder holds no marker for this instance ([When the backup disk was replaced](/run/back-up-and-restore#when-the-backup-disk-was-replaced)). It takes the folder as a new store and forgets the old disk: that store shows as detached in `blobStores()` with no copies, and the backups recorded there are forgotten, counted in `backupsForgotten`. It deletes no file and changes no other store, but a file that only the forgotten backups named is then purged like any file nothing names. No call undoes it. The next backup copies every file again. It throws `changedDuringCall` while the folder holds a store's marker, and `storeUnavailable` when the folder doesn't exist.
 
 ## Archives
 
@@ -34,7 +38,7 @@ These are `Server` calls from `MarfaAPI`. They work as [owner calls](/reference/
 - **`filter`** is an `ArchiveFilter` of `type`, `state`, `source`, `occurredAfter` and `occurredBefore`. With no `state` it holds everything except the bin; `.any` includes the bin.
 - **A dropped connection leaves the file as it was** and throws `network`: the export is moved into place only once all of it has arrived. An archive that ends before its tar trailer counts as dropped.
 - **`timeout` limits the time between bytes,** 120 seconds unless you set it.
-- `exportArchive` throws `enforcementUnreadable` when the enforcement settings don't read, and `entryUnrestorable(entry:)`, for an archive.
+- With `format: .archive`, `exportArchive` throws `enforcementUnreadable` when the enforcement settings don't read, and `entryUnrestorable(entry:)` for an item or edge a restore couldn't read back.
 - `restoreArchive` sends the file without reading it into memory, and asks for a recent sign-in as `restoreBackup` does. It throws `linkTaken` when two items of a restored type share a `link_field` value, `sourceHeld(plugin:keyID:)` while a plugin's connector or a live key holds a source, and `storeUnavailable`.
 
 **A `RestoreReport` counts what the restore wrote and skipped.** A count the server leaves out reads as zero. `notRestored` lists what the owner sets up again because an archive never carries it, and `secretsToSet` and `connectorSecretsToSet` name the secrets to set again. [Export and restore an archive](/run/export-and-restore) has the steps.
@@ -46,7 +50,7 @@ A file's bytes are a blob, named by its hash. [Files](/reference/swift-sdk/files
 | `Server` call | Does | Needs |
 | --- | --- | --- |
 | `blobLink(_:lifetime:)` | A `BlobLink` whose `url` serves the file's bytes with no credential until `expiresAt`. An hour when `lifetime` is `nil`, and at most seven days. | Read on an item that references it |
-| `blobCopies(_:)` | The stores that hold a copy of the file, as `BlobCopy`s. | |
+| `blobCopies(_:)` | The stores that hold a copy of the file, as `BlobCopy`s. | No permission; a credential that reaches no type is refused `forbidden` |
 | `deleteBlobCopy(_:in:expecting:)` | Deletes one store's copy of the file. | `blobs.manage` |
 | `blobStores()` | Every store the instance has attached, detached ones included, and `minCopies`, the fewest copies it keeps of a file. | `instance.read` |
 | `blobOrphans()` | The files nothing refers to, oldest first, as the last `blob-orphans` run found them. | `instance.read` |
