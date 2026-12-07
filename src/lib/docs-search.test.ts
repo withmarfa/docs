@@ -63,7 +63,7 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['restore', ['/run/back-up-and-restore', '/run/restore-a-backup', '/run/export-and-restore']],
 
   ['blob upload', ['/build/files-upload-download', '/reference/api/blobs/uploadBlob']],
-  ['attach a file to a note', ['/build/files-upload-download']],
+  ['attach a file to a note', ['/use/link-and-attach-folder-items', '/build/files-upload-download']],
 
   ['core.task', ['/catalog/task']],
   ['note', ['/catalog/note']],
@@ -118,6 +118,9 @@ const FIRST: [query: string, pages: string[]][] = [
   ['limits', ['/use/limits']],
   ['errors', ['/reference/errors']],
   ['webhooks', ['/build/receive-webhooks']],
+
+  ['its base is unproven', ['/use/fix-a-held-file']],
+  ['my folder will not send a file', ['/use/fix-a-held-file', '/use/fix-a-folder']],
 ];
 
 // Release queries: the changelog answers them and is not moved to the end.
