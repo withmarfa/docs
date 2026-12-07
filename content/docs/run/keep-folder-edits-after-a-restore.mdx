@@ -1,7 +1,7 @@
 ---
 title: Keep a synced directory's unsent edits after a restore
 sidebar_label: Keep folder edits after a restore
-description: Move a synced directory's unsent edits onto a restored instance, from the list of files that marfa folders remove gives you.
+description: Move a synced directory's unsent edits onto a restored instance, by filling an empty directory with its files and letting the folder judge each one.
 job: An owner restores into a new instance and keeps the edits a synced directory held but never sent.
 kind: how-to
 ---
@@ -25,56 +25,67 @@ marfa folders remove ~/Documents/Home
 
 ```text
 /Users/sam/Documents/Home no longer follows the folder 01a1f46f-bed0-7310-bb7c-840868eb64ac; its files stay
-4 write(s) could not be sent, because another Marfa instance answers at the folder's server; these files hold the changes this folder could not send:
+5 write(s) could not be sent, because another Marfa instance answers at the folder's server; these files hold the changes this folder could not send:
   changed  Packing list.md
   new      New idea.md
   moved    Trips/Lisbon.md, from Lisbon.md
+  moved    Recipe moved.md, from Recipe.md
+  changed  Recipe moved.md
   deleted  Old plan.md
 ```
 
 </Terminal>
 
-**Keep this list:** removing the directory deletes the record of what waited, and a deletion or a move is in no file. Its numbered steps follow, and `--json` gives the same as `folder`, `unsent` and `files`.
+**Keep this list:** removing the directory deletes the record of what waited, and a deletion or a move is in no file. `remove` prints the steps below too, and `--json` gives the same as `folder`, `unsent` and `files`.
 
 </Step>
 <Step>
 
-### Add a new directory in its place
+### Fill an empty directory with the files
 
-Move the directory to a name that doesn't exist yet (`mv` puts a directory *inside* one that does), then add the folder again by its ID, which the restore kept, and push. The new directory fills with the restored instance's copy of every file.
+Move the directory to a name that doesn't exist yet (`mv` puts a directory *inside* one that does), make an empty directory at its path, and copy every file back into it, each at its own path:
 
 ```bash
 mv ~/Documents/Home ~/Documents/Home.before-restore
+mkdir ~/Documents/Home
+cp -Rp ~/Documents/Home.before-restore/. ~/Documents/Home/
+rm -r ~/Documents/Home/.marfa
+```
+
+**Copy every file, not only the ones on the list,** and leave out `.marfa`, which holds the old folder state. The list names only what the folder couldn't send: a change it did send may still be missing from the new instance, such as one sent after the backup was made.
+
+</Step>
+<Step>
+
+### Follow the folder again and push
+
+The folder's ID is on the first line of `remove`; the restore kept it:
+
+```bash
 marfa folders add ~/Documents/Home --folder 01a1f46f-bed0-7310-bb7c-840868eb64ac
 marfa folders push ~/Documents/Home
 ```
 
+**Nothing is overwritten.** Each file is judged by its text:
+
+- **A file that holds its item's text,** or an earlier version of it, rejoins the item. Tags and links the item lacks are added.
+- **A file whose text the new instance never held** becomes a [conflicted copy](/use/conflicts#a-note) beside its item, under a numbered name such as `Packing list (2).md`. The item keeps its own text.
+- **A renamed note becomes a conflicted copy,** because a note takes its file name as its title. Only a move that keeps the name is a plain move.
+- **A file whose item is in the bin comes back as a new item,** and the item in the bin stays there.
+
 </Step>
 <Step>
 
-### Make each change again
+### Delete and move again
 
-In the new directory, delete each `deleted` file again, and move each `moved` file again from where it was. Then copy back only the `changed`, `new` and `moved` files from `Home.before-restore`, never its `.marfa`:
+Delete each `deleted` file again. Then move each file listed only as `moved`, from where the folder wrote it to the path it moved to:
 
 ```bash
 rm ~/Documents/Home/"Old plan.md"
 mkdir -p ~/Documents/Home/Trips && mv ~/Documents/Home/Lisbon.md ~/Documents/Home/Trips/
-cp ~/Documents/Home.before-restore/{"Packing list.md","New idea.md"} ~/Documents/Home/
-cp ~/Documents/Home.before-restore/Trips/Lisbon.md ~/Documents/Home/Trips/
 ```
 
-Copying back only the named files keeps the edits another computer sent to the others.
-
-</Step>
-<Step>
-
-### Compare the two directories
-
-```bash
-diff -rq --exclude=.marfa ~/Documents/Home.before-restore ~/Documents/Home
-```
-
-**A file that differs but isn't on the list may hold a change the folder sent after the backup was made,** which the new instance lacks. Check it, and copy it back if the old copy is the one to keep. A note can also differ only by the details Marfa writes at its top.
+**Never move a file onto another:** where a file already sits at the path, move that one to a name no file has first. A file listed as both `moved` and `changed` is a conflicted copy beside its item, with the item back at its old path: compare the two, delete the one you don't want, and move the other where you want it.
 
 </Step>
 <Step>
@@ -90,3 +101,8 @@ Push again until `status` shows nothing `waiting`: a deleted file's item is binn
 
 </Step>
 </Steps>
+
+## Known limits
+
+- **A `.txt` note or a photo put back to the exact bytes of an earlier version** counts as behind it, so the next pull writes the item's current content over the file. The bytes stay in the item's [history](/build/versions#history).
+- **An editor holding a file open** from before it became a conflicted copy can save that text at the old path, where the item's file now sits: the save replaces the item's text, which stays in its history, or becomes a second copy where the item moved on.
