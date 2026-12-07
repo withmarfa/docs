@@ -1,0 +1,117 @@
+---
+title: Copy driver in the Swift SDK
+sidebar_label: Copy driver
+headTitle: Swift SDK copy driver
+description: The calls of CopyDriver, which hydrates a working copy, drains its queue, catches it up, counts its unsent writes and signs an app out.
+job: A Swift builder looks up what a copy driver does for a working copy and the calls it offers.
+---
+
+`CopyDriver` keeps a [`WorkingCopy`](/reference/swift-sdk/working-copy) in step with its server for an app: it hydrates the copy, drains the queue after the app's writes, and catches up when the device can reach the server again. **Without a driver, the app makes those calls itself.**
+
+| Use | When |
+| --- | --- |
+| A `CopyDriver` | An app a person works in, which stays open and keeps the copy current while it runs. |
+| The copy's own calls | The app decides each hydration and drain itself: a tool that runs once and exits, a hydration with `inPlaceOnly`, or a drain whose `DrainReport` it reads. |
+
+[Keep a Swift app's working copy in step](/build/keep-a-swift-copy-in-step) shows a driver in an app.
+
+## Make a driver
+
+```swift
+let driver = CopyDriver(
+    copy: copy, hydrating: CopyHydration(types: ["core.file"], tier: .library))
+```
+
+`CopyDriver(copy:hydrating:)` starts at once. **It holds one [`updates()`](/reference/swift-sdk/updates#copy-updates) sequence for as long as it lives,** so the copy follows its server. `driver.copy` is the copy.
+
+`CopyHydration(types:tier:edgeTypes:)` holds what [`hydrate`](/reference/swift-sdk/working-copy#fill-the-copy) takes: `types`, `tier`, and `edgeTypes`, which defaults to none.
+
+## What the driver does
+
+| Job | When | How |
+| --- | --- | --- |
+| Hydrates | The copy's connection is `.needsHydration`. | After a failure it waits 5 seconds, then doubles the wait each time, up to 5 minutes, and never less than a rate limit asks. After a hydration that succeeds, it starts no other for 5 seconds. |
+| Stops hydrating | The server refused the key. | It waits for [`use(_:)`](#calls), or for the copy's connection to leave `.keyRefused`. |
+| Drains | 600 milliseconds after the last write made through it. | A burst of writes leads to one drain. It doesn't drain while the connection is `.keyRefused`. |
+| Releases a write | A drain leaves it blocked `.keySpent`. | Once for each write, with `queue.release(_:ifBlockedFor:)`, then drains again. |
+| Catches up | The network path becomes satisfied. On macOS, also when the Mac wakes. On iOS, also when the app is about to enter the foreground. | As `catchUpNow()` does. |
+| Sends the queue | The app is about to resign active. On iOS, also when it enters the background. | As `sendNow()` does. |
+
+**A driver that is released loses no write:** each one is in the copy's queue before its call returns.
+
+## Calls
+
+| Call | Does |
+| --- | --- |
+| `update(_:_ Edit)` | Queues an edit to an item, as [`items.update`](/reference/swift-sdk/items) does, and drains soon after. Returns the `QueuedWrite`. Throws what the copy throws, such as a refusal when `baseVersion` isn't the version the copy holds. |
+| `updateAsRead(_:_ Edit)` | Queues an edit read at an older version, as `items.updateAsRead` does, and drains soon after. |
+| `write(_:)` | Runs the closure with the copy, for any other write, and returns what the closure returns. It updates the counts before it returns, and schedules a drain. |
+| `item(_:)` | Reads an item. **During the first hydration, an item the copy doesn't hold yet is fetched and pinned,** so the read doesn't throw `hydrationIncomplete`. The pin stays until `copy.unpin(_:)`. An item the server doesn't hold, or holds in the bin, throws `notFound`. |
+| `counts`, `countChanges()` | The [counts](#counts) as they stand, and an `AsyncStream` that gives them at once and again at each change. |
+| `sendNow()` | Sends the queue once, releases writes blocked `.keySpent`, and returns the counts. |
+| `catchUpNow()` | Sends the queue, then catches up. For a copy that needs a hydration, or whose last hydration failed while the copy is `.offline`, it ends the wait and hydrates at once. Returns when the copy last caught up, or `nil` when it couldn't, when it hydrates instead, when another call is catching up, or when the server refused the key. |
+| `use(_:)` | Gives the copy a new sign-in or key, as [`copy.use(_:)`](/reference/swift-sdk/working-copy#give-the-copy-a-new-key-and-close-it) does, then hydrates if the copy needs it and drains at once. |
+| `signOut(store:using:removingStore:savingTextWith:deciding:)` | [Signs out](#sign-out), asking the app about unsent writes first. |
+| `close()` | Stops the driver and closes the copy. A second call waits for the first. |
+
+**Each edit is its own queued write.** Two edits to one field are two writes, sent in order, and the driver merges none.
+
+`update`, `updateAsRead` and `write` throw `closed` once the driver is closing or closed, and during a sign-out.
+
+**A write made on `driver.copy` directly is counted but schedules no drain.** It joins the queue as any write does, and the counts include it when the copy's next update arrives. It is sent by the next drain, whatever starts that drain.
+
+## Counts
+
+`SyncCounts` holds three numbers. The counts are current before a write made through the driver returns.
+
+| Field | Counts |
+| --- | --- |
+| `unsent` | Writes with no answer yet, the `waiting` ones included. |
+| `waiting` | The writes in `unsent` held behind another write. They go once that one is answered. |
+| `stuck` | Writes the server refused or blocked, and dead ones. None is sent again until the app or the person acts on its [verdict](/reference/swift-sdk/queue#verdicts). |
+
+## Sign out
+
+```swift
+let result = try await driver.signOut(store: store, using: authorization) { question in
+    await ask(question.writes)
+}
+```
+
+`signOut` asks the app what to do with the writes the server hasn't taken, then closes the copy, signs out, and removes the store when asked. **Nothing is signed out or removed before the app answers.** [Sign out of a Swift app with unsent writes](/build/sign-out-of-a-swift-app) walks through it.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| `store` | | The URL of the copy's store. |
+| `using` | | The `Authorization` to [sign out](/reference/swift-sdk/sign-in#sign-out), or `nil` for none. Its `SignOutOutcome` isn't returned. |
+| `removingStore` | `true` | Whether to remove the store **when no write is unsent.** With unsent writes, the app's answer decides. |
+| `savingTextWith` | Does nothing | Runs before each read of the queue. Save here what a person is still typing: the driver takes writes only while it runs. If it throws, the sign-out stops with the driver running. |
+| `deciding` | | Answers each `SignOutQuestion` with a `SignOutDecision`. Not called when no write is unsent. |
+
+A `SignOutQuestion` holds `writes`, each `QueuedWrite` with no answer yet and each refused, blocked or dead one, so it can hold more than `counts.unsent`. `retry` and `sentInstead` say why a question comes again after a `.discard`:
+
+| `retry` | Means |
+| --- | --- |
+| `nil` | The first question, or one asked again after another answer. |
+| `.changed` | The discard took a write out and left another standing differently from what the app was shown, or the server took a write the app named. `sentInstead` counts those, and `writes` is without them and can be empty. |
+| `.nothingDiscarded` | The copy took none of the named writes out. |
+
+| `SignOutDecision` | Does |
+| --- | --- |
+| `.sendFirst` | Drains once, then asks again about each write the server didn't take. With none left, it signs out, and `removingStore` decides the store. |
+| `.keepStore` | Signs out and **leaves the store, with its unsent writes,** for the next sign-in to this server. |
+| `.removeStore` | Signs out and removes the store. **The unsent writes are lost.** |
+| `.discard(ids)` | **Takes the named writes out of the queue for good,** then signs out and keeps the store with the rest. Once none is left, `removingStore` decides the store. |
+| `.cancel` | Stays signed in. The driver keeps running. |
+
+**A `.discard` takes out only what the queue lets go.** It [withdraws](/reference/swift-sdk/queue#settle-a-write) each named blocked or dead write, which refuses the writes waiting on it, then discards each named refused write. It leaves a write with no answer yet and a write blocked `.credentialRefused`: only `.removeStore` gives those up.
+
+After `.keepStore` or `.removeStore`, the driver reads the queue once more. **If a write stands differently from what the app was shown, or a new one arrived, it asks again.**
+
+| `SignOutResult` | Means |
+| --- | --- |
+| `.signedOut(unsent:discarded:storeRemoved:)` | Signed out. `unsent` counts the unsent writes in the store when it closed, kept or removed, and `discarded` the writes taken out. A withdrawn create that the server already held counts in `discarded`, though the server keeps the item. |
+| `.canceled` | Nothing changed. |
+| `.unsentChanged(UnsentWrites)` | The store was to be removed but held a write the app wasn't shown. **The app isn't signed out and nothing is removed.** The driver and its copy are closed: open the copy, make a driver and sign out again. |
+
+`signOut` throws `closed` on a driver that is closing, closed or already signing out. A failure while it asks throws with the driver still running. A failure after the copy closes throws with the copy closed and the store kept; where removing the store is what failed, the `Authorization` is already signed out.

@@ -1,0 +1,79 @@
+---
+title: Keep a Swift app's working copy in step
+sidebar_label: Keep a Swift copy in step
+description: Hand a working copy to a copy driver, which fills it, sends each write soon after the app makes it and catches up when the device is back online.
+job: A Swift builder hands a working copy to a copy driver so the app stays current without calling hydrate and drain itself.
+---
+
+A `CopyDriver` hydrates a [working copy](/build/working-copies), sends its queue and catches it up, so the app has no sync code of its own. You need an [open working copy](/reference/swift-sdk/working-copy#open-a-copy) with a server.
+
+**Use a driver in an app a person works in.** Call the copy's own `hydrate` and `drain` where the app times each one itself, such as a tool that runs once and exits.
+
+## Start the driver
+
+Name the slice the copy holds: the types, the tier and any edge types.
+
+```swift
+let driver = CopyDriver(
+    copy: copy,
+    hydrating: CopyHydration(types: ["core.file", "core.note"], tier: .library))
+```
+
+The driver starts at once and works for as long as the app holds it. **It fills the copy whenever the copy needs a hydration,** and tries again after a failure, further apart each time. It catches up when the network returns, and sends the queue when the app stops being active. [Copy driver](/reference/swift-sdk/copy-driver#what-the-driver-does) gives each wait.
+
+Screens read `driver.copy` as before, with a [`LiveQuery`](/reference/swift-sdk/updates#live-queries) or a `LiveList`.
+
+## Write through the driver
+
+Make each write through the driver. It queues the write at once, as the copy does, and drains a moment after the last one, so a burst of edits goes in one drain:
+
+```swift
+let write = try await driver.update(
+    file.id, Edit(properties: ["title": "Tide tables, 2027"], baseVersion: file.version))
+
+let tagged = try await driver.write { copy in
+    try await copy.tags.add("harbor", to: file.id)
+}
+```
+
+`update` and `updateAsRead` edit an item. `write` runs any other write on the copy. **Each edit is its own queued write,** so save a text field when the person pauses, not at every keystroke.
+
+**A write made on `driver.copy` directly is queued and counted, but the driver schedules no drain for it.** It waits for the next drain.
+
+## Show what is unsent
+
+`countChanges()` gives the counts at once, and again each time they change:
+
+```swift
+for await counts in driver.countChanges() {
+    show(unsent: counts.unsent, stuck: counts.stuck)
+}
+```
+
+`unsent` writes have no answer yet. `stuck` writes were refused or blocked, and wait for the app or the person: [Handle a verdict](/build/handle-verdicts) says what each needs.
+
+## Open an item while the copy fills
+
+During the first hydration, the copy refuses a read of an item that hasn't arrived. Read through the driver, which fetches that item and pins it:
+
+```swift
+let item = try await driver.item(id)
+```
+
+## Catch up when the person asks
+
+```swift
+await driver.catchUpNow()
+```
+
+`catchUpNow()` sends the queue, then asks the server what changed. For a copy that waits to hydrate, it hydrates at once.
+
+**After the server refuses the key, the driver stops hydrating and draining.** Sign in again, then give it the new `Server` with `try await driver.use(server)`.
+
+## Close the driver
+
+```swift
+await driver.close()
+```
+
+`close()` stops the driver and closes the copy. Every write the driver took stays in the store until a drain sends it: after the next launch, `await driver.sendNow()` sends what was left. To sign the person out, see [Sign out of a Swift app with unsent writes](/build/sign-out-of-a-swift-app).

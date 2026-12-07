@@ -1,0 +1,69 @@
+---
+title: Sign out of a Swift app with unsent writes
+sidebar_label: Sign out with unsent writes
+description: Sign a person out of a Swift app through its copy driver, which shows them the writes the server hasn't taken before any of them can be lost.
+job: A Swift builder signs a person out of an app whose working copy still holds writes the server hasn't taken.
+---
+
+Signing out can strand work: a write made offline is only in the copy's store. `CopyDriver.signOut` lists those writes and asks your app what to do before it signs out or removes anything. You need a [copy driver](/build/keep-a-swift-copy-in-step), the URL of the copy's store, and the `Authorization` the app [signed in](/reference/swift-sdk/sign-in) with, or `nil` where it has none.
+
+## Sign out through the driver
+
+```swift
+let result = try await driver.signOut(
+    store: store, using: authorization,
+    savingTextWith: { try await editor.save() },
+    deciding: { question in await askThePerson(about: question) })
+```
+
+- **`savingTextWith` runs each time before the driver reads the queue.** Save what the person is still typing here, through `driver.update`. Outside this closure the driver refuses writes until the sign-out ends.
+- **`deciding` gets the writes the server hasn't taken,** in `question.writes`: those with no answer yet, and those refused, blocked or dead. Show them, and return the person's choice.
+
+**With nothing unsent, `deciding` isn't called.** The driver signs out and removes the store. Pass `removingStore: false` to keep it.
+
+## Offer the person a choice
+
+Return one `SignOutDecision`:
+
+| Decision | What happens to the unsent writes | The store |
+| --- | --- | --- |
+| `.sendFirst` | The driver sends them now, and asks again about any the server didn't take. | Removed once none is left, unless `removingStore` is `false`. |
+| `.keepStore` | **They stay in the store,** for the next sign-in to this server on this device. | Kept. |
+| `.removeStore` | **They are lost.** | Removed. |
+| `.discard(ids)` | **The named ones are lost.** The rest stay in the store. | Kept while a write is left. With none left, removed unless `removingStore` is `false`. |
+| `.cancel` | Nothing changes, and the person stays signed in. | Kept. |
+
+<Callout type="warn" title="Removing the store loses every unsent write">
+`.removeStore` and `.discard` can't be undone. Return either only after the person saw the writes in the question and chose to lose them.
+</Callout>
+
+**Offer `.discard` only for a write with a verdict.** It takes out a refused, blocked or dead write, and with a blocked or dead one, the writes waiting on it. It leaves a write with no answer yet, and one blocked `credentialRefused`: only `.removeStore` gives those up.
+
+## Answer when the driver asks again
+
+The driver calls `deciding` again whenever what you showed is no longer true:
+
+- **After `.sendFirst`,** with the writes the server didn't take.
+- **After `.keepStore` or `.removeStore`,** when a write changed its standing or a new one arrived before the copy closed.
+- **After `.discard`,** when `question.retry` is `.nothingDiscarded`, because the copy took none of the named writes out, or `.changed`, because a write left stands differently or the server took one you named. `question.sentInstead` counts the writes the server took.
+
+Show the new list each time. A sign-out never removes a store that holds a write your app wasn't shown.
+
+## Read the result
+
+```swift
+switch result {
+case .signedOut(let unsent, let discarded, let storeRemoved):
+    showSignIn(lost: discarded + (storeRemoved ? unsent : 0))
+case .canceled:
+    break
+case .unsentChanged(let held):
+    reopenAndAskAgain(about: held.writes)
+}
+```
+
+- **`.signedOut`:** the copy is closed and the app is signed out. `unsent` counts the writes that were unsent in the store, which are lost where `storeRemoved` is `true` and kept where it is `false`.
+- **`.canceled`:** the driver is still running.
+- **`.unsentChanged`:** the store held a write the person wasn't shown, so the app is **still signed in and the store isn't removed.** The driver and the copy are closed: open the copy, make a driver, and sign out again.
+
+If `signOut` throws while it asks, the driver is still running. If it throws later, the copy is closed and the store is kept. [Copy driver](/reference/swift-sdk/copy-driver#sign-out) lists every case.
