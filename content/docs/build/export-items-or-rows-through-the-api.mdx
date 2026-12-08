@@ -1,0 +1,80 @@
+---
+title: Export items or rows through the API
+description: Have the server write one type's items or one table's rows as a CSV, TSV, JSON or JSON Lines file, and download it from an app or an agent.
+job: A developer exports one type's items or one table's rows to a file from an app.
+---
+
+An app exports records with a [transfer](/reference/transfers): the server reads the items or rows, writes a file and keeps it for you to download. An export changes nothing, so it has no preview and nothing to confirm. **You need an API key or an app's access token that may read what you export.** In the TypeScript examples, `marfa` is a client made as [the TypeScript SDK](/reference/typescript-sdk#create-a-client) shows.
+
+## Start the export
+
+[Create a transfer](/reference/api/transfers/createTransfer) with an `export` that names a `format` of `csv`, `tsv`, `json` or `jsonl`, and one selection:
+
+- **A type's items:** `type`, with an optional [`filter`](/reference/filter-expressions).
+- **A saved view's items:** `view`, in the view's order.
+- **A table's rows:** `item` and `table`.
+
+```bash tab="CLI" tab-group="client"
+marfa transfers start --body '{"export": {"format": "csv", "type": "core.media.book"}}'
+```
+
+```http tab="HTTP"
+POST /transfers
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "export": { "format": "csv", "type": "core.media.book" } }
+```
+
+```ts tab="TypeScript"
+import { exportAndDownload } from "@withmarfa/client";
+
+const { transfer, file, name } = await exportAndDownload(marfa, {
+  format: "csv",
+  type: "core.media.book",
+});
+```
+
+Marfa answers `202` with the transfer, whose `phase` is `queued`. Keep its `id`. `exportAndDownload` also does the next step: it waits for the export and returns the file as a `Blob`, with the name Marfa gave it.
+
+## Download the file
+
+[Read the transfer](/reference/api/transfers/getTransfer) until its `phase` is `completed`. While it reads, `progress.records` counts the records read so far. Then [get the file](/reference/api/transfers/getTransferFile):
+
+```bash tab="CLI" tab-group="client"
+marfa transfers file <id> --output books.csv
+```
+
+```http tab="HTTP"
+GET /transfers/<id>/file
+Authorization: Bearer <key>
+```
+
+The answer is the file's bytes, with the `Content-Type` of its format and a `Content-Disposition` that names it:
+
+```http title="Response"
+HTTP/1.1 200 OK
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment; filename="core.media.book.csv"
+```
+
+**The file stays with its transfer,** which Marfa removes 7 days after it ended. Only the credential that started the export can fetch the file, and only while it may still read what the file holds. Any other request gets `404`.
+
+## Read what the export left out
+
+The transfer's `report` says what the file holds: its `records`, `format`, `size_bytes` and `file_name`. It also counts what isn't there:
+
+- **`in_bin`:** items the selection matched that are in the bin. Archived items are written.
+- **`left_out`:** items of a subtype, by type. A file holds one type's fields.
+- **`formula_cells`:** text cells that a spreadsheet may run as a formula. Set `guard_formulas` to `true` in a CSV or TSV export to put an apostrophe before each.
+
+[Import and export file rules](/reference/import-and-export-files#export) says what each column holds.
+
+## When an export has no file
+
+An export that can't write its file ends `failed`, with the reason in `error.code`:
+
+- **`invalid_export`:** a `view` or a `filter` selected items of several types. The message names them. Name the one to write in `type`.
+- **`type_not_found`:** `type` isn't a registered type.
+
+An export you [cancel](/reference/api/transfers/cancelTransfer) while it reads keeps no file. [Transfers](/reference/transfers#what-ends-a-transfer-early) lists the other codes.

@@ -1,0 +1,50 @@
+---
+title: Stopped imports and exports
+description: What marfa rows import, items import and the export commands do when Ctrl-C, a lost connection or the server stops them, what their report then says, and how to finish.
+job: Someone looks up what a stopped import or export command saved, and how to finish it.
+---
+
+`marfa rows import`, `marfa items import`, `marfa rows export` and `marfa items export` each run a [transfer](/reference/transfers) on the server. **The server does the reading and the writing,** so stopping the command doesn't by itself stop the work. [Import and export file rules](/reference/import-and-export-files) says how a file is read. The rules are in the contract's [CLI chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/cli.md#importing-and-exporting-rows-and-items).
+
+## Ctrl-C
+
+| When | What the command does |
+| --- | --- |
+| While the file is read for the preview, or at the question | Cancels the import. Nothing was saved |
+| While an import saves | Prints the transfer's ID and cancels the import on the server. It then prints what was saved and what wasn't tried |
+| While the server reads an export | Cancels the export. No file is written |
+| While an export's file downloads | Stops at once and leaves no partial file. The transfer stays `completed` |
+
+- **Each exits `130`.**
+- **A second Ctrl-C exits at once** and leaves the transfer to end on the server. `marfa transfers show <id>` reads how it ended.
+- **If the cancel fails,** the command prints `The import goes on in Marfa: marfa transfers show <id> reads how it ends.`, or the same for an export.
+- **The file at `--output` is left as it was** unless the whole file arrived.
+
+## A lost connection or a wait
+
+- **The command sends a request again** when no answer came, or when Marfa answered `429` or `503`. It never asks for the same save twice.
+- **A wait Marfa asks for is waited.** When the wait is longer than the time the command has left to try, the command stops at once and prints the seconds Marfa asked for.
+- **An import that the command can no longer follow goes on in Marfa.** The command prints its ID, and `marfa transfers show <id>` reads its report.
+- **The server sends its own writes again when an answer was lost,** in a way that saves nothing twice. A record no answer settles is reported as one that may or may not be saved.
+
+A transfer also ends early when its key is revoked or narrowed, or when the server stops ([Transfers](/reference/transfers#what-ends-a-transfer-early)).
+
+## What the report says
+
+A large import is saved in several requests, so it isn't all or nothing. **The report is true wherever the import ended:** it lists what was saved, with the commands that undo it, and counts the records that were never sent.
+
+| The import ended | The report |
+| --- | --- |
+| Into a table, with a key, or as items | Prints the command that sends the rest. The key finds what was saved and leaves it as it is |
+| Into a table, with no key, before it saved a row | Prints the same command to run again |
+| Into a table, with no key, after it saved a row | Prints no command. A second run would add the saved rows again, and `--match-key` names the column that prevents it |
+| Into a new table that was made, with `--match-key` | Prints the command that runs the import against that table, with a `--map` for each header its columns don't find |
+| Into a new table whose rows took their IDs from the file | Prints no command. It says to undo what was saved, move the table to the bin and run the same command again |
+| With no answer that says whether the new table was made | Names the table as `table_maybe`, says to check it with `marfa items get`, and prints no command |
+| Because Marfa refused to make the new table | Prints the `--new-table` command that tries again |
+
+## Reports as JSON
+
+- **An import's `--json` output** holds `preview`, `saved` and `report`. `report` is the transfer's [report](/reference/transfers#an-imports-report), with `totals`, `table_maybe` and `undo`. It adds `finish`, which holds the `command` to run again and a `note`.
+- **Without `--yes`, `--json` saves nothing** and prints the preview with `saved` as `false`. It exits `2` when the preview held a record to save.
+- **An export's `--json` output** is the transfer's report, with `output`, the file's path. Its counts are `left_out`, `in_bin`, `formula_cells`, `guarded_cells`, `undeclared_records`, `undeclared_names` and `withheld_records`.

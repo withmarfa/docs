@@ -1,0 +1,130 @@
+---
+title: Import a spreadsheet through the API
+description: Start an import of a CSV or Excel file from an app or an agent, show the person what it would change, and save it only once they confirm.
+job: A developer imports a spreadsheet from an app, with a preview the person confirms before anything is saved.
+---
+
+An app imports a spreadsheet with a [transfer](/reference/transfers): the server reads the file, answers a preview of what it would change, and saves only when you confirm. The server reads and matches the records, so every client imports the same way. **You need an API key or an app's access token that may write what the import targets.** In the TypeScript examples, `marfa` is a client made as [the TypeScript SDK](/reference/typescript-sdk#create-a-client) shows.
+
+## Upload the file and start the import
+
+[Upload the file](/build/files-upload-download#upload-the-bytes) and keep its `hash`. Then [create a transfer](/reference/api/transfers/createTransfer) with an `import` that names the file as `blob`, its `format` and one target:
+
+- **Items of one type:** `type`, and `name`, a name for this import.
+- **A table's rows:** `item` and `table`.
+- **A new table:** `new_table`, its title.
+
+Here the records of `books.csv` become books, and `match_key` names the column that finds each one again:
+
+```bash tab="CLI" tab-group="client"
+marfa blobs upload books.csv
+marfa transfers start --body '{"import": {"blob": "<hash>", "format": "csv",
+  "type": "core.media.book", "name": "reading-list", "match_key": "Book Id",
+  "map": {"My Rating": "rating"}, "skip": ["Shelf"]}}'
+```
+
+```http tab="HTTP"
+POST /transfers
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "import": { "blob": "<hash>", "format": "csv",
+    "type": "core.media.book", "name": "reading-list", "match_key": "Book Id",
+    "map": { "My Rating": "rating" }, "skip": ["Shelf"] } }
+```
+
+```ts tab="TypeScript"
+import { readFile } from "node:fs/promises";
+import { uploadAndImport } from "@withmarfa/client";
+
+const started = await uploadAndImport(marfa, await readFile("books.csv"), {
+  format: "csv",
+  contentType: "text/csv",
+  type: "core.media.book",
+  name: "reading-list",
+  match_key: "Book Id",
+  map: { "My Rating": "rating" },
+  skip: ["Shelf"],
+});
+```
+
+Marfa answers `202` with the transfer, whose `phase` is `queued`. Keep its `id`. A small CSV, TSV, JSON or JSON Lines file can go as text in `content` in place of `blob`, with no upload. [Import and export file rules](/reference/import-and-export-files) lists the other fields and how each value is read.
+
+## Show the preview
+
+[Read the transfer](/reference/api/transfers/getTransfer) until its `phase` is `previewed`. **Nothing is saved yet.**
+
+```bash tab="CLI" tab-group="client"
+marfa transfers show <id> --json
+```
+
+```http tab="HTTP"
+GET /transfers/<id>
+Authorization: Bearer <key>
+```
+
+```ts tab="TypeScript"
+import { waitForTransfer } from "@withmarfa/client";
+
+const previewed = await waitForTransfer(marfa, started.id, {
+  until: ["previewed"],
+});
+```
+
+The transfer then holds a `preview`. These are some of its fields:
+
+```json
+{
+  "phase": "previewed",
+  "expires_at": "2026-12-08T09:48:11.407Z",
+  "preview": {
+    "counts": { "new": 3, "changed": 0, "unchanged": 0, "refused": 0 },
+    "records": [{ "position": "line 2", "key": "1041", "outcome": "new" }]
+  }
+}
+```
+
+- **`counts` covers every record of the file.** `records` lists the first 1,000, each with its `outcome`.
+- **A changed record lists each field** with the value `in_marfa` and the value `from_file`. A refused record lists its `reasons`.
+- **`samples` holds the first five new records** with the values they would have.
+
+Show the person the preview before you confirm. **A preview expires 30 minutes after its last read,** and each read keeps it for another 30. A file Marfa can't read ends the transfer as `failed` instead, with the reason in [`error.code`](/reference/transfers#what-ends-a-transfer-early).
+
+## Confirm and read the report
+
+[Confirm the transfer](/reference/api/transfers/confirmTransfer), then read it until it ends:
+
+```bash tab="CLI" tab-group="client"
+marfa transfers confirm <id>
+```
+
+```http tab="HTTP"
+POST /transfers/<id>/confirm
+Authorization: Bearer <key>
+```
+
+```ts tab="TypeScript"
+import { confirmTransfer, waitForTransfer } from "@withmarfa/client";
+
+await confirmTransfer(marfa, started.id);
+const ended = await waitForTransfer(marfa, started.id, { until: ["completed"] });
+```
+
+A `completed` transfer ran to the end of the file. **Read its `report` to see what was saved:** `complete` is `true` only when every record was written or already matched. A record that can't be written is in `refused`, and one whose item or row changed after the preview is left as it was, in `changed_since_preview`. [Transfers](/reference/transfers#an-imports-report) lists every field.
+
+A script with no person to ask sets `"confirm": true` in the `import`. The transfer then writes as soon as the file is read.
+
+## Undo an import
+
+The report's `undo` lists what takes the import back:
+
+- **`row_batches`:** reverse each with [Undo a table batch](/reference/api/tables/undoTableBatch).
+- **`created_items`:** [move them to the bin](/reference/api/items/trashItems).
+- **`changed_items`:** each has its `version_before`. Read that [version](/build/versions) and write back the values you want.
+- **`added_links`:** [delete each edge](/reference/api/edges/deleteEdge).
+
+## Cancel a transfer
+
+[Cancel a transfer](/reference/api/transfers/cancelTransfer) with `POST /transfers/<id>/cancel`, or `marfa transfers cancel <id>`. A previewed import ends `canceled` with nothing saved. A writing import sends nothing more: what it saved stands, and the report counts the rest as `not_attempted`.
+
+**Cancel a preview you won't confirm.** An instance holds [four open transfers](/reference/transfers#limits), and a preview left open counts until it expires.
