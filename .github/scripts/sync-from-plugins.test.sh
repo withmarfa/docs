@@ -229,7 +229,7 @@ mkdir -p "${family_root}/types"
 printf '%s\n' '{"name":"tickets","title":"Tickets","description":"Track work.","mark":"lucide:ticket","maker":"WithMarfa","marfa":"0.0.92"}' > "${family_root}/plugin.json"
 printf '%s\n' '{"id":"common.ticket","label":"Ticket","description":"Groups the kinds.","version":0,"parent":"core.task","fields":{"status":{"type":"status","description":"Where it stands.","status_values":[{"value":"backlog","group":"not_started","description":"Wanted."}]}},"display_hints":{"icon":"lucide:ticket","title_field":"title"}}' > "${family_root}/types/common.ticket.json"
 printf '%s\n' '**Use for:** every ticket.' > "${family_root}/types/common.ticket.md"
-printf '%s\n' '{"id":"common.ticket.task","label":"Task","description":"Other work.","version":0,"parent":"common.ticket","fields":{},"display_hints":{"icon":"lucide:wrench"}}' > "${family_root}/types/common.ticket.task.json"
+printf '%s\n' '{"id":"common.ticket.task","label":"Task","description":"Other work.","version":0,"parent":"common.ticket","fields":{},"retention_policy":{"feed_days":30},"display_hints":{"icon":"lucide:wrench"}}' > "${family_root}/types/common.ticket.task.json"
 printf '%s\n' '**Use for:** other work.' > "${family_root}/types/common.ticket.task.md"
 publish family 'add tickets'
 sync family

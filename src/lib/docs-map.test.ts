@@ -65,6 +65,7 @@ describe('buildDocsMap', () => {
       '  - System types',
       ...['Connection', 'Folder', 'View'].map((title) => `    - ${title}]`),
       '  - Tickets]',
+      '  - Notices]',
       '  - Type definition]',
       '  - Field kinds]',
       '- Edge types]',

@@ -294,7 +294,7 @@ if os.path.isdir(types_root):
                 refuse(f"{type_where} is not valid JSON")
             if not isinstance(data, dict):
                 refuse(f"{type_where} is not an object")
-            unknown = sorted(set(data) - {"id", "label", "description", "version", "parent", "fields", "display_hints"})
+            unknown = sorted(set(data) - {"id", "label", "description", "version", "parent", "fields", "display_hints", "retention_policy"})
             if unknown:
                 refuse(f"{type_where} has {unknown[0]}, which a type does not declare")
             if data.get("id") != type_id or not TYPE.match(type_id):
