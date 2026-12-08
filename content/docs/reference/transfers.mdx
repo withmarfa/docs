@@ -1,0 +1,130 @@
+---
+title: Transfers
+description: The phases a spreadsheet import or export moves through on the server, its limits, which credential may use it, what ends it early, and what its report holds.
+job: A developer looks up a transfer's phases, limits, credential rules and report.
+---
+
+A **transfer** is one spreadsheet import or export that the server runs. An import reads a file and writes its records as items or as a table's rows. An export reads records and writes a file. The `marfa` import and export commands, the [MCP tools](/reference/mcp-schema-tools#importing-and-exporting-spreadsheets) and the [TypeScript SDK](/reference/typescript-sdk-transfers) all run transfers, so each behaves as this page says.
+
+[Import a spreadsheet through the API](/build/import-a-spreadsheet-through-the-api) and [Export items or rows through the API](/build/export-items-or-rows-through-the-api) show the steps. [Import and export file rules](/reference/import-and-export-files) says how a file is read and written. The rules are in the contract's [transfers chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/transfers.md).
+
+## Operations
+
+| Operation | What it does |
+| --- | --- |
+| [Create a transfer](/reference/api/transfers/createTransfer) | Starts an import or an export, and answers `202` with the transfer |
+| [Get a transfer](/reference/api/transfers/getTransfer) | Reads its phase, progress, preview and report |
+| [Confirm a transfer](/reference/api/transfers/confirmTransfer) | Writes what a previewed import's preview shows |
+| [Cancel a transfer](/reference/api/transfers/cancelTransfer) | Stops it. What it saved stands |
+| [Get an export's file](/reference/api/transfers/getTransferFile) | Downloads the file a completed export wrote |
+
+`marfa transfers start`, `show`, `confirm`, `cancel` and `file` send these.
+
+## Phases
+
+| `phase` | The transfer |
+| --- | --- |
+| `queued` | Waits its turn |
+| `reading` | Reads the file, or for an export the records |
+| `previewed` | Holds an import's preview, and has saved nothing |
+| `writing` | Saves a confirmed import's records |
+| `completed` | Ran to its end, with a report |
+| `failed` | Stopped early, with an `error` that holds a `code` and a `message` |
+| `canceled` | Was canceled |
+| `expired` | Held a preview that nobody read or confirmed in time |
+
+- **An import stops at `previewed`** unless its start sets `confirm` to `true`. A confirm of a transfer in any other phase is refused `409 transfer_not_previewed`.
+- **An export has no preview.** It goes from `reading` to `completed`.
+- **`completed` doesn't mean every record was saved.** An import whose every record is refused ends `completed`, with each record in the report's `refused`. `failed` means the transfer itself stopped.
+- **A cancel of an ended transfer** answers it unchanged.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| An import's file | 64 MiB and 100,000 records |
+| Open transfers on an instance | 4, counting each one that is `queued`, `reading`, `previewed` or `writing` |
+| Files of the open transfers together | 128 MiB |
+| Transfers that read or write at once | 1. The others stay `queued` |
+| A preview nobody reads or confirms | Expires after 30 minutes. Each read gives it another 30 |
+| Records listed in a preview or a report list | The first 1,000. The counts cover every record |
+| An ended transfer, with an export's file | Removed 7 days after it ended |
+
+A start past the open or file limit is refused `409 transfer_limit_reached`. Confirm or cancel a transfer, or wait for a preview to expire.
+
+## An import's fields
+
+[Create a transfer](/reference/api/transfers/createTransfer) describes each field of an `import` and an `export`. [Import and export file rules](/reference/import-and-export-files) names each rule by the option of `marfa rows import` and `marfa items import`, which the commands send as these fields:
+
+| Option | Field |
+| --- | --- |
+| `--format`, `--sheet`, `--encoding`, `--time-zone` | `format`, `sheet`, `encoding`, `time_zone` |
+| `--type`, `--as` | `type`, `name` |
+| The item and table, or `--new-table` | `item` and `table`, or `new_table` |
+| `--match-key`, `--match-id` | `match_key`, `match_id` |
+| `--map`, `--kind`, `--date-format` | `map`, `kinds`, `date_formats`, each an object keyed by the file's header |
+| `--skip`, `--link` | `skip`, `links`, each a list |
+| `--blanks clear` | `blanks` set to `clear`. `keep`, the default, leaves the value |
+
+An export's `type`, `filter`, `view` and `guard_formulas` are the options of the same names.
+
+## Who may use a transfer
+
+**Only an API key or an app's access token starts a transfer.** The owner's browser session and the local control socket are refused, as they are for an item write.
+
+- **A key holds the transfers it starts.** Any other credential that reads, confirms or cancels one gets `404 transfer_not_found`.
+- **An app holds a transfer for its refresh chain:** the access token that started it and every token refreshed from that one. A token refreshed after the preview can confirm it.
+- **A credential with `instance.maintain` can cancel any transfer.** It can't read or confirm another's, or fetch its file.
+- **A transfer acts as the credential that started it, as it stands at each request.** An app's transfer never reaches past the narrowest scopes of the tokens of its chain that started, read, confirmed or canceled it, or of the chain's newest token.
+- **A transfer goes on after the access token that started it expires,** while the app's grant stands.
+- **`Idempotency-Key` on a start** makes a repeat answer the first transfer. The same key from another refresh chain of the app gets `404 transfer_not_found`.
+
+## What ends a transfer early
+
+A `failed` transfer names why in `error.code`. A problem with the file or the request ends an import before it saves anything:
+
+| `error.code` | When |
+| --- | --- |
+| `file_too_large`, `too_many_records` | The file passes a limit |
+| `sheet_needed` | A workbook has several sheets and the import names none |
+| `invalid_choice` | A header goes to no field or column and is neither mapped nor skipped, `match_key` and `match_id` are both named, or an item import's `name` can't be a source name |
+| `invalid_import` | A link names a type that isn't registered |
+| `invalid_export` | An export's selection holds several types and names none, holds no item and names no type, or names a wildcard or a list of types |
+| `type_not_found` | An export names a type that isn't registered |
+
+The rest can end a transfer that has already saved records. What was saved stands, and the report says what wasn't:
+
+| `error.code` | When |
+| --- | --- |
+| `credential_revoked` | The key was revoked or expired, or the app's refresh chain ended, such as when its grant was withdrawn |
+| `credential_refused` | A request of the transfer was refused `401` or `403` while the credential still works, such as after a key was narrowed |
+| `server_stopped` | The server stopped while the transfer wrote, or while an export read |
+| `progress_not_saved` | The server couldn't record its progress, so it sent no further write |
+
+- **After a server that was killed starts again,** a transfer that was writing is `failed`. The records of the request in flight are in the report's `unsettled`, because they may or may not be saved. A transfer that was `previewed` is `expired`.
+- **A cancel the server recorded holds across a restart.** The transfer ends `canceled` and isn't run again.
+- **A failed or canceled export keeps no file.**
+
+## An import's report
+
+A report is present once a transfer has ended after it began. **Every record of the file is in exactly one place in it.**
+
+| Field | What it holds |
+| --- | --- |
+| `saved` | `true` if the transfer wrote what it was asked to, `false` if it ended before it wrote everything. Where it stopped part way, `undo` lists what it saved |
+| `complete` | `true` only if every record was written or already held what the file says |
+| `created`, `updated`, `unchanged` | How many records were saved as new, changed an item or row, or already matched |
+| `refused` | Records the file holds that can't be written, each with its `position` and `reasons` |
+| `changed_since_preview` | Records whose item or row changed after the preview, which were left as they were |
+| `failed` | Records Marfa refused when the transfer sent them |
+| `unsettled` | Records sent whose outcome isn't known. Check each before you import again |
+| `links_not_written` | Saved records with a link that wasn't written |
+| `not_attempted` | How many records were never sent, because the transfer stopped |
+| `stopped` | Why the transfer ended before the end of the file, or `null` |
+| `table`, `table_maybe` | The ID of the new table's item. `table_maybe` holds it when no answer says whether the table was made |
+| `totals` | How many records each list holds in all |
+| `undo` | What takes the import back. It is always whole |
+
+`undo` holds `row_batches`, which [Undo a table batch](/reference/api/tables/undoTableBatch) reverses one at a time, `created_items`, `changed_items` with each item's `version_before` and `version_after`, and `added_links`, `moved_links` and `removed_links`. An import that changed nothing lists nothing to undo.
+
+An export's report holds the count of `records`, the `format`, `size_bytes` and `file_name`, with the counts [Import and export file rules](/reference/import-and-export-files#export) names.

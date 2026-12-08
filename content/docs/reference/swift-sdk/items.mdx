@@ -1,9 +1,9 @@
 ---
-title: Items and views in the Swift SDK
-sidebar_label: Items and views
-headTitle: Swift SDK items and views
-description: Read and write the items, edges, tags and saved views that a working copy holds, and make an item's ID before its create.
-job: A Swift builder looks up the calls that read and write items, edges, tags and views.
+title: Items in the Swift SDK
+sidebar_label: Items
+headTitle: Swift SDK items
+description: Read and write the items, edges and tags that a working copy holds, and make an item's ID before its create.
+job: A Swift builder looks up the calls that read and write items, edges and tags.
 ---
 
 A working copy answers reads from its store with no request and **queues every write,** which shows at once and reaches the server at the next [drain](/reference/swift-sdk/queue). Each write returns its `QueuedWrite`. [Write in a working copy](/build/write-in-a-working-copy) explains the model.
@@ -26,7 +26,9 @@ A working copy answers reads from its store with no request and **queues every w
 
 An `Item` has the API's fields, with `title` and `body` read from the type's fields, plus **`readOnly`** (advice, as [Working copy](/reference/swift-sdk/working-copy#declare-pin-catch-up) says) and `unreadableProperties`, which says why `properties` is empty where the copy can't read a row. `restoredAt` says when the item last came back from the bin. Once it is set, the [feed window](/build/items-and-types#library-and-feed) leaves the item alone.
 
-`ListFilters` and `SearchFilters` share `types`, `states`, `allStates`, `tier`, `tags`, `occurredAfter`, `occurredBefore`, `filter` and `beneath`. A list adds `source`, `updatedAfter`, `updatedBefore`, `limit` and `offset`.
+**`lastActivityAt` is the later of the item's last write and the last change to any of its [table rows](/reference/swift-sdk/tables).** A row change moves it and leaves `updatedAt` alone. While a write the copy queued to the item's fields, state, tags or rows waits, it is the later of the server's time and the time that write was queued, so a list sorted by it places the item at once. A queued edge or extension write doesn't move it.
+
+`ListFilters` and `SearchFilters` share `types`, `states`, `allStates`, `tier`, `tags`, `occurredAfter`, `occurredBefore`, `source`, `updatedAfter`, `updatedBefore`, `filter` and `beneath`. A list adds `limit` and `offset`.
 
 | Filter | Rule |
 | --- | --- |
@@ -34,9 +36,10 @@ An `Item` has the API's fields, with `title` and `body` read from the type's fie
 | `states` | `nil` is active only. `[.trashed]` lists the bin, newest first. Empty, or beside `allStates`, is refused. |
 | `filter` | The server's [filter grammar](/reference/filter-expressions). **A `backref` term is refused `invalid`.** |
 | `beneath` | An item and what it reaches along `parent-of`, as far as the copy holds. |
-| `updatedAfter` | Orders by update time. A `sort` naming another order is refused. |
+| `source` | Only the items stamped with exactly this source, compared case sensitively. A blank source throws `validation`. |
+| `updatedAfter`, `updatedBefore` | The update time's bounds: `updatedAfter` is inclusive and `updatedBefore` exclusive, and either works alone. **A list with `updatedAfter` orders by update time, oldest first,** and refuses a `sort` naming another order. A search keeps its rank order. |
 
-`Sort(field:direction:)` takes `.createdAt` (the default, descending), `.updatedAt`, `.occurredAt` or `.property(name:)`. `Counted` is `.edge(edgeType:)` for items linking in, `.backref(edgeType:)` for items linked out to, or `.rows(table:)`. An `ItemCount` has `total`, `statusGroups` and `held`. **Only active items count.** Where neither the copy nor the server can answer, it throws `CountError.unavailable`: **show no count, never 0.** `Server.itemCounts(of:_:)` serves an app with no copy.
+`Sort(field:direction:)` takes `.createdAt` (the default, descending), `.updatedAt`, `.occurredAt`, `.lastActivityAt` or `.property(name:)`. `.lastActivityAt` orders by `Item.lastActivityAt`, a tie by ID in the sort's direction. `Counted` is `.edge(edgeType:)` for items linking in, `.backref(edgeType:)` for items linked out to, or `.rows(table:)`. An `ItemCount` has `total`, `statusGroups` and `held`. **Only active items count.** Where neither the copy nor the server can answer, it throws `CountError.unavailable`: **show no count, never 0.** `Server.itemCounts(of:_:)` serves an app with no copy.
 
 ## Read an item's link
 
@@ -110,17 +113,4 @@ A date before 1970, after the year 10889 or not finite is held to the nearest ti
 | `metadata.replaceTags(of:with:)` | Every tag in one write. |
 | `extensions.write(_ namespace:_ body:on:readRevision:)`, `extensions.delete(_ namespace:from:readRevision:)` | An extension's whole body, or its removal. Given a read's `revision`, a write over a later change is blocked `conflict_unresolved`, keeping your value. |
 
-An item's table rows are read and written through `copy.tables` ([Tables](/reference/swift-sdk/tables)).
-
-## Saved views
-
-A saved view is a `system.view` item, a `SavedView`, never named `View`. **Hydrate with `system.view` in the slice, or pin a view,** to hold it.
-
-| Call | Answers |
-| --- | --- |
-| `items.views()`, `items.view(_:)` | The held views, or one. |
-| `items.list(inView:limit:offset:)`, `items.groups(inView:timeZone:)`, `copy.search(_:inView:limit:)` | The view's items in its sort order, its `ViewGroup`s, and a search narrowed to it. |
-| `Server.groups(ofView:timeZone:)` in `MarfaAPI` | The view's groups from the server, for an app with no copy. With no `timeZone`, dates group in UTC. |
-| `copy.createView(_ ViewSettings, idempotencyKey:)`, `changeView(_:_ ViewSettingsChange, baseVersion:idempotencyKey:)`, `deleteView(_:idempotencyKey:)` | Write a view **at once, never through the queue.** A delete is for good. |
-
-**A view's reads never answer in part:** they throw `hydrationIncomplete` while the copy fills or is stale, `notFound` for a view not held, and `invalid` where the copy can't answer the whole view, such as a type outside the slice or a revoked view. `ViewSettings` holds `title`, `query` (`types`, `tier`, `states`, `filter`, `beneath`), `sort` and `group` (`by`, `bucket`, `order`, `hidden`). A `filter` takes `status_group`. With no server a write throws `noServer`. **After a `network` failure retry with the same `idempotencyKey`.** A setting changed since `baseVersion` throws `versionConflict`. [Save and read a view](/build/views) shows a view on screen.
+An item's table rows are read and written through `copy.tables` ([Tables](/reference/swift-sdk/tables)), and a saved view's items through the calls in [Saved views](/reference/swift-sdk/views).

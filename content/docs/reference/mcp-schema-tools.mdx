@@ -1,0 +1,63 @@
+---
+title: MCP schema tools
+description: The tools the /mcp/schema endpoint adds for shaping what an instance holds, when each is offered, and how an agent imports or exports a spreadsheet with them.
+job: A developer looks up the tools /mcp/schema adds, and how an agent imports or exports a spreadsheet with them.
+---
+
+`/mcp/schema` serves the [everyday tools](/reference/marfa-mcp-server#everyday-tools) and these, for shaping what the instance holds. **Each call is an API call made with the credential the client sent,** so a refusal carries the code the API answers. The rules are in the contract's [MCP chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md).
+
+## Tools
+
+| Tool | What it does | Offered when the credential |
+| --- | --- | --- |
+| `marfa_save_type` | Registers or changes a type, with its `guidance` | May register types, or holds `schema.write` |
+| `marfa_save_view` | Makes or changes a saved view | Writes `system.view` |
+| `marfa_move_items` | Moves every item of one type to another as a job | Writes a type |
+| `marfa_bulk_save` | Creates up to 200 items [with their edges](/reference/mcp-item-writes#edges-in-a-bulk-save), or with `mode: "upsert"` updates saved ones | Writes a type |
+| `marfa_import` | Previews a spreadsheet import, and saves nothing | Writes a type |
+| `marfa_transfer` | Reads, confirms or cancels an import or an export | Reads or writes a type |
+| `marfa_export` | Writes items or a table's rows as a file | Reads or writes a type |
+| `marfa_search_docs` | Says where to search these docs | Always |
+| `marfa_sources` | Lists each source's name and mark | Always |
+| `marfa_name_source` | Names a source: its own, one it claims, or any with `keys.manage` | Always |
+
+[Reading a type](/reference/marfa-mcp-server#reading-a-type) says what `marfa_save_type` takes for `guidance`.
+
+## Importing and exporting spreadsheets
+
+The three tools start, read, confirm and cancel [transfers](/reference/transfers), the imports and exports the server runs. Their limits and credential rules are the API's. An answer holds the `transfer` and `next`, a sentence that tells the agent what to do now.
+
+### Preview an import
+
+`marfa_import` takes the arguments an import takes in [Create a transfer](/reference/api/transfers/createTransfer), such as `format`, a target, `map`, `skip` and `match_key`. [Import and export file rules](/reference/import-and-export-files) says what each does.
+
+- **The file** is `content`, the text of a CSV, TSV, JSON or JSON Lines file that fits in the call, or `blob`, the hash of a file uploaded with [Upload a blob](/reference/api/blobs/uploadBlob). A workbook needs `blob`.
+- **It always stops at the preview.** It saves no item and no row, and a call that names `confirm` is refused `validation_error`.
+- **It waits up to 15 seconds for the preview.** If Marfa is still reading the file, `next` says to call `marfa_transfer` with the transfer's `id`.
+- **A preview stays open for 30 minutes after its last read.** The agent cancels one it won't confirm before it previews again, because an instance holds four open transfers.
+
+### Read, confirm or cancel a transfer
+
+`marfa_transfer` takes the transfer's `id` and an `action`:
+
+| `action` | What it does |
+| --- | --- |
+| `read`, or left out | Answers the transfer as it stands. For a completed export, it also answers the file |
+| `confirm` | Writes what a previewed import's preview showed, which can change items and rows that exist. It answers the report once the import ends, or the transfer as it stands after 15 seconds |
+| `cancel` | Stops the transfer. What it saved stands, and the report says what wasn't attempted |
+
+**The agent confirms only after the person has seen the preview and agreed.** The tool is marked destructive, so a client asks first.
+
+A long list in a preview or a report is cut to fit the answer, with the count of what was cut in `<list>_left_out`, such as `created_items_left_out` in `undo`. [Get a transfer](/reference/api/transfers/getTransfer) or `marfa transfers show <id>` reads every entry.
+
+A credential that didn't start a transfer gets `transfer_not_found`. One with `instance.maintain` can cancel it and do nothing else with it.
+
+### Export items or rows
+
+`marfa_export` takes a `format` of `csv`, `tsv`, `json` or `jsonl`, and one selection: `type` with an optional `filter`, `view`, or `item` with `table`. `guard_formulas` is for CSV and TSV.
+
+- **A file of UTF-8 text up to 20,000 bytes comes back in `file.content`,** with its `name`, `mime_type` and `size_bytes`.
+- **A larger file stays with its transfer.** The answer holds `size_bytes` and no `content`, and `next` names where to read it: [Get an export's file](/reference/api/transfers/getTransferFile), or `marfa transfers file <id>`.
+- **An export still running after 15 seconds** answers the transfer. `marfa_transfer` with its `id` then answers the file once it is completed.
+
+`marfa_export` writes items or rows, never the whole instance: [no tool exports an instance](/reference/mcp-admin-tools#what-no-tool-does).
