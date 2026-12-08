@@ -1,0 +1,60 @@
+---
+title: MCP create tool
+description: What the MCP tool that saves an item does when a call repeats a key, what a repeat does to tags, edges and an item in the bin, and what its answer says was written.
+job: A developer looks up what a repeated call to the MCP create tool writes.
+---
+
+`marfa_create` is one of the [tools](/reference/marfa-mcp-server#tools) an instance serves over MCP. With a `source_id`, the agent's own stable key for the item, a repeated call updates the item that holds the key and saves no second one. An agent that raises a notice each time a check runs keeps one open notice this way. **The call writes the item as [Create an item](/reference/api/items/createItem) does for the same body,** so a refusal carries the code the API answers. The rules are in the contract's MCP chapter, under [Saving under a natural key](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md#saving-under-a-natural-key) and [Saving a file](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md#saving-a-file).
+
+## Where a call lands
+
+The credential's source with the `source_id` is the item's [natural key](/build/write-safely#create-an-item-only-once).
+
+| An item of the credential's source that holds the `source_id` | What `marfa_create` does |
+| --- | --- |
+| None | Creates an item with that `source_id` |
+| An active or archived item of the type the call names | Updates that item, and creates none |
+| An item in the bin, of the type the call names | Leaves the item as it stands, in the bin, unless the call [attaches a file](#a-file-to-attach) |
+| An item of another type | Refuses the call `type_mismatch` |
+
+## Tags and edges on a repeat
+
+| The repeat | What happens to the item it updates |
+| --- | --- |
+| Names `tags` | Its tags are replaced with the tags named, a person's tags included |
+| Leaves `tags` out | Its tags stay as they are |
+| Names an edge type's ID in `edges` | Its edges of that type that run from it are replaced with edges to the items listed. An empty list removes them |
+| Names a [reverse name](/reference/mcp-item-writes#edges-saved-with-an-item) in `edges` | The edges that don't stand yet are added, and none is removed, even for an empty list |
+
+So an agent leaves `tags` out of a repeat to keep the tags a person added.
+
+## The version the agent read
+
+`version`, sent with `source_id`, is the item's version as the agent read it. It keeps a repeat from overwriting a change made since.
+
+| Since that version | What `marfa_create` does |
+| --- | --- |
+| A field the call changes has changed | Refuses the call `version_conflict`, and leaves the item as it was |
+| Only other fields have changed | Applies the call's changes over the current item, so both changes are kept |
+| The item has changed, and Marfa holds no snapshot of that version. It never holds one of version `0` | Refuses the call `ancestor_unavailable` |
+
+[Versions](/build/versions#history) says which snapshots Marfa keeps.
+
+## What the answer says was written
+
+| `created` | `updated` | The call |
+| --- | --- | --- |
+| `true` | `false` | Saved an item |
+| `false` | `true` | Wrote to an item it didn't create: a field, a tag, or an edge from or to it |
+| `false` | `false` | Wrote nothing: the item is as stored, or in the bin |
+
+The answer names the item either way. A call that writes only edges answers the `version` the item already held.
+
+## A file to attach
+
+With `url` or `file`, `attach_to` names an item to attach the saved file to.
+
+- **When the `source_id` or `id` lands on an item in the bin,** the call is refused `item_not_found` with `details.trashed` `true`. It names the item in `item` and attaches nothing. [Restore the item](/reference/mcp-item-writes#changing-an-item) with `marfa_update`, sending `state` `active` and `from` `trashed`, then save the file again.
+- **When the attach is refused after the call saved or changed the item,** the error names the item in `saved`. Attach the file with `marfa_update` rather than saving it again.
+- **When the attach is refused and the call wrote nothing,** the error names the item in `item`, and has no `saved`.
+- **An app refused for a [scope its token lacks](/reference/marfa-mcp-server#endpoints)** gets the `403` `insufficient_scope` challenge only when the call wrote nothing. After a write it gets the tool's error, because calling again would repeat that write.
