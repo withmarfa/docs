@@ -230,13 +230,13 @@ const missingPage = (type: CatalogType) =>
   `The catalog ships ${type.id} and no page covers it. Expected content/docs/catalog/(types)/(${type.id.split('.')[0]})/${slugOf(type)}.mdx, titled "${type.label}" with identifier ${type.id}, listed in that folder's meta.json and including src/generated/catalog/${type.id}.md.`;
 const CORE_SLUGS = CORE_TYPES.map(slugOf);
 const SYSTEM_SLUGS = SYSTEM_TYPES.map(slugOf);
-const OTHER_PAGES = ['items', 'types', 'field-kinds', 'type-definition', 'tickets', 'edges', 'events', 'permissions', 'connectors'];
+const OTHER_PAGES = ['items', 'types', 'field-kinds', 'type-definition', 'tickets', 'notices', 'edges', 'events', 'permissions', 'connectors'];
 const CONNECTORS_DIR = 'connectors';
 const CONNECTOR_SLUGS = readConnectors(ROOT).map((connector) => connector.name);
 const EDGES_DIR = 'edges';
 const EDGE_SLUGS = catalog.edge_types.map((edge) => edge.id);
 const TYPES_DIR = '(types)';
-const TYPES_PAGES = ['types', 'type-definition', 'field-kinds', 'tickets'];
+const TYPES_PAGES = ['types', 'type-definition', 'field-kinds', 'tickets', 'notices'];
 
 describe('the catalog the pages follow', () => {
   it('is the synced copy, with the types the pages cover', () => {
