@@ -2,7 +2,7 @@
 title: Copy driver in the Swift SDK
 sidebar_label: Copy driver
 headTitle: Swift SDK copy driver
-description: The calls of CopyDriver, which hydrates a working copy, drains its queue, catches it up, counts its unsent writes and signs an app out.
+description: The calls of CopyDriver, which hydrates a working copy, drains its queue, clears answered writes, catches it up, counts its unsent writes and signs an app out.
 job: A Swift builder looks up what a copy driver does for a working copy and the calls it offers.
 ---
 
@@ -34,6 +34,7 @@ let driver = CopyDriver(
 | Stops hydrating | The server refused the key. | It waits for [`use(_:)`](#calls), or for the copy's connection to leave `.keyRefused`. |
 | Drains | 600 milliseconds after the last write made through it. | A burst of writes leads to one drain. It doesn't drain while the connection is `.keyRefused`. |
 | Releases a write | A drain leaves it blocked `.keySpent`. | Once for each write, with `queue.release(_:ifBlockedFor:)`, then drains again. |
+| Clears answered writes | Each time it reads the queue. | It takes out each write the server accepted, merged or conflicted, except those the app [keeps](#keep-a-writes-answer). |
 | Catches up | The network path becomes satisfied. On macOS, also when the Mac wakes. On iOS, also when the app is about to enter the foreground. | As `catchUpNow()` does. |
 | Sends the queue | The app is about to resign active. On iOS, also when it enters the background. | As `sendNow()` does. |
 
@@ -46,6 +47,7 @@ let driver = CopyDriver(
 | `update(_:_ Edit)` | Queues an edit to an item, as [`items.update`](/reference/swift-sdk/items) does, and drains soon after. Returns the `QueuedWrite`. Throws what the copy throws, such as a refusal when `baseVersion` isn't the version the copy holds. |
 | `updateAsRead(_:_ Edit)` | Queues an edit read at an older version, as `items.updateAsRead` does, and drains soon after. |
 | `write(_:)` | Runs the closure with the copy, for any other write, and returns what the closure returns. It updates the counts before it returns, and schedules a drain. |
+| `writeKeepingAnswer(_:)`, `keepAnswers(for:)`, `stopKeepingAnswers(for:)` | [Keep a write's answer](#keep-a-writes-answer) in the queue, and stop keeping it. |
 | `item(_:)` | Reads an item. **During the first hydration, an item the copy doesn't hold yet is fetched and pinned,** so the read doesn't throw `hydrationIncomplete`. The pin stays until `copy.unpin(_:)`. An item the server doesn't hold, or holds in the bin, throws `notFound`. |
 | `counts`, `countChanges()` | The [counts](#counts) as they stand, and an `AsyncStream` that gives them at once and again at each change. |
 | `sendNow()` | Sends the queue once, releases writes blocked `.keySpent`, and returns the counts. |
@@ -56,9 +58,30 @@ let driver = CopyDriver(
 
 **Each edit is its own queued write.** Two edits to one field are two writes, sent in order, and the driver merges none.
 
-`update`, `updateAsRead` and `write` throw `closed` once the driver is closing or closed, and during a sign-out.
+`update`, `updateAsRead`, `write` and `writeKeepingAnswer` throw `closed` once the driver is closing or closed, and during a sign-out.
 
 **A write made on `driver.copy` directly is counted but schedules no drain.** It joins the queue as any write does, and the counts include it when the copy's next update arrives. It is sent by the next drain, whatever starts that drain.
+
+## Keep a write's answer
+
+**The driver clears a write from the queue once the server has accepted, merged or conflicted it,** so `queue.all()` doesn't list it after the drain. Refused, blocked and dead writes stay until the app [settles them](/reference/swift-sdk/queue#settle-a-write). The driver clears nothing while it signs out.
+
+To read a write's answer, keep it:
+
+```swift
+let write = try await driver.writeKeepingAnswer { copy in
+    try await copy.items.update(file.id, edit)
+}
+_ = await driver.sendNow()
+let answered = try await driver.copy.queue.all().first { $0.id == write.id }
+await driver.stopKeepingAnswers(for: [write.id])
+```
+
+| Call | Does |
+| --- | --- |
+| `writeKeepingAnswer(_:)` | Runs a write as `write(_:)` does, and keeps its answer in the queue. The closure returns the `QueuedWrite`. The write is kept before the driver can clear it, however soon a drain answers it. |
+| `keepAnswers(for:)` | Keeps the answers of writes already made, by ID. **An answer the driver has already cleared isn't brought back,** so prefer `writeKeepingAnswer(_:)`. |
+| `stopKeepingAnswers(for:)` | Undoes one `writeKeepingAnswer(_:)` or `keepAnswers(for:)` for each write. An answered write that no call still keeps is then cleared. |
 
 ## Counts
 

@@ -1,0 +1,60 @@
+---
+title: Who may use a transfer
+description: Which credential may start, read, list, confirm or cancel a spreadsheet import or export, the access a start needs, and what Marfa leaves out of an answer once that access is gone.
+job: A developer looks up what each credential may do with a transfer, and what it sees of one.
+---
+
+A [transfer](/reference/transfers) is held by the credential that started it. **Only an API key or an app's access token starts a transfer.** The owner's browser session and the local control socket are refused, as they are for an item write. The rules are in the contract's [transfers chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/transfers.md#who-may-use-a-transfer).
+
+## Who holds a transfer
+
+- **A key holds the transfers it starts.** Any other credential that reads, confirms or cancels one gets `404 transfer_not_found`.
+- **An app holds a transfer for its refresh chain:** the access token that started it and every token refreshed from that one. A token refreshed after the preview can confirm it.
+- **A transfer acts as the credential that started it, as it stands at each request.** An app's transfer never reaches past the narrowest scopes of the tokens of its chain that started, read, confirmed or canceled it, or of the chain's newest token.
+- **A transfer goes on after the access token that started it expires,** while the app's grant stands.
+- **`Idempotency-Key` on a start** makes a repeat answer the first transfer, once [the start's checks](#what-a-start-needs) pass again. The same key from another refresh chain of the app gets `404 transfer_not_found`.
+
+## What a start needs
+
+[Create a transfer](/reference/api/transfers/createTransfer) checks the credential's access before it starts anything. A refused start makes no transfer, so it holds no place against the [limits](/reference/transfers#limits).
+
+| The start names | The credential needs | Without it |
+| --- | --- | --- |
+| An import's `type` | Write on the type | `403 type_not_permitted` |
+| An import's `item` and `table` | Write on the item | `403 type_not_permitted`, or `404 item_not_found` for an item it can't read |
+| An import's `new_table` | Write on [`core.table`](/catalog/table) items of its own | `403 type_not_permitted` |
+| An export's `type` | Read on the type | `403 type_not_permitted` |
+| An export's `view` | Read on the view | `404 item_not_found`, also for an ID that isn't a view |
+| An export's `item` and `table` | Read on the item | `404 item_not_found` |
+
+**A start sent again with the same `Idempotency-Key` is checked again.** A credential that lost the access since the first start gets the refusal, not the first answer.
+
+## Listing open transfers
+
+[List open transfers](/reference/api/transfers/listTransfers), or `marfa transfers list`, answers each transfer that hasn't ended as a summary, oldest first. A key or an app sees the transfers it holds.
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `kind`, `phase` | The transfer's ID, `import` or `export`, and its [phase](/reference/transfers#phases) |
+| `holder` | `key` if an API key started it, `app` if an app's access token did |
+| `yours` | `true` if the credential that lists it holds it |
+| `created_at`, `updated_at` | When it was created, and when it last changed or a read last kept its preview open |
+
+A summary never holds the transfer's target, file name, preview or report.
+
+## What a maintainer may do
+
+A credential with `instance.maintain` works with the transfers of other credentials in two ways, so that it can free a place against the limits:
+
+- **It lists every open transfer.** `yours` is `false` on each one that another credential holds.
+- **It cancels a transfer another credential holds.** The answer is the transfer's status: the summary's fields, `progress`, and `error` with only its `code` when the transfer failed.
+
+It can't read or confirm a transfer another credential holds, or fetch its file.
+
+## When the holder loses access
+
+A preview and a report show records, so Marfa answers them only while the holder may still read what they show. That is the type an import writes or an export names, the item whose table it reads or writes, and each type of the items an export read or that its report counts as left out.
+
+**Once the holder can't read one of these, the transfer is answered with `withheld` set to `true`.** It has no `preview` and no `report`, and its `error` holds only the `code`. Its `phase` and `progress` stay, so the holder can still follow it and cancel it. [Get an export's file](/reference/api/transfers/getTransferFile) answers `404 transfer_file_not_found`.
+
+A transfer whose key is revoked, or whose own request is refused after the key was narrowed, ends [`failed`](/reference/transfers#what-ends-a-transfer-early).

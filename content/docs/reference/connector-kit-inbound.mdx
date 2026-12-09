@@ -1,0 +1,68 @@
+---
+title: Connector kit inbound webhooks
+sidebar_label: Connector kit webhooks
+description: Look up how the connector kit checks a vendor's webhook deliveries, which of them start a run, and how it marks each one.
+job: A connector author looks up which of a vendor's webhook deliveries start a run in the connector kit.
+---
+
+A connector built on the [connector kit](/reference/connector-kit) can act on a vendor's webhooks between its scheduled runs. The vendor posts to an inbound endpoint, an address on the instance that belongs to the connector. Marfa stores each request as a delivery and never reads it. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What a connector declares
+
+A connector's `inbound` holds two functions.
+
+| Function | What it answers |
+| --- | --- |
+| `verify(delivery, env, signal)` | Whether the vendor sent the delivery, by its signature. |
+| `hints(delivery)` | What the delivery says changed: a list of `{ type, id }`, or `"everything"`. |
+
+- **A delivery that fails `verify`, or whose `verify` throws, is marked `rejected` for good.** Keep `verify` off the network, since a check that fails for a passing reason rejects a genuine delivery.
+- **`signal` aborts after ten seconds.** A check still running then leaves its delivery waiting for a later run, and the run raises a condition.
+- **A `hints` that throws means `"everything"`.** The run raises a condition that counts them.
+- **A hint is never the vendor's state.** A vendor can send deliveries twice, out of order or not at all, so the run fetches what a hint names and writes that.
+
+## Which deliveries start a run
+
+A connector host starts a connector with `--every`, which runs it on a schedule. Between scheduled runs the kit looks for waiting deliveries, every ten seconds unless `--look-every` sets another interval. A look that finds none makes one request.
+
+When deliveries wait, the look reads the owner's [mapping](/reference/connector-kit#mapping) and checks each verified delivery in turn.
+
+| What `hints` answers | What the look does |
+| --- | --- |
+| A type that a kind turned on reads | Starts a run. |
+| A type the connector does not declare | Starts a run, which says so. |
+| `"everything"` | Starts a run while any kind is on. |
+| An empty list, or only types whose kind is off | Marks the delivery `processed` and starts no run. |
+
+**A connector ignores an event by answering `[]` from `hints`.** The look writes nothing for that delivery but its mark.
+
+**The look stops at the first delivery that needs a run.** That run takes it and every delivery behind it. A delivery whose body cannot be fetched, or that does not pass `verify`, is also left for a run.
+
+**A repeat of a delivery marked `processed` without a run is a duplicate,** and the kit does not read it again. The next scheduled run reads the vendor whole, so it picks up what the delivery named.
+
+**While the connector holds the condition that it has no live inbound endpoint, any waiting delivery starts a run.** That run clears the condition.
+
+## What a run takes
+
+Every run first collects up to 500 waiting deliveries and fetches each body to verify it.
+
+- **A body that cannot be fetched** leaves its delivery waiting, with a condition. The rest are taken.
+- **A repeat** of a delivery already processed, or of one verified earlier in the same collection, is marked `duplicate`. The repeat is told by the header the inbound endpoint names.
+- **A run that ends without error** marks its deliveries `processed`. A run that fails leaves them waiting for the next scheduled run.
+- **Each run's report** counts the deliveries it processed, rejected and marked duplicate.
+
+`context.hints` holds, by type, the IDs the deliveries named. It is `undefined` on a scheduled run, and on a run whose deliveries asked for everything. Both read the vendor whole. **A run with hints clears no condition and throws on `checkpoint`,** since it read only part of the vendor.
+
+A connector started with `--once` makes one run and takes waiting deliveries only then.
+
+## The endpoint
+
+The connector's own key, or a key that holds `connectors.manage`, makes the inbound endpoint:
+
+```bash
+marfa connectors endpoints create <connector-id> --label <vendor> --duplicate-header <header>
+```
+
+The answer shows the address in full only this once. `--duplicate-header` names the header a vendor repeats on a redelivery, such as `X-GitHub-Delivery`. A connector holds at most ten live inbound endpoints.
+
+The operations behind these rules are in [Build a connector without the kit](/build/connector-without-the-kit#take-a-vendors-webhooks), and the contract is [inbound webhooks](https://github.com/withmarfa/marfa/blob/main/conformance/spec/inbound-webhooks.md).
