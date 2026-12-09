@@ -21,7 +21,7 @@ let report = try await prepared.confirm()
 
 | Call | Does |
 | --- | --- |
-| `prepareImport(file:to:format:options:requestTimeout:onUpdate:)` | Uploads the file, has the server read it, and returns a `PreparedImport`: the transfer's `id`, the server's `preview` and the `transfer` that carried it. **Nothing is saved yet.** |
+| `prepareImport(file:to:format:options:requestTimeout:onUpdate:)` | Uploads the file, has the server read it, and returns a `PreparedImport`: the transfer's `id`, the server's `preview` and the `transfer` that carried it. **Nothing is saved yet.** A file over 64 MiB throws `invalid` before anything is sent. |
 | `PreparedImport.confirm(onUpdate:)` | Writes what the preview showed, waits for the transfer to end and returns its report. A record the server refused is in that report. |
 | `PreparedImport.cancel()` | Cancels the transfer and returns its ended reading. Before a confirm nothing is saved. During one, what was written stays. |
 
@@ -43,7 +43,7 @@ let report = try await prepared.confirm()
 | `encoding` | The text encoding of a text file, such as `windows-1252`. `nil` is UTF-8. |
 | `map` | Where a header goes: each header with its field or column name. |
 | `skip` | Headers left out. |
-| `matchKey` | The header whose values find a record again, so a second run changes nothing already saved. |
+| `matchKey` | The header whose values find a record again, so a second run updates the records that differ and leaves the ones that already match unchanged. |
 | `matchID` | The header of Marfa item or row IDs, to match on instead of a key. |
 | `kinds` | The kind of each column of a new table. A header not named gets the first kind every one of its values fits, or `string`. |
 | `clearBlanks` | Whether a blank cell clears the value it maps to. `false` changes nothing for a blank. |
@@ -67,6 +67,7 @@ try await server.exportItems(.type("core.file"), to: destinationURL)
 
 - **The destination changes only once the whole file has arrived.** The file is written to a temporary folder on the destination's volume, then moved over the destination, so a failure leaves the destination as it was.
 - **`ItemSelection.type(_:filter:)` names the items of one type,** which a [filter expression](/reference/filter-expressions) can narrow. `.view(_:type:)` names the items a saved view lists, in its order. They must all be of one type unless `type` names it.
+- **`ItemSelection.filter(_:)` names the items a filter expression matches,** with no type or view. They must all be of one type, or the export fails with `invalid_export`.
 - **An export writes every format but `.xlsx`,** which throws `invalid`. `TransferFormat.writable` lists them. A `nil` `format` comes from the destination's extension.
 - **`ExportOptions(guardFormulas: true)` puts `'` in front of each text cell a spreadsheet may run as a formula,** in CSV and TSV only.
 
@@ -75,7 +76,12 @@ try await server.exportItems(.type("core.file"), to: destinationURL)
 | Call | Does |
 | --- | --- |
 | `transfer(_:requestTimeout:)` | Reads a transfer by its ID, such as one a `TransferFailure` names. |
-| `cancelTransfer(_:requestTimeout:)` | Cancels a transfer, waits up to two minutes for it to end, and returns the reading that shows it ended. One that had already ended is returned as it is. |
+| `cancelTransfer(_:requestTimeout:)` | Cancels a transfer and returns a `TransferCancellation`, as below. |
+
+| `TransferCancellation` | Holds |
+| --- | --- |
+| `.transfer(Transfer)` | A transfer this credential started. The call waits up to two minutes for it to end and returns the reading that shows it ended. One that had already ended is returned as it is. |
+| `.status(TransferStatus)` | The status of a transfer another credential started, which only a credential with `instance.maintain` [may cancel](/reference/transfer-access#what-a-maintainer-may-do). Its phase may still be `reading` or `writing`, and the call doesn't follow it further. |
 
 **`onUpdate` is called with each reading of the transfer as a call follows it,** the answer to its start included. Use it to show progress and to keep the transfer's `id`.
 
@@ -106,7 +112,7 @@ A call throws a `TransferFailure` once its transfer exists, so the app can alway
 | --- | --- |
 | `id` | The transfer's ID. |
 | `kind` | How it failed, as below. |
-| `code` | The server's error code for a `.failed` or `.expired` transfer, and otherwise one of the SDK's own codes. |
+| `code` | The server's error code for a `.failed` transfer, and otherwise one of the SDK's own codes. |
 | `message` | A sentence about the failure. |
 | `cause` | The `MarfaError` of the request, for `.request`. |
 | `transfer` | The last reading of the transfer, which holds its report where it has one. |
@@ -121,10 +127,12 @@ A call throws a `TransferFailure` once its transfer exists, so the app can alway
 
 | The SDK's own `code` | Means |
 | --- | --- |
+| `expired` | Nobody confirmed the preview in time. |
+| `canceled` | The transfer ended as `canceled`. |
 | `request_failed` | A request failed. |
-| `cancel_failed` | A cancel was refused or got no answer. |
+| `cancel_failed` | A cancel was refused or got no answer, or a call that follows its own transfer was answered with the status of another credential's. |
 | `cancel_unfinished` | A canceled transfer was still open two minutes later. |
 | `download_canceled` | An export completed, but the task was canceled before its file arrived. |
 | `report_unreadable` | The transfer ended without the report the call reads. |
 
-[Transfers](/reference/transfers) lists the server's codes, its limits and the fields of a report.
+[Transfers](/reference/transfers) lists the server's codes and its limits, and [Import and export reports](/reference/import-and-export-reports) the fields of a report.

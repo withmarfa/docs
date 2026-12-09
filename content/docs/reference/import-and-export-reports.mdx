@@ -1,0 +1,53 @@
+---
+title: Import and export reports
+description: The fields of the report a spreadsheet import or export ends with, the command an import's report prints after it stopped part way, and the JSON the import and export commands print.
+job: A developer looks up what an import's or export's report holds, and what it says after an import stopped.
+---
+
+A [transfer](/reference/transfers), one spreadsheet import or export that the server runs, ends with a report. [Get a transfer](/reference/api/transfers/getTransfer) answers it as `report`, and the `marfa` import and export commands print it.
+
+## An import's report
+
+A report is present once a transfer has ended after it began. **Every record of the file is in exactly one place in it.**
+
+| Field | What it holds |
+| --- | --- |
+| `saved` | `true` if the transfer wrote what it was asked to, `false` if it ended before it wrote everything. Where it stopped part way, `undo` lists what it saved |
+| `complete` | `true` only if every record was written or already held what the file says |
+| `created`, `updated`, `unchanged` | How many records were saved as new, changed an item or row, or already matched |
+| `refused` | Records the file holds that can't be written, each with its `position` and `reasons` |
+| `changed_since_preview` | Records whose item or row changed after the preview, which were left as they were |
+| `failed` | Records Marfa refused when the transfer sent them |
+| `unsettled` | Records sent whose outcome isn't known. Check each before you import again |
+| `links_not_written` | Saved records with a link that wasn't written |
+| `not_attempted` | How many records were never sent, because the transfer stopped |
+| `stopped` | Why the transfer ended before the end of the file, or `null` |
+| `table`, `table_maybe` | The ID of the new table's item. `table_maybe` holds it when no answer says whether the table was made |
+| `totals` | How many records each list holds in all |
+| `undo` | What takes the import back. It is always whole |
+
+`undo` holds `row_batches`, which [Undo a table batch](/reference/api/tables/undoTableBatch) reverses one at a time, `created_items`, `changed_items` with each item's `version_before` and `version_after`, and `added_links`, `moved_links` and `removed_links`. An import that changed nothing lists nothing to undo.
+
+## An export's report
+
+An export's report holds the count of `records`, the `format`, `size_bytes` and `file_name`, with the counts [Import and export file rules](/reference/import-and-export-files#export) names.
+
+## After a stopped import
+
+`marfa rows import` and `marfa items import` print the report when the import ends, also when [Ctrl-C or a lost connection](/reference/stopped-imports-and-exports) stopped it. **The report is true wherever the import ended:** it lists what was saved, with the commands that undo it, and counts the records that were never sent.
+
+| The import ended | The report |
+| --- | --- |
+| Into a table, with a key, or as items | Prints the command that sends the rest. The key finds what was saved and leaves it as it is |
+| Into a table, with no key, before it saved a row | Prints the same command to run again |
+| Into a table, with no key, after it saved a row | Prints no command. A second run would add the saved rows again, and `--match-key` names the column that prevents it |
+| Into a new table that was made, with `--match-key` | Prints the command that runs the import against that table, with a `--map` for each header its columns don't find |
+| Into a new table whose rows took their IDs from the file | Prints no command. It says to undo what was saved with the undo commands the report prints, then move the table to the bin, then run the same command again |
+| With no answer that says whether the new table was made | Names the table as `table_maybe`, says to check it with `marfa items get`, and prints no command |
+| Because Marfa refused to make the new table | Prints the `--new-table` command that tries again |
+
+## Reports as JSON
+
+- **An import's `--json` output** holds `preview`, `saved` and `report`. `report` is the transfer's [report](#an-imports-report), with `totals`, `table_maybe` and `undo`. It adds `finish`, which holds the `command` to run again and a `note`.
+- **Without `--yes`, `--json` saves nothing** and prints the preview with `saved` as `false`. It exits `2` when the preview held a record to save.
+- **An export's `--json` output** is the transfer's report, with `output`, the file's path. Its counts are `left_out`, `in_bin`, `formula_cells`, `guarded_cells`, `undeclared_records`, `undeclared_names` and `withheld_records`.

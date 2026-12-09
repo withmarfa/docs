@@ -1,6 +1,6 @@
 ---
 title: TypeScript SDK transfer helpers
-description: The helpers of @withmarfa/client that start, follow, confirm and cancel a spreadsheet import or export, with the pauses they take and the errors they throw.
+description: The helpers of @withmarfa/client that start, follow, confirm and cancel a spreadsheet import or export, with what they send again and the errors they throw.
 job: A developer looks up the TypeScript SDK's helpers for a spreadsheet import or export.
 ---
 
@@ -10,20 +10,41 @@ The [TypeScript SDK](/reference/typescript-sdk), `@withmarfa/client`, exports he
 
 | Helper | What it does |
 | --- | --- |
-| `uploadAndImport` | Uploads a file, then starts an import of it |
+| `uploadAndImport` | Uploads a file of up to 64 MiB, then starts an import of it |
 | `startImport` | Starts an import of a file already uploaded, named in `blob`, or of text in `content` |
 | `getTransfer` | Reads a transfer once |
 | `waitForTransfer` | Reads a transfer until it reaches a phase in `until`, or by default until it ends |
 | `confirmTransfer`, `cancelTransfer` | Confirm a previewed import, or stop a transfer. `cancelTransfer` returns a `TransferStatus` for a transfer [another credential holds](/reference/transfer-access#what-a-maintainer-may-do) |
-| `exportAndDownload` | Starts an export, waits for it and returns `transfer`, `file` and `name` |
+| `exportAndDownload` | Starts an export, waits for it and returns `transfer`, `file` and `name`. It checks the file against the `size_bytes` the report names |
 
 ## What the helpers do
 
 - **An import stops at `previewed`** unless its options set `confirm` to `true`.
-- **`waitForTransfer` pauses 250 ms before its second read** and doubles the pause up to 5 seconds. On a `429` it waits the `Retry-After`, up to 60 seconds. It throws any other failure at once. `initialDelayMs`, `maxDelayMs` and `maxRetryAfterMs` change these.
-- **Aborting the `signal` stops the wait** with the signal's reason. It doesn't cancel the transfer: call `cancelTransfer` with the ID you waited on. An aborted `exportAndDownload` returns no ID, so its export runs to its end on the server.
-- **A refusal throws `TransferRefusedError`,** with its `status`, its `code` and `retryAfter`, the seconds of `Retry-After`, or `undefined` when the server sent none.
-- **A transfer that ends in a phase you didn't wait for throws `TransferEndedError`,** which holds the `transfer`.
+- **`waitForTransfer` pauses 250 ms before its second read** and doubles the pause up to 5 seconds. `initialDelayMs` and `maxDelayMs` change these.
+- **`getTransfer`, `confirmTransfer` and `cancelTransfer` take `{ signal, retryForMs }`** as their third argument.
+
+## What is sent again
+
+- **Every start sends an `Idempotency-Key`,** a random one or your own in `StartOptions.idempotencyKey`. A start sent again under the same key never makes a second transfer.
+- **A request that fails with a network error or a `408`, `429`, `502`, `503` or `504` is sent again** for up to `retryForMs`, which is 120,000 by default and counts from the request's first failure. That covers a start, a read, a confirm, a cancel and a download. A start is also sent again after `409 idempotency_key_in_flight`.
+- **A `Retry-After` is waited.** When it is longer than the time left, the helper throws the refusal and sends nothing early.
+- **A confirm whose answer was lost is sent again only while the transfer still reads `previewed`.** It can return a transfer further along than `queued`.
+- **A download whose size differs from `size_bytes` is fetched again** within the same time.
+- **The upload isn't sent again.**
+
+## Errors
+
+Every error thrown after a transfer started holds its ID as `transferId`.
+
+| Error | Thrown when |
+| --- | --- |
+| `TransferRefusedError` | Marfa refused a request. It holds the `status`, the `code` and `retryAfter`, the seconds of `Retry-After`, or `undefined` when the server sent none |
+| `TransferRefusedError` with status `0` | The helper itself refused: `file_too_large` for a file over 64 MiB, before anything is sent, or `file_incomplete` for a download that stayed the wrong size |
+| `TransferInterruptedError` | A request about a started transfer got no answer, or its `signal` was aborted. `cause` holds the network error or the signal's reason |
+| `TransferEndedError` | The transfer ended in a phase you didn't wait for. It holds the `transfer` |
+
+- **Aborting the `signal` doesn't cancel the transfer.** Call `cancelTransfer` with the error's `transferId`.
+- **A start that fails holds no ID,** because the helper never received a transfer. To find one a lost start may have made, send the start again with your own `idempotencyKey`.
 
 ## Types
 
