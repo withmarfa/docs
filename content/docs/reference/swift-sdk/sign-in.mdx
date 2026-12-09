@@ -2,7 +2,7 @@
 title: Sign-in in the Swift SDK
 sidebar_label: Sign-in
 headTitle: Swift SDK sign-in
-description: Sign an app in with the owner's approval, make a Server from that sign-in or a key, ask again for more access, and confirm it's the owner.
+description: Sign an app in with the owner's approval, make a Server from that sign-in or a key, check an address first, ask again for more access, and confirm it's the owner.
 job: A Swift builder looks up how an app signs in with the owner's approval.
 ---
 
@@ -47,16 +47,58 @@ let copy = try await WorkingCopy.open(store: storeURL, server: server)
 
 **`keychain:` says where the sign-in is kept.** `.system`, the default, is the user's default keychain on macOS, usually the login keychain, and the app's own keychain on iOS. `Keychain(accessGroup:)` keeps it in the data protection keychain, in an access group or app group the app's entitlements name, so the app and its extensions share it. **On macOS, a Developer ID app included, `Keychain(accessGroup:)` works only when the app has the `keychain-access-groups` entitlement, or an app group, authorized by a provisioning profile.** It also works only in a user's login session. Without them, its calls throw `Keychain.Failure`. `.system` needs neither.
 
+**`.memory` keeps the sign-in only in the process's memory,** for a Debug build or a test that signs in without the system keychain. Every `Authorization` and `KeychainKeyStore` given it in one run shares what it holds. It is empty when the app starts, so the app signs in again each run.
+
 | `Authorization` call | Does |
 | --- | --- |
 | `credential()` | The kept sign-in, or `nil`. |
 | `signIn(presentingFrom:prefersEphemeralWebBrowserSession:)`, `signIn(using:)` | The browser sign-in, from a window or SwiftUI's `webAuthenticationSession`. |
+| `signIn(throughSetupLink:presentingFrom:prefersEphemeralWebBrowserSession:)`, `signIn(throughSetupLink:using:)` | The browser sign-in [through a setup link](#sign-in-through-a-setup-link), for an instance with no owner yet. |
 | `startDeviceSignIn()` | A `DeviceSignIn` for a device with no browser: show its `userCode` and `verificationURL`, then wait on its `credential()`. |
 | `signOut()` | Deletes the sign-in's tokens from the keychain, then ends the grant at the server. Returns a [`SignOutOutcome`](#sign-out). |
 
 A sign-in throws a `SignInError`: `.canceled`, `.denied` or `.expired` for the person's choice, `.stateMismatch` or `.issuerMismatch` for an approval it didn't ask for, `.notSignedIn`, `.otherServer`, `.notAServer` or `.noRedirect` for an unusable address or keychain, `.refused`, `.unavailable` or `.unreadable` for the server's answer, `.discoveryTransport(reason:)` with `.dnsFailure`, `.connectionFailed` or `.untrustedCertificate` when its sign-in metadata can't be fetched, `.heldElsewhere` when another process held the keychain, and `.keptSignInChanged` when [another sign-in was kept meanwhile](#sign-in-again-for-more-access).
 
 Once the server ends a sign-in, calls throw `signedOut`. [Connect an app with OAuth](/build/connect-an-app) explains the flow. To sign the owner in to a connector's service, such as Google, see [Connector sign-in](/reference/swift-sdk/connector-sign-in).
+
+## Sign in through a setup link
+
+A setup link is the one-time link that claims an instance with no owner. **`signIn(throughSetupLink:presentingFrom:prefersEphemeralWebBrowserSession:)` opens it, so the owner claims the instance and approves the app in one visit to the browser.** `signIn(throughSetupLink:using:)` does the same from SwiftUI's `webAuthenticationSession`.
+
+```swift
+let credential = try await auth.signIn(throughSetupLink: setupLink, presentingFrom: window)
+```
+
+- **The link is the `setup_url` that [`marfa server install --json`](/reference/server-install-report) prints,** or the `url` that `marfa setup open --no-browser --json` prints. An app that [installs Marfa on its Mac](/reference/swift-sdk/set-up-marfa-on-a-mac) reads it from the `InstallReport`'s `setupURL`, or from `LocalMarfa.setupLink()`.
+- **The browser opens the link with the app's authorization request as its `return_to`.** Once the owner is made, the server goes on to the approval without asking for the password again. [Take the owner from claiming to your app](/build/claim-from-an-app#from-a-setup-link) explains the link.
+- **This needs Marfa 0.0.132 or later.** An earlier release leaves the owner on its setup page.
+- **A link works once, for five minutes.** A spent or expired one shows the setup code page, and the app learns nothing of it until the browser closes.
+- **A link that isn't at the server's sign-in address throws `SignInError.otherServer`** before any browser opens. Otherwise the call throws as the browser sign-in does.
+
+## Check an address
+
+**`checkAddress(timeout:)` on a `Server` says what answers at its address before a sign-in.** It sends no credential, so a `Server` made with an empty key will do. The check itself never throws.
+
+```swift
+let check = try await Server(url: address, key: "").checkAddress()
+```
+
+It reads `GET /`, then `GET /health` and the sign-in metadata, at the address's scheme, host and port. A path, a trailing slash or capitals in the host make no difference. Each read may take `timeout`, 5 seconds by default, so the whole check takes at most twice that.
+
+| `AddressCheck` | What answers | The app |
+| --- | --- | --- |
+| `.signIn` | A Marfa with an owner, which signs in at this address. | Signs in. |
+| `.claim` | A Marfa with no owner, which signs in at this address. | Signs in with a browser, which opens the setup code page. The person who enters the code becomes the owner. |
+| `.claimNeedsAddress` | A Marfa with no owner and no sign-in address of its own, so it refuses a claim from another computer. | Has the person [set its address](/run/claim-an-instance#claim-from-another-computer) where the Marfa runs, then checks again. |
+| `.otherAddress(URL, hasOwner:)` | A Marfa that signs in at another address than the one checked. | Signs in at that address, or claims there when `hasOwner` is `false`. |
+| `.tooOld(served:oldest:)` | A Marfa on the release `served`, older than the SDK opens. `oldest` is `Server.oldestRelease`. | Asks the owner to upgrade to `oldest` or later. |
+| `.tooNew(served:)` | A Marfa newer than the SDK, on the contract `served`. | Needs updating. |
+| `.ownerUnknown` | A Marfa that couldn't read its database, so it can't say whether it has an owner. | Checks again later. |
+| `.notMarfa(reason:)` | Something that doesn't answer as a Marfa does. `reason` says how. | Asks for another address. |
+| `.unreachable(Unreachable)` | Nothing. | Shows why, and checks again. |
+
+- **A Marfa with an owner and no sign-in address of its own names `http://localhost:<port>` in `.otherAddress`,** which only its own computer reaches.
+- **An `Unreachable` holds a `reason`:** `.notFound`, `.refused`, `.timedOut`, `.offline`, `.untrustedCertificate`, `.canceled` for a canceled check, or `.other`. Its `error` is the `URLError` the system gave, and its `description` is a sentence a person can read.
 
 ## Sign in again for more access
 

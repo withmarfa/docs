@@ -1,0 +1,130 @@
+---
+title: Imports and exports in the Swift SDK
+sidebar_label: Imports and exports
+headTitle: Swift SDK imports and exports
+description: Import a spreadsheet as items or rows after a preview, export items or rows to a file, and read what a failed or canceled transfer saved.
+job: A Swift builder looks up the calls that run a spreadsheet import or export.
+---
+
+These `Server` calls from `MarfaAPI` import and export spreadsheets through [transfers](/reference/transfers), which the server runs. **The server reads and writes the records,** so the device only uploads a file or downloads one. The calls need Marfa 0.0.138 or later. [Import and export file rules](/reference/import-and-export-files) says how a file is read and written.
+
+## Import a file
+
+```swift
+import MarfaAPI
+
+let prepared = try await server.prepareImport(
+    file: fileURL, to: .newTable(title: "Seed orders 2027"))
+// Show prepared.preview to the person, then:
+let report = try await prepared.confirm()
+```
+
+| Call | Does |
+| --- | --- |
+| `prepareImport(file:to:format:options:requestTimeout:onUpdate:)` | Uploads the file, has the server read it, and returns a `PreparedImport`: the transfer's `id`, the server's `preview` and the `transfer` that carried it. **Nothing is saved yet.** |
+| `PreparedImport.confirm(onUpdate:)` | Writes what the preview showed, waits for the transfer to end and returns its report. A record the server refused is in that report. |
+| `PreparedImport.cancel()` | Cancels the transfer and returns its ended reading. Before a confirm nothing is saved. During one, what was written stays. |
+
+**Cancel a preview you don't confirm.** Until it expires, after 30 minutes, it holds one of the open transfers that [the server limits](/reference/transfers).
+
+| `ImportTarget` | Writes |
+| --- | --- |
+| `.items(type:name:)` | Items of the existing type `type`, saved under the source `import:<type>/<name>`. |
+| `.rows(item:table:)` | The rows of the table named `table` that the item `item` holds. |
+| `.newTable(title:)` | The rows of a new table item titled `title`, which Marfa makes from the file. |
+
+**`format` comes from the file's extension when it is `nil`:** `csv`, `tsv`, `json`, `jsonl` or `ndjson`, and `xlsx`, in any case. Another extension throws `invalid`. A `TransferFormat` is `.csv`, `.tsv`, `.json`, `.jsonLines` or `.xlsx`.
+
+`ImportOptions` holds what the person chose about how the file is read and matched:
+
+| Property | Holds |
+| --- | --- |
+| `sheet` | The sheet of a workbook that has several. |
+| `encoding` | The text encoding of a text file, such as `windows-1252`. `nil` is UTF-8. |
+| `map` | Where a header goes: each header with its field or column name. |
+| `skip` | Headers left out. |
+| `matchKey` | The header whose values find a record again, so a second run changes nothing already saved. |
+| `matchID` | The header of Marfa item or row IDs, to match on instead of a key. |
+| `kinds` | The kind of each column of a new table. A header not named gets the first kind every one of its values fits, or `string`. |
+| `clearBlanks` | Whether a blank cell clears the value it maps to. `false` changes nothing for a blank. |
+| `dateFormats` | The layout of each header's dates, such as `DD/MM/YYYY`. |
+| `timeZone` | The IANA zone of times written without an offset, such as `Europe/London`. |
+| `links` | A link to write from each item, each written `HEADER=EDGE_TYPE:TARGET`. Only an import of items takes them. |
+
+A record with a date that reads two ways, such as `03/04/2026`, is refused until `dateFormats` names its layout.
+
+## Export to a file
+
+```swift
+try await server.exportItems(.type("core.file"), to: destinationURL)
+```
+
+| Call | Does |
+| --- | --- |
+| `exportItems(_:to:format:options:requestTimeout:onUpdate:)` | Writes the items an `ItemSelection` names to the destination, and returns the export's report. |
+| `exportRows(item:table:to:format:options:requestTimeout:onUpdate:)` | Writes the rows of the table `table` of the item `item`. |
+| `downloadExport(_:to:requestTimeout:)` | Writes the file of a completed export, by its transfer ID. Use it for an export whose file didn't arrive. A transfer that isn't a completed export throws `TransferFailure`. |
+
+- **The destination changes only once the whole file has arrived.** The file is written to a temporary folder on the destination's volume, then moved over the destination, so a failure leaves the destination as it was.
+- **`ItemSelection.type(_:filter:)` names the items of one type,** which a [filter expression](/reference/filter-expressions) can narrow. `.view(_:type:)` names the items a saved view lists, in its order. They must all be of one type unless `type` names it.
+- **An export writes every format but `.xlsx`,** which throws `invalid`. `TransferFormat.writable` lists them. A `nil` `format` comes from the destination's extension.
+- **`ExportOptions(guardFormulas: true)` puts `'` in front of each text cell a spreadsheet may run as a formula,** in CSV and TSV only.
+
+## Read or cancel a transfer
+
+| Call | Does |
+| --- | --- |
+| `transfer(_:requestTimeout:)` | Reads a transfer by its ID, such as one a `TransferFailure` names. |
+| `cancelTransfer(_:requestTimeout:)` | Cancels a transfer, waits up to two minutes for it to end, and returns the reading that shows it ended. One that had already ended is returned as it is. |
+
+**`onUpdate` is called with each reading of the transfer as a call follows it,** the answer to its start included. Use it to show progress and to keep the transfer's `id`.
+
+## Waits and retries
+
+- **`requestTimeout` limits each request,** and is 30 seconds by default.
+- **Each request is sent again for up to two minutes while the server is unreachable or busy.** A `Retry-After` the server sends is kept when it fits in the time left.
+- **A start that ran out of retries throws the `MarfaError`,** with no transfer ID. If it never got an answer, its transfer can't be named or canceled, and the server expires the unconfirmed preview after 30 minutes.
+- **A confirm that never got an answer within two minutes** can't be told from one the server didn't receive. Read the transfer to learn which.
+
+## Cancel the task
+
+**Canceling the Swift task cancels the transfer and waits for it to end.** A cancel sent by `PreparedImport.cancel()` or `cancelTransfer` isn't stopped by a canceled task: the call still waits and returns the reading.
+
+| Canceled during | The call |
+| --- | --- |
+| `prepareImport` | Throws `CancellationError`. Nothing is saved. |
+| `confirm`, before the confirm is sent | Throws `CancellationError`. Nothing is saved. |
+| `confirm`, once the confirm may have been sent | Throws a `TransferFailure` of kind `.canceled`. Its `transfer` holds the report, with what was written and the IDs that undo it. A transfer that completed first returns its report. |
+| `exportItems`, `exportRows` | Throws `CancellationError`. An export that completed first throws a `TransferFailure` with the code `download_canceled` and its `id`, which `downloadExport` takes. |
+| `downloadExport` | Throws `CancellationError`. |
+
+## Failures
+
+A call throws a `TransferFailure` once its transfer exists, so the app can always name the transfer.
+
+| `TransferFailure` member | Holds |
+| --- | --- |
+| `id` | The transfer's ID. |
+| `kind` | How it failed, as below. |
+| `code` | The server's error code for a `.failed` or `.expired` transfer, and otherwise one of the SDK's own codes. |
+| `message` | A sentence about the failure. |
+| `cause` | The `MarfaError` of the request, for `.request`. |
+| `transfer` | The last reading of the transfer, which holds its report where it has one. |
+
+| `TransferFailure.Kind` | Means |
+| --- | --- |
+| `.failed` | The server ended the transfer as `failed`. |
+| `.expired` | Nobody confirmed the preview in time. |
+| `.canceled` | The transfer ended as `canceled`, by a canceled task or by a cancel sent from anywhere. Its report lists what an import saved before it stopped. |
+| `.request` | A request about the transfer failed and wasn't retried further. The transfer's end is known only where `transfer` holds a reading that ended. |
+| `.unexpected` | The transfer is in a phase the call didn't expect. |
+
+| The SDK's own `code` | Means |
+| --- | --- |
+| `request_failed` | A request failed. |
+| `cancel_failed` | A cancel was refused or got no answer. |
+| `cancel_unfinished` | A canceled transfer was still open two minutes later. |
+| `download_canceled` | An export completed, but the task was canceled before its file arrived. |
+| `report_unreadable` | The transfer ended without the report the call reads. |
+
+[Transfers](/reference/transfers) lists the server's codes, its limits and the fields of a report.

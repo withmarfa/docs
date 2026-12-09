@@ -1,0 +1,139 @@
+---
+title: Set up Marfa on a Mac in the Swift SDK
+sidebar_label: Set up Marfa on a Mac
+headTitle: Swift SDK setup of Marfa on a Mac
+description: Put Marfa and the connector host on the Mac an app runs on, start, upgrade and remove them, and read why a step didn't finish.
+job: A Swift builder looks up how a Mac app sets up Marfa on the Mac it runs on.
+---
+
+The `MarfaInstall` product installs Marfa and the connector host on the Mac an app runs on. **It runs Marfa's own install scripts and the `marfa` command line,** so an install it makes is the one [Install Marfa](/run/install) describes. The product builds only for macOS, so a multiplatform target adds it with a platform condition:
+
+```swift title="Package.swift"
+.product(name: "MarfaInstall", package: "marfa-swift", condition: .when(platforms: [.macOS])),
+```
+
+**The server runs as a LaunchAgent from the programs folder, never from inside the app,** and keeps running when the app quits. Each call runs a program and waits for it. Canceling the task stops that program and every process it started. The `marfa` command line runs with the keychain off.
+
+## Choose where Marfa goes
+
+`InstallConfiguration()` holds the defaults that Marfa's scripts and command line use, in the home folder of the account the app runs as, even when the app is sandboxed. `InstallConfiguration(home:)` puts them under another home. **A test or a Debug build sets its own folders, name and port,** so it never touches a Marfa the person runs.
+
+| Property | Default | Sets |
+| --- | --- | --- |
+| `home` | The account's home folder | The `HOME` the programs run with. The log and the LaunchAgent go under it. |
+| `programs` | `~/.local/bin` | The folder for `marfa`, `marfa-server` and `cloudflared`. |
+| `serverFolder` | `~/marfa-server` | The folder for the server's settings and data. The path of `data/control/marfa.sock` inside it must be at most 100 characters. |
+| `name` | `marfa` | The install's name, which names its LaunchAgent `so.marfa.server.<name>` and its log. |
+| `port` | `nil` | The port on the Mac's loopback address. `nil` gives 8600, or the next free port. |
+| `autostart` | `true` | Whether Marfa starts when the person logs in. |
+| `release` | `nil` | A release to install, such as `0.0.137`. `nil` gives the newest. |
+| `requireReleaseProof` | `false` | Whether the install script refuses a release whose maker it can't check. |
+| `installScript`, `hostInstallScript` | Marfa's own | Where the two install scripts are fetched from. |
+| `connectorHostHome` | `nil` | The connector host's folder. `nil` gives `Library/Application Support/Marfa/Connector Host` in `home`. |
+
+**The install script checks who made a release with the GitHub CLI, signed in, or `cosign`,** from Homebrew or the system. On a Mac with neither, it installs on the checksum alone and reports a warning, unless `requireReleaseProof` is `true`.
+
+`marfa`, `log`, `socket` and `connectorHost` give the paths of the command line, the server's log, its private socket and the link to the connector host.
+
+## Install and run Marfa
+
+`LocalMarfa(configuration:)` works one install. Each call throws an [`InstallFailure`](#failures).
+
+| `LocalMarfa` call | Does |
+| --- | --- |
+| `install(progress:)` | Installs the newest release, or the configuration's `release`, and starts the server at `http://localhost:<port>`, which only this Mac reaches. Returns an `InstallReport`. |
+| `installPrograms(progress:)` | Installs the programs of the newest release, or the configuration's `release`, without touching the server. |
+| `setupLink()` | Makes a one-time `SetupLink`, with its `url` and `expiresAt`, or returns `nil` once the instance has an owner. Earlier links work until they expire. The server must be running. |
+| `status()` | Returns a [`Status`](#read-an-installs-status). |
+| `start()` | Starts the server if it isn't running. |
+| `stop()` | Stops the server, and keeps its service, data and settings. A server that starts at login starts again then. |
+| `restart()` | Stops the server and starts it again, so it reads `marfa.env` again. |
+| `upgrade()` | Moves the install to the release of the programs in `programs`. Returns an `UpgradeReport`: `from`, `release` and `changed`. |
+| `remove()` | [Takes Marfa off the Mac](#remove-marfa) and keeps its data. Returns a `RemoveReport`. |
+
+**An `InstallReport` holds what `marfa server install --json` prints,** which [JSON reports of marfa server install and status](/reference/server-install-report) lists. Its `setupURL` is the one-time link that claims the new instance, and `setupExpiresAt` says when it stops working. Pass it to the [setup link sign-in](/reference/swift-sdk/sign-in#sign-in-through-a-setup-link), so the owner claims the instance and approves the app in one visit.
+
+**Running `install(progress:)` again on an install keeps its data, secrets, name and port.** It gives a new setup link while the instance has no owner, and none after.
+
+`progress` is called as each step begins:
+
+| `LocalMarfa.Progress` | The step |
+| --- | --- |
+| `.downloading(release:)` | Fetching the install script, then the release. `release` is `nil` until the script names it. |
+| `.installing(release:)` | Checking the release and putting the programs in place. |
+| `.starting` | Setting up and starting the server. This can take two minutes, and reports nothing until it is done. |
+| `.warning(String)` | A warning the install script gave, such as that it couldn't check who made the release. |
+
+### Move to a newer release
+
+**Call `installPrograms(progress:)`, then `upgrade()`.** `install(progress:)` is refused at the stage `.starting` once the programs are of another release than the install.
+
+- **A running server keeps running on the programs it started from.** Once they are replaced it isn't started again until `upgrade()` moves the install to their release.
+- **`upgrade()` first asks the new release whether it opens the install's database,** and changes nothing when it doesn't. The replaced programs stay, so the server refuses to start next time. Set the configuration's `release` to the install's release and call `installPrograms(progress:)` to put them back.
+- **A database the upgrade changes is first copied beside it** as `marfa.db.before-upgrade`.
+
+A running Marfa can also update itself: ask it with [`updateStatus()` and `startUpdate(expecting:)`](/reference/swift-sdk/instance-care#updates). [Upgrade an instance](/run/upgrade) says what an upgrade checks.
+
+### Read an install's status
+
+| `LocalMarfa.Status` | Means |
+| --- | --- |
+| `.notInstalled` | `serverFolder` holds no install. |
+| `.installed(ServerStatus)` | An install, with what `marfa server status --json` prints: [the status report](/reference/server-install-report#the-status-report). |
+| `.removedKeepingData` | The folder keeps an install's data and settings, but the install has no LaunchAgent, so it can't start. It was removed with `remove()`, or its install stopped part-way. `install(progress:)` brings it back. |
+
+### Remove Marfa
+
+`remove()` stops the server and removes its service. **It keeps the data, `marfa.env` with the secrets the data needs, the logs and the `marfa` command line,** so `install(progress:)` brings the same instance back. `status()` then returns `.removedKeepingData`. [Remove Marfa from a computer](/run/remove-an-install) says how an owner deletes the data.
+
+It also deletes `marfa-server` and `cloudflared` from `programs`, unless another install runs from that folder. The `RemoveReport` says which:
+
+| `RemoveReport` field | Holds |
+| --- | --- |
+| `deleted` | The programs deleted. |
+| `kept` | The programs kept because another install may run from the same folder. |
+| `keptFor` | The LaunchAgents of those installs, such as `so.marfa.server.work`. Where `Library/LaunchAgents` couldn't be listed, it holds that folder's path. |
+
+**Another install is one whose LaunchAgent in `Library/LaunchAgents` runs from the same folder,** or whose LaunchAgent there can't be read. An install that doesn't start at login keeps its LaunchAgent in its own folder, so `remove()` doesn't find it.
+
+## Install the connector host
+
+`LocalConnectorHost(configuration:)` works the [connector host](/use/install-a-connector-host) on the Mac, which runs as the LaunchAgent `so.marfa.connector-host`.
+
+| `LocalConnectorHost` call | Does |
+| --- | --- |
+| `install(link:arguments:progress:)` | Installs the newest release, links it to a Marfa with `link` and starts its service. `progress` gets `.downloading`, then `.installing`. |
+| `status()` | Returns a `ConnectorHostStatus`, or `nil` when the host isn't installed. |
+| `checkForUpdate()` | Returns a `ConnectorHostUpdate`: the `release` installed, the `newest` published and whether it is `available`. Installs nothing. |
+| `update()` | Installs a newer release beside the one running. The service starts it once the running copy exits. |
+| `setDailyUpdates(_:)` | Turns the host's daily check for a newer release on or off. `update()` works either way. |
+| `remove()` | Stops the service and deletes the host's files and link. Does nothing when the host isn't installed. |
+
+- **`link` is the one-time link from [`createConnectorHost(named:expecting:)`](/reference/swift-sdk/connectors#manage-connector-hosts)** or `marfa hosts add`. It works once, for 15 minutes. The script names a failure before it spends the link.
+- **`arguments` go to the host's own install after the link.** [Install a connector host](/use/install-a-connector-host) shows the one that installs no service.
+- **A removed host stays listed in its Marfa.** Remove it there too, with `deleteConnectorHost(id:expecting:)`.
+
+## Failures
+
+Every call throws an `InstallFailure`. **A step that stops part-way can leave files behind. Running it again is safe,** and repeats only what isn't done yet.
+
+| `InstallFailure` member | Holds |
+| --- | --- |
+| `stage` | The step that didn't finish: `.downloading`, `.installing`, `.starting`, `.setupLink`, `.status`, `.start`, `.stop`, `.restart`, `.upgrade`, `.removing`, `.connectorHostUpdate` or `.connectorHostSettings`. |
+| `kind` | How it ended, as below. |
+| `exitStatus` | The program's exit status, when it ended on its own. |
+| `reason` | The program's own reason, such as the last refusal the install script printed or the command line's error message. It can run to several lines. |
+| `code` | The command line's error code, such as `usage` or `install`. |
+| `summary` | The first line of `reason`, for a short message. |
+
+| `InstallFailure.Kind` | Means |
+| --- | --- |
+| `.canceled` | The app canceled it. |
+| `.timedOut` | It didn't end within its time limit, and was stopped. |
+| `.network` | The script couldn't be downloaded. |
+| `.refused` | The program refused, with `exitStatus` and `reason`. |
+| `.killed` | A signal from elsewhere ended the program. |
+| `.unreadable` | The program finished, but printed an answer the SDK can't read. |
+| `.notStarted` | The program isn't there, or couldn't be started. |
+
+The configuration's `log` holds the rest of a server's story.
