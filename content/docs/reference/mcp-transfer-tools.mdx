@@ -1,41 +1,53 @@
 ---
 title: MCP import and export tools
-description: How an agent previews, confirms, cancels and reads a spreadsheet import or export with marfa_import, marfa_transfer and marfa_export at /mcp/schema, and how a long answer is cut.
+description: How an agent previews, confirms, cancels, lists and reads a spreadsheet import or export with marfa_import, marfa_transfer and marfa_export at /mcp/schema, and how a long answer is cut.
 job: A developer looks up how an agent imports or exports a spreadsheet with the three MCP transfer tools.
 ---
 
-`marfa_import`, `marfa_transfer` and `marfa_export` are three of the [tools `/mcp/schema` adds](/reference/mcp-schema-tools). They start, read, confirm and cancel [transfers](/reference/transfers), the imports and exports the server runs. Their limits and [credential rules](/reference/transfer-access) are the API's. An answer holds the `transfer` and `next`, a sentence that tells the agent what to do now. The rules are in the contract's [MCP chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md).
+`marfa_import`, `marfa_transfer` and `marfa_export` are three of the [tools `/mcp/schema` adds](/reference/mcp-schema-tools). They start, read, list, confirm and cancel [transfers](/reference/transfers), the imports and exports the server runs. Their limits and [credential rules](/reference/transfer-access) are the API's. An answer holds the `transfer` and `next`, a sentence that tells the agent what to do now. The rules are in the contract's [MCP chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md).
 
 ## Preview an import
 
 `marfa_import` takes the arguments an import takes in [Create a transfer](/reference/api/transfers/createTransfer), such as `format`, a target, `map`, `skip` and `match_key`. [Import and export file rules](/reference/import-and-export-files) says what each does.
 
 - **The file** is `content`, the text of a CSV, TSV, JSON or JSON Lines file that fits in the call, or `blob`, the hash of a file uploaded with [Upload a blob](/reference/api/blobs/uploadBlob). A workbook needs `blob`.
+- **`encoding` goes with `blob` only.** `content` is always read as UTF-8, so a call that names both is refused `validation_error` and starts no transfer.
 - **It always stops at the preview.** It saves no item and no row, and a call that names `confirm` is refused `validation_error`.
 - **It waits up to 15 seconds for the preview.** If Marfa is still reading the file, `next` says to call `marfa_transfer` with the transfer's `id`.
 - **A preview stays open for at least 29 minutes after a read.** The agent cancels one it won't confirm before it previews again, because a key or an app holds [two open transfers](/reference/transfers#limits).
 
 ## Read, confirm or cancel a transfer
 
-`marfa_transfer` takes the transfer's `id` and an `action`:
+`marfa_transfer` takes an `action`, and the transfer's `id` for every action but `list`:
 
 | `action` | What it does |
 | --- | --- |
 | `read`, or left out | Answers the transfer as it stands. For a completed export, it also answers the file |
 | `confirm` | Writes what a previewed import's preview showed, which can change items and rows that exist. It answers the report once the import ends, or the transfer as it stands after 15 seconds |
 | `cancel` | Stops the transfer. What it saved stands, and the report says what wasn't attempted |
+| `list` | Answers the open transfers the credential may use as `data`, as [List open transfers](/reference/transfer-access#listing-open-transfers) does |
 
 **The agent confirms only after the person has seen the preview and agreed.** The tool is marked destructive, so a client asks first.
 
-A long list in a preview or a report is cut to fit the answer, with the count of what was cut in `<list>_left_out`, such as `created_items_left_out` in `undo`. [Get a transfer](/reference/api/transfers/getTransfer) or `marfa transfers show <id>` reads the whole of `undo`, and the first 1,000 entries of each other list.
+**An agent that lost a transfer's ID lists before it starts again,** because a second start takes another of the [two places](/reference/transfers#limits) a key or an app has.
 
-A credential that didn't start a transfer gets `transfer_not_found`. One with `instance.maintain` that is offered the tool can cancel it and do nothing else with it. The answer then holds the transfer's [status](/reference/transfer-access#what-a-maintainer-may-do), with no preview or report.
+**After a cancel, `next` says what the transfer saved.** It says that the transfer saved nothing, that it kept what it had saved, that it had already ended, or that it is still stopping. The agent reads one that is still stopping again. A cancel of an ended transfer is a success and changes nothing.
+
+A long list in a preview or a report is cut to fit the answer, with the count of what was cut in `<list>_left_out`, such as `created_items_left_out` in `undo`. Only lists are cut: a count, such as the `records` an export wrote, is always there. [Get a transfer](/reference/api/transfers/getTransfer) or `marfa transfers show <id>` reads the whole of `undo`, and the first 1,000 entries of each other list.
+
+A credential that didn't start a transfer gets `transfer_not_found` when it reads or confirms it. One with `instance.maintain` is offered the tool even when it can read no type. It lists every open transfer and can cancel one that another credential holds. The answer to that cancel holds the transfer's [status](/reference/transfer-access#what-a-maintainer-may-do), with no preview or report, and `next` says the credential can't see what the transfer saved.
 
 A transfer answered with [`withheld`](/reference/transfer-access#when-the-holder-loses-access) has no preview or report, because the credential can't read what they show. `next` tells the agent to cancel a withheld preview, not to confirm it.
 
+## When a transfer fails
+
+**A transfer that ends `failed` or `expired` is answered as a tool error,** `transfer_failed` or `transfer_expired`, by `marfa_import`, by `marfa_export`, and by `marfa_transfer` when it reads or confirms. The error holds the `transfer` and its `transfer_id`, so the agent can read the report of what was saved.
+
+Every refusal after a transfer started names its `transfer_id`. When a completed export's file is refused, such as after the credential lost read on the type, the error holds the refusal's own code and the transfer.
+
 ## Export items or rows
 
-`marfa_export` takes a `format` of `csv`, `tsv`, `json` or `jsonl`, and one selection: `type` with an optional `filter`, `view`, or `item` with `table`. `guard_formulas` is for CSV and TSV.
+`marfa_export` takes a `format` of `csv`, `tsv`, `json` or `jsonl`, and one selection: `type`, `filter` or both, `view`, or `item` with `table`. A `filter` alone must match items of one type. `guard_formulas` is for CSV and TSV.
 
 - **A file of UTF-8 text up to 20,000 bytes comes back in `file.content`,** with its `name`, `mime_type` and `size_bytes`. It must also fit the answer once escaped for JSON: `file` may be 30,000 characters, and a quote or a line break counts as two.
 - **Any other file stays with its transfer.** The answer holds `size_bytes` and no `content`, and `next` names where to read it: [Get an export's file](/reference/api/transfers/getTransferFile), or `marfa transfers file <id>`.

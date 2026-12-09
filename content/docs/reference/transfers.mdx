@@ -1,12 +1,12 @@
 ---
 title: Transfers
-description: The phases a spreadsheet import or export moves through on the server, its limits, what ends it early, what a restart does to it, and what its report holds.
-job: A developer looks up a transfer's phases, limits, early endings and report.
+description: The phases a spreadsheet import or export moves through on the server, its limits, its fields, what ends it early and what a restart does to it.
+job: A developer looks up a transfer's phases, limits, fields and early endings.
 ---
 
 A **transfer** is one spreadsheet import or export that the server runs. An import reads a file and writes its records as items or as a table's rows. An export reads records and writes a file. The `marfa` import and export commands, the [MCP tools](/reference/mcp-transfer-tools), the [TypeScript SDK](/reference/typescript-sdk-transfers) and the [Swift SDK](/reference/swift-sdk/transfers) all run transfers, so each behaves as this page says.
 
-[Import a spreadsheet through the API](/build/import-a-spreadsheet-through-the-api) and [Export items or rows through the API](/build/export-items-or-rows-through-the-api) show the steps. [Import and export file rules](/reference/import-and-export-files) says how a file is read and written. [Who may use a transfer](/reference/transfer-access) says which credential may start, read, list or cancel one. The rules are in the contract's [transfers chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/transfers.md).
+[Import a spreadsheet through the API](/build/import-a-spreadsheet-through-the-api) and [Export items or rows through the API](/build/export-items-or-rows-through-the-api) show the steps. [Import and export file rules](/reference/import-and-export-files) says how a file is read and written. [Who may use a transfer](/reference/transfer-access) says which credential may start, read, list or cancel one. [Import and export reports](/reference/import-and-export-reports) lists what a report holds. The rules are in the contract's [transfers chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/transfers.md).
 
 ## Operations
 
@@ -19,7 +19,15 @@ A **transfer** is one spreadsheet import or export that the server runs. An impo
 | [Cancel a transfer](/reference/api/transfers/cancelTransfer) | Stops it. What it saved stands |
 | [Get an export's file](/reference/api/transfers/getTransferFile) | Downloads the file a completed export wrote |
 
-`marfa transfers start`, `show`, `list`, `confirm`, `cancel` and `file` send these.
+`marfa transfers start`, `show`, `list`, `confirm`, `cancel` and `file` send these. `start` takes the request body, an `import` or an `export` object, in `--body` or `--file`.
+
+| Command | Prints |
+| --- | --- |
+| `start`, `show`, `confirm`, `cancel` | The transfer as keys and values, one to a line. A key inside another is joined to it with a dot, and an entry of a list has its place in square brackets |
+| `list` | A table with the columns id, kind, phase, holder, yours, created and updated, or `no transfers are open` |
+| `file` | The file's bytes on standard output, or with `--output` one line with the byte count, the media type and the path |
+
+With `--json`, each prints the API's answer. `file --output --json` prints the transfer's `id`, the `path`, `size_bytes` and `mime_type`.
 
 ## Phases
 
@@ -37,6 +45,7 @@ A **transfer** is one spreadsheet import or export that the server runs. An impo
 - **An import stops at `previewed`** unless its start sets `confirm` to `true`. A confirm of a transfer in any other phase is refused `409 transfer_not_previewed`.
 - **An export has no preview.** It goes from `reading` to `completed`.
 - **`completed` doesn't mean every record was saved.** An import whose every record is refused ends `completed`, with each record in the report's `refused`. `failed` means the transfer itself stopped.
+- **A cancel waits up to 15 seconds for a `reading` or `writing` transfer to stop.** The answer can still read `reading` or `writing`, so read the transfer again. An import that finishes its last write first ends `completed`.
 - **A cancel of an ended transfer** answers it unchanged.
 
 ## Limits
@@ -50,7 +59,7 @@ A **transfer** is one spreadsheet import or export that the server runs. An impo
 | Transfers that read or write at once | 1. The others stay `queued` |
 | A preview nobody reads or confirms | Expires after 30 minutes. A read keeps it open for at least 29 minutes more, because Marfa counts a read as use at most once a minute |
 | Records listed in a preview or a report list | The first 1,000. The counts cover every record |
-| An ended transfer, with an export's file | Removed 7 days after it ended |
+| An ended transfer, with an export's file | Removed 7 days after it ended. A read then answers `404 transfer_not_found` |
 
 A start past the instance's open or file limit is refused `409 transfer_limit_reached`. A start by a key or an app that already holds 2 open transfers is refused `409 transfer_holder_limit_reached`. Each names the limit in `details.limit`. Confirm or cancel a transfer, or wait for a preview to expire.
 
@@ -66,9 +75,14 @@ A start past the instance's open or file limit is refused `409 transfer_limit_re
 | `--match-key`, `--match-id` | `match_key`, `match_id` |
 | `--map`, `--kind`, `--date-format` | `map`, `kinds`, `date_formats`, each an object keyed by the file's header |
 | `--skip`, `--link` | `skip`, `links`, each a list |
-| `--blanks clear` | `blanks` set to `clear`. `keep`, the default, leaves the value |
+| `--blanks clear` | `blanks` set to `clear`. `--blanks skip` sends no `blanks` field, and the field's default, `keep`, leaves the value |
 
-An export's `type`, `filter`, `view` and `guard_formulas` are the options of the same names.
+Two mistakes in an import's fields are refused `400 validation_error` at the start, and no transfer is made:
+
+- **`content` sent with `encoding`.** `content` is always read as UTF-8, and `encoding` names the encoding of a file sent as a `blob`.
+- **A `format` other than `csv`, `tsv`, `json`, `jsonl` or `xlsx`.**
+
+An export's `type`, `filter`, `view` and `guard_formulas` are the options of the same names. `filter` goes with `type` or alone, never with `view`.
 
 ## What ends a transfer early
 
@@ -108,27 +122,3 @@ A transfer that was open when the server stopped is settled once the server runs
 | `writing` | `failed` with `server_stopped`. What was saved stands. If the server was killed, the records of the request in flight are in the report's `unsettled`, because they may or may not be saved |
 
 **A cancel the server recorded holds across a restart.** The transfer ends `canceled` and isn't run again. The records of a request in flight are in `unsettled`.
-
-## An import's report
-
-A report is present once a transfer has ended after it began. **Every record of the file is in exactly one place in it.**
-
-| Field | What it holds |
-| --- | --- |
-| `saved` | `true` if the transfer wrote what it was asked to, `false` if it ended before it wrote everything. Where it stopped part way, `undo` lists what it saved |
-| `complete` | `true` only if every record was written or already held what the file says |
-| `created`, `updated`, `unchanged` | How many records were saved as new, changed an item or row, or already matched |
-| `refused` | Records the file holds that can't be written, each with its `position` and `reasons` |
-| `changed_since_preview` | Records whose item or row changed after the preview, which were left as they were |
-| `failed` | Records Marfa refused when the transfer sent them |
-| `unsettled` | Records sent whose outcome isn't known. Check each before you import again |
-| `links_not_written` | Saved records with a link that wasn't written |
-| `not_attempted` | How many records were never sent, because the transfer stopped |
-| `stopped` | Why the transfer ended before the end of the file, or `null` |
-| `table`, `table_maybe` | The ID of the new table's item. `table_maybe` holds it when no answer says whether the table was made |
-| `totals` | How many records each list holds in all |
-| `undo` | What takes the import back. It is always whole |
-
-`undo` holds `row_batches`, which [Undo a table batch](/reference/api/tables/undoTableBatch) reverses one at a time, `created_items`, `changed_items` with each item's `version_before` and `version_after`, and `added_links`, `moved_links` and `removed_links`. An import that changed nothing lists nothing to undo.
-
-An export's report holds the count of `records`, the `format`, `size_bytes` and `file_name`, with the counts [Import and export file rules](/reference/import-and-export-files#export) names.
