@@ -1,0 +1,92 @@
+---
+title: What Marfa answers an inbound webhook delivery
+sidebar_label: Inbound delivery answers
+description: Look up what a sender is answered when it posts to a connector's inbound endpoint, which deliveries Marfa stores, and what it does while a signing secret can't be read.
+job: A builder looks up what Marfa answers a sender that posts to a connector's inbound endpoint.
+---
+
+A vendor posts its webhooks to a connector's [inbound endpoint](/build/connector-without-the-kit#create-an-endpoint) with no credential. Marfa answers the vendor at once, and the connector reads what Marfa stored on its next look.
+
+## What a sender is answered
+
+| Answer | What it means | What Marfa stored |
+| --- | --- | --- |
+| `202` with an `id` | Marfa took the delivery. | The delivery, under that `id`. |
+| `202` with no `id` | Marfa declined the delivery, because only kinds that are off read its event. | Nothing. |
+| `400 signature_invalid` | No value of the signature header verifies against the connector's signing secret. | Nothing. |
+| `404 not_found` | The endpoint is retired, or no live key holds its source. | Nothing. |
+| `413 request_too_large` | The body is over `inbound_max_bytes`. | Nothing. |
+| `429 rate_limited` | The endpoint is past its rate limit. `Retry-After` says when to send again. | Nothing. |
+| `503 inbound_unavailable` | The connector's backlog or its kept deliveries are full. `Retry-After` says when to send again. | Nothing. |
+
+**The address stays open while a live key holds the endpoint's source.** When a connector host gives its connector a new key, a delivery that arrives before the new key registers is stored, and the connector lists it once it registers.
+
+## What a plugin declares
+
+A plugin's connector can declare which deliveries Marfa keeps, in the `inbound` object of its [connector section](/reference/plugin-format#connector). **With no `inbound` object, Marfa stores every delivery and checks no signature.** The connector then checks each one itself.
+
+| Field | What it holds |
+| --- | --- |
+| `event_header` | The header whose value names a delivery's event, such as `X-GitHub-Event`. |
+| `events` | For each kind, by its `name`, the events that kind reads. |
+| `when_any_kind` | Events to store while at least one kind is on. |
+| `signature` | The check on the raw body: `header`, `algorithm` (`sha256`, `sha1` or `sha512`), `encoding` (`hex` or `base64`), `prefix` (the text before the digest, which may be empty) and `secret`, the name of one of the connector's secret settings. |
+
+All four fields are required. Marfa compares header names without regard to case.
+
+Installing the plugin is refused `400 validation_error`, naming the path, in these cases:
+
+- `events` names a kind the connector doesn't declare.
+- `signature.secret` names a setting that isn't one of the connector's secret settings.
+- `event_header` or `signature.header` starts with `Tailscale-`, a header Marfa drops from every delivery.
+- `event_header` and `signature.header` name the same header.
+
+## Which deliveries are stored
+
+Marfa checks the signature first, then decides from the event header. The owner's [mapping](/use/map-a-connector) says which kinds are on.
+
+| The delivery's event | What Marfa does |
+| --- | --- |
+| A kind that is on reads it | Stores it. |
+| Only kinds that are off read it, and it isn't in `when_any_kind` | Declines it. |
+| It is in `when_any_kind` | Stores it while any kind is on, and declines it when every kind is off. |
+| The declaration doesn't list it | Stores it. |
+| The delivery has no event header, or carries it more than once | Stores it. |
+
+- **A declined delivery counts only toward the endpoint's rate limit,** not toward the backlog or the kept deliveries. A later repeat of it isn't marked as a duplicate.
+- **A delivery that doesn't verify is refused before it can be declined,** so a sender with the wrong secret always sees `400 signature_invalid`.
+- **A delivery verifies when any value of its signature header verifies.** A delivery with no signature header doesn't verify.
+
+## The signing secret
+
+The owner stores the secret as [a connector setting](/use/connector-settings#enter-a-secret). What Marfa does depends on that setting:
+
+| The setting | What Marfa does with a delivery |
+| --- | --- |
+| Set, and Marfa can read it | Checks the signature, then stores or declines the delivery. |
+| Not set | Stores every delivery, declines none and checks no signature, as for a plugin with no `inbound` object. |
+| Set, but Marfa can't read it | Declines what it would decline, and holds every other delivery until it can check it. |
+
+A secret can't be read after a restore from a backup or an archive, or once the key that seals settings is lost or replaced: [When a secret no longer opens](/use/connector-settings#when-a-secret-no-longer-opens).
+
+## Held deliveries
+
+A held delivery is stored, and Marfa doesn't offer it to the connector until it has checked it.
+
+- **Its `signature` field is `held`.** The field is `null` on every other delivery Marfa hasn't rejected.
+- **[Listing deliveries](/reference/api/inbound-webhooks/listInboundDeliveries) leaves it out** unless the request names `state=any`.
+- **Reading its body, or marking it handled, answers `409 conflict`.** A mark that names one marks none of the deliveries it named.
+- **It counts toward the connector's limits** like any delivery the connector hasn't handled, and it is never the `duplicate_of` of another delivery.
+- **[`marfa attention`](/run/check-health#check-that-all-is-well) shows one entry** for the plugin and the setting, however many deliveries are held. The server's log names both at level `error`.
+
+The `inbound-delivery-cleanup` job checks held deliveries each minute, and at once when the owner changes one of the connector's settings:
+
+| What the owner did | What happens to each held delivery |
+| --- | --- |
+| Set the same secret again | One that verifies becomes pending, with `signature` `null`. One that doesn't is marked `rejected`, with `signature` `failed`. |
+| Cleared the secret | It becomes pending, with `signature` `null`, and Marfa never checks it. |
+| Set another secret | It is marked `rejected`, with `signature` `failed`, because it was signed with the old secret. |
+
+**To keep held deliveries without the old secret, clear the setting first.** Setting a new secret straight away rejects them all, and a rejected delivery stays rejected. Once a list with `state=any` shows none with `signature` `held`, set the new secret. The connector's own check is then the only one those deliveries get.
+
+The rules are in the contract's [inbound webhooks](https://github.com/withmarfa/marfa/blob/main/conformance/spec/inbound-webhooks.md) and [plugins](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md) chapters.
