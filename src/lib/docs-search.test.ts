@@ -119,7 +119,8 @@ const FIRST: [query: string, pages: string[]][] = [
   ['errors', ['/reference/errors']],
   ['webhooks', ['/build/receive-webhooks']],
 
-  ['its base is unproven', ['/use/fix-a-held-file']],
+  ['can\'t tell which version of the item this file shows', ['/use/fix-a-held-file']],
+  ['can\'t find changes on the server that this folder sent or received', ['/use/fix-a-folder-after-a-restore']],
   ['my folder will not send a file', ['/use/fix-a-held-file', '/use/fix-a-folder']],
 ];
 
