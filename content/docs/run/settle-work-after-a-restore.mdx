@@ -1,28 +1,29 @@
 ---
 title: Settle the work devices kept after a data directory restore
 sidebar_label: Settle work after a restore
-description: Send back, or drop, the changes each app and synced directory made after the moment of the copy you restored, without overwriting what the instance holds.
-job: An owner who restored a copy of the data directory sends or drops the work each device kept.
+description: Send back, or drop, the changes each app and working copy made after the moment of the copy you restored, without overwriting what the instance holds.
+job: An owner who restored a copy of the data directory sends or drops the work each app kept.
 kind: how-to
 ---
 
-After you [restore a copy of the data directory](/run/restore-the-data-directory), **each device still holds the work the copy lost.** An app, a `marfa device` copy or a synced directory that wrote after the copy's moment finds that the server went back, and holds that work, blocked `server_restored`. Nothing goes back unasked: you may have restored the copy to undo it.
+After you [restore a copy of the data directory](/run/restore-the-data-directory), **each device still holds the work the copy lost.** An app or a `marfa device` copy that wrote after the copy's moment finds that the server went back, and holds that work, blocked `server_restored`. Nothing goes back unasked: you may have restored the copy to undo it. A synced directory [stops instead](/run/keep-folder-edits-after-a-restore).
 
 ## Find the held work
 
-**A device finds out only when it next talks to the server.** Until then, `marfa folders status` shows every file in step and `marfa device queue` lists the writes as accepted. For a directory, run a push first; it sends nothing, and the files then show `waiting` in `marfa folders status`:
+**A device finds out only when it next talks to the server.** Until then, `marfa device queue` lists the writes as accepted. An app finds out at its next sync. For a `marfa device` copy, catch it up, which ends with the copy expired, then hydrate it again with the type and tier you used before. Neither sends anything:
 
 ```bash
-marfa folders push ~/Documents/Home
+marfa device --db reading.db catch-up
+marfa device --db reading.db hydrate --type app.example.expense --tier library
 ```
 
-`marfa device queue --db ~/Documents/Home/.marfa/core.sqlite` lists the held writes. An app with a working copy gives its own `--db` to the same commands.
+`marfa device --db reading.db queue` then lists the held writes. For an app's working copy, give its database file to `--db`.
 
 ## Send the held work
 
 ```bash
-marfa device release --reason server_restored --db ~/Documents/Home/.marfa/core.sqlite
-marfa folders push ~/Documents/Home
+marfa device --db reading.db release --reason server_restored
+marfa device --db reading.db drain
 ```
 
 **A release overwrites nothing the instance holds, except an edge.** The device compares each item's content with the instance's, never its version number or time:
@@ -39,12 +40,10 @@ marfa folders push ~/Documents/Home
 
 **An item the instance lost comes back under the source it was made under,** with its natural key. If the device's key can't claim that source, its create stays blocked `credential_refused`, and the drain names the source it lacks; it goes on the first drain after the key claims it. If another item took its ID or natural key, the create stays held; a second release compares your work with that item.
 
-**A write someone overtook stays held.** If someone changes an item's state, an edge or a row after the device compared it, the release holds that write again, and `--reason server_restored` skips it. Find it with `marfa device queue` and compare it with the instance. To send it anyway, release it alone: `marfa device release <id> --db ~/Documents/Home/.marfa/core.sqlite`.
+**A write someone overtook stays held.** If someone changes an item's state, an edge or a row after the device compared it, the release holds that write again, and `--reason server_restored` skips it. Find it with `marfa device queue` and compare it with the instance. To send it anyway, release it alone: `marfa device --db reading.db release <id>`.
 
 ## Or drop it
 
-**A withdrawn write is gone for good,** so note its change first. `marfa device withdraw <id> --db ~/Documents/Home/.marfa/core.sqlite` drops one write. The next push writes the file back as the instance holds it.
-
-**In a synced directory, a change its file still holds becomes a conflicted copy beside the item,** made from the file, so your text stays there. A file you moved or renamed stays at your path as the copy. A change the file no longer holds stays held: copy its file out, withdraw the write, and bring the text back by hand.
+**A withdrawn write is gone for good,** so note its change first. `marfa device --db reading.db withdraw <id>` drops one write.
 
 A restore from an archive or a backup only adds to what the server holds, and sets off none of this. [Work a device keeps after a server restore](/build/work-kept-after-a-restore) explains the rules and the few cases a release can't settle. The rules are in the [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#a-server-restored-to-an-earlier-point) chapter of the contract.
