@@ -1009,7 +1009,7 @@ ITEM_GROUPS = (
     ("Links", ("web_url", "app_url")),
     ("Content", ("properties", "edges", "extensions")),
     ("Origin", ("source", "source_id", "capture_latitude", "capture_longitude")),
-    ("State", ("state", "state_writer", "read_only", "trashed_at", "trashed_by_cascade", "trashed_with", "restored_at")),
+    ("State", ("state", "state_writer", "read_only", "read_only_reason", "trashed_at", "trashed_by_cascade", "trashed_with", "restored_at")),
     ("Version", ("version", "fingerprint", "schema_version", "writer")),
     ("Time", ("occurred_at", "created_at", "updated_at", "last_activity_at")),
 )
