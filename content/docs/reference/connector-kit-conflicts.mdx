@@ -8,7 +8,7 @@ The [connector kit](/reference/connector-kit) settles a field that the owner cha
 
 ## Which change wins
 
-**The later change wins,** by the entry's `changed_at` and the time the edit was first seen in Marfa. A tie goes to Marfa. Each run names the outcome as a condition:
+**The later change wins.** The kit compares the entry's `changed_at` with the time the edit was first seen in Marfa. A tie goes to Marfa. Each run names the outcome as a condition:
 
 | Condition | Meaning |
 | --- | --- |
@@ -23,22 +23,23 @@ A kind that sets `conflictedCopy` keeps the person's version as a conflicted cop
 
 When Marfa refuses the copy, what follows depends on the refusal:
 
-- **A refusal that sending again may mend** writes nothing from the entry. The next run reads the vendor's entry again and asks for the copy again. A copy that fails for a reason that may pass, such as a rate limit or no answer, fails the run.
+- **A refusal that may pass,** such as a value Marfa rejects, writes nothing from the entry. The next run reads the vendor's entry again and asks for the copy again.
+- **A failure that may pass,** such as a rate limit or no answer, fails the run.
 - **A refusal that can't mend,** such as `type_not_permitted` or `type_mismatch`, writes the vendor's value. The `conflict-lost` condition says Marfa refused to keep the version as a copy, gives the code, and says the version is only in the item's version history. The kit raises it in the run where the edit is lost.
 
 ## A declined change
 
-A connector declines a change its vendor won't take by returning `Declined` from `onChange`. When Marfa's change was the later one and the kit kept it (`conflict-kept`), `Declined` puts back the vendor's current value. A value too big to remember puts back the agreed value, and the next read writes the vendor's.
+A connector declines a change its vendor won't take by returning `Declined` from `onChange`. When Marfa's change was the later one and the kit kept it (`conflict-kept`), `Declined` puts back the vendor's current value. The kit keeps the vendor's current value with the row while the change waits. When there is no room to keep it, the kit puts back the last agreed value instead, and the next entry the vendor sends for the row writes the vendor's value.
 
 `new Declined(message, { keepCopy: true })` keeps the person's version as a conflicted copy first, so the edit is not lost.
 
-A declined change to tags puts back the vendor's tags and favorite, and raises `tags-declined:<id>` once. With `keepCopy`, the person's version is kept first as a conflicted copy. When Marfa refuses that copy, nothing is put back and the decline is handled as a `Refused` one. A `Refused` change to tags keeps `tags-change-refused:<id>` standing on each run until the two sides agree.
+A declined change to tags puts back the vendor's tags and favorite, and raises `tags-declined:<id>` once. With `keepCopy`, the person's version is kept first as a conflicted copy. When Marfa refuses that copy, nothing is put back and the decline is handled as a `Refused` one: the kit does not send the change again until the row changes, and a condition says why. A `Refused` change to tags keeps `tags-change-refused:<id>` standing on each run until the two sides agree.
 
 ## The agreed value
 
 A kind that sets `agreedBase: true` gets `change.agreed` in `onChange`: for each changed field, the value both sides last agreed. It is read from the row's version history, one request for each change sent, and it survives a restart.
 
-- **The form.** It is the vendor's form where a version holds it, such as a trimmed value, and Marfa's otherwise.
+- **Which form.** Where the vendor stored a value in a form of its own, such as a trimmed one, and a version in Marfa holds that form, `change.agreed` is the vendor's form. Otherwise it is the value Marfa sent.
 - **No base.** A field can be missing, which means no base is known. A declined change never becomes the base.
 - **Absent.** `change.agreed` is absent on a create, on a change with `made`, and on a trash, a purge or any change with an empty `changed`.
 
@@ -46,5 +47,5 @@ A kind that sets `agreedBase: true` gets `change.agreed` in `onChange`: for each
 
 | Option | What it takes |
 | --- | --- |
-| `conflictedCopy` | A kind option. It takes `create: false` to keep no copy, and a `condition`. |
+| `conflictedCopy` | A kind option. It takes `create: false`, which never creates a conflicted copy at the vendor, and a `condition` that words the copy's standing condition. |
 | `agreedBase` | A kind option. When `true`, `onChange` gets `change.agreed`. |
