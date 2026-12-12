@@ -1,0 +1,42 @@
+---
+title: Inbound deliveries held while a signing secret can't be read
+sidebar_label: Held inbound deliveries
+description: Look up what Marfa does with a webhook delivery while a connector's signing secret is set but can't be read, and what happens to each held delivery once the owner changes the secret.
+job: A builder looks up what Marfa does with inbound deliveries while a connector's signing secret can't be read.
+---
+
+A plugin that [declares an inbound check](/reference/inbound-deliveries#what-a-plugin-declares) has Marfa verify each delivery with the secret the owner stored. This page covers what happens when that secret is stored but can't be read.
+
+## The signing secret
+
+The owner stores the secret as [a connector setting](/use/connector-settings#enter-a-secret). What Marfa does depends on that setting:
+
+| The setting | What Marfa does with a delivery |
+| --- | --- |
+| Set, and Marfa can read it | Checks the signature, then stores or declines the delivery. |
+| Not set | Stores every delivery, declines none and checks no signature, as for a plugin with no `inbound` object. |
+| Set, but Marfa can't read it | Declines what it would decline, and holds every other delivery until it can check it. |
+
+A secret can't be read after a restore from a backup or an archive, or once the key that seals settings is lost or replaced: [When a secret no longer opens](/use/connector-settings#when-a-secret-no-longer-opens).
+
+## Held deliveries
+
+A held delivery is stored, and Marfa doesn't offer it to the connector until it has checked it.
+
+- **Its `signature` field is `held`.** The field is `null` on every other delivery Marfa hasn't rejected.
+- **[Listing deliveries](/reference/api/inbound-webhooks/listInboundDeliveries) leaves it out** unless the request names `state=any`.
+- **Reading its body, or marking it handled, answers `409 conflict`.** A mark that names one marks none of the deliveries it named.
+- **It counts toward the connector's limits** like any delivery the connector hasn't handled, and it is never the `duplicate_of` of another delivery.
+- **[`marfa attention`](/run/check-health#check-that-all-is-well) shows one entry** for the plugin and the setting, however many deliveries are held. The server's log names both at level `error`.
+
+The `inbound-delivery-cleanup` job checks held deliveries each minute, and at once when the owner changes one of the connector's settings:
+
+| What the owner did | What happens to each held delivery |
+| --- | --- |
+| Set the same secret again | One that verifies becomes pending, with `signature` `null`. One that doesn't is marked `rejected`, with `signature` `failed`. |
+| Cleared the secret | It becomes pending, with `signature` `null`, and Marfa never checks it. |
+| Set another secret | It is marked `rejected`, with `signature` `failed`, because it was signed with the old secret. |
+
+**To keep held deliveries without the old secret, clear the setting first.** Setting a new secret straight away rejects them all, and a rejected delivery stays rejected. Once a list with `state=any` shows none with `signature` `held`, set the new secret. The connector's own check is then the only one those deliveries get.
+
+The answers a sender gets are in [Inbound deliveries](/reference/inbound-deliveries). The rules are in the contract's [inbound webhooks](https://github.com/withmarfa/marfa/blob/main/conformance/spec/inbound-webhooks.md) chapter.
