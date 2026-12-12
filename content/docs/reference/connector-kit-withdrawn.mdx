@@ -1,0 +1,42 @@
+---
+title: Connector kit read-only marks and purges
+sidebar_label: Connector kit read-only and purge
+description: Look up how a connector built on the kit marks a row read only with a reason, purges content its vendor withdrew, and names the Marfa release it needs.
+job: A connector author looks up how an entry marks a row read only and how a purge removes what a vendor withdrew.
+---
+
+Both need Marfa 0.0.145 or later. A connector sets `marfa` in its definition to the oldest Marfa release its runs need, such as `0.0.145`. The plugin requires the later of that and the release its definition alone needs. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## Marking a row read only
+
+`readOnlyReason` on an entry sets the row's `read_only_reason`, which Marfa shows beside the row ([how an app sets it](/build/mark-an-item-read-only)). An entry that leaves it out clears the mark.
+
+- **Only what changes is sent.** A change to the reason alone writes the row, and the kit sends nothing for a reason the row already holds.
+- **Only the connector's own rows.** The kit marks a row under the connector's own source, never another source's row that the kind writes on, such as an owner's item it syncs.
+- **A reason Marfa refuses** (blank, or over 500 characters) leaves the mark as it stands and raises the condition `read-only-reason:<source_id>`. The rest of the entry is written.
+- **The mark does not stop an edit.** A person can change a marked row from an app that allows it, so the connector still declines an edit its vendor won't take.
+
+## Purging what a vendor withdrew
+
+`purge(type, keys)` removes content the vendor withdrew and that must not stay in Marfa, such as a note its owner locked. Keys are natural keys or the vendor's IDs, as `archive` takes them. **Never use it for what the vendor no longer lists:** that is `archive`.
+
+The kit trashes each row the connector holds, then purges it. A row already in the bin is purged without a second trash, unless a person or another app put it there (see the table). A key Marfa doesn't hold is passed over. The run summary counts `purged`.
+
+| Case | What the kit does |
+| --- | --- |
+| A row whose state a person or another app last changed, by restoring, archiving or trashing it | Leaves it as it is, with no condition. Before it trashes a row, the kit reads who last moved the row between states. |
+| A row nobody moved, or this connector moved | Purges it. |
+| A row a person or another app edited or tagged, whose state they did not change | Trashes it, and Marfa refuses the purge. The row stays in the bin, whole, and raises `purge-refused:<id>` until the owner purges or restores it. The run goes on. |
+| A row of another source | Raises `purge-foreign:<id>` and does not touch it. |
+
+**A run purges at most 1,000 rows.** The rest wait, and the condition `purges-waiting` says how many. The kit's IDs for rows being purged and its purge keys share 96 KiB of state.
+
+The kit's own purge, and the owner's purge of a row the kit left in the bin, are never carried back to the vendor.
+
+## After a purge
+
+An entry under the key of a row the kit purged comes back as a new row at the next run that sends it, even if the vendor hasn't changed it. That includes a file attached to a note on a `with-hosts` connection. The kit keeps each key with the time Marfa purged it, in the 96 KiB state it shares with the names of rows being purged, which holds about 1,000 rows. It forgets the oldest first, a part before its host. An entry under a forgotten key waits for a change at the vendor. A person's purge still keeps the entry out, including a person's purge of a row the kit left in the bin.
+
+## With the archive hold
+
+For a kind with `holdArchives`, a purge counts with that kind's archives and goes through the same [hold](/reference/connector-kit-holds). A held purge is not kept between runs. Once released, the archives are written first, then the purges. The condition `archives-held` gives the value, which confirms both.

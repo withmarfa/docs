@@ -73,7 +73,7 @@ describe('buildDocsMap', () => {
       '- Events]',
       '- Permissions]',
       '- Plugins]',
-      ...['Apple Reminders', 'GitHub', 'Google Calendar', 'Raindrop.io', 'Readwise', 'RSS', 'Todoist'].map((title) => `  - ${title}]`),
+      ...['Apple Notes', 'Apple Reminders', 'GitHub', 'Google Calendar', 'Raindrop.io', 'Readwise', 'RSS', 'Todoist'].map((title) => `  - ${title}]`),
     ]);
     expect(catalog.some((line) => line.startsWith('  - [GitHub](/catalog/connectors/github)'))).toBe(true);
     expect(catalog.some((line) => line.startsWith('    - [Media](/catalog/media)'))).toBe(true);

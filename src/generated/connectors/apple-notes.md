@@ -1,0 +1,4 @@
+- **Source:** `apple-notes`, shown as Apple Notes
+- **Types:** `apple.notes.note`, `apple.notes.folder`, `apple.notes.file`
+- **Can carry changes back:** Yes, for `apple.notes.note`
+- **Added in:** plugins release 0.0.31
