@@ -2,7 +2,7 @@
 title: Copy driver in the Swift SDK
 sidebar_label: Copy driver
 headTitle: Swift SDK copy driver
-description: The calls of CopyDriver, which hydrates a working copy, drains its queue, clears answered writes, catches it up, counts its unsent writes and signs an app out.
+description: The calls of CopyDriver, which hydrates a working copy, drains its queue, clears or keeps answered writes, catches it up, holds, counts its unsent writes, closes and signs an app out.
 job: A Swift builder looks up what a copy driver does for a working copy and the calls it offers.
 ---
 
@@ -22,9 +22,14 @@ let driver = CopyDriver(
     copy: copy, hydrating: CopyHydration(types: ["core.file"], tier: .library))
 ```
 
-`CopyDriver(copy:hydrating:)` starts at once. **It holds one [`updates()`](/reference/swift-sdk/updates#copy-updates) sequence for as long as it lives,** so the copy follows its server. `driver.copy` is the copy.
+`CopyDriver(copy:hydrating:answeredWrites:afterDrain:)` starts at once. **It holds one [`updates()`](/reference/swift-sdk/updates#copy-updates) sequence for as long as it lives,** so the copy follows its server. `driver.copy` is the copy.
 
 `CopyHydration(types:tier:edgeTypes:)` holds what [`hydrate`](/reference/swift-sdk/working-copy#fill-the-copy) takes: `types`, `tier`, and `edgeTypes`, which defaults to none.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| `answeredWrites` | `.clearedByDriver` | Says who [clears answered writes](#keep-a-writes-answer) from the queue. `driver.answeredWrites` reads it. |
+| `afterDrain` | `nil` | A `@Sendable (DrainReport) async -> Void` that [runs after each drain](#read-answers-after-each-drain). |
 
 ## What the driver does
 
@@ -32,9 +37,9 @@ let driver = CopyDriver(
 | --- | --- | --- |
 | Hydrates | The copy's connection is `.needsHydration`. | After a failure it waits 5 seconds, then doubles the wait each time, up to 5 minutes, and never less than a rate limit asks. After a hydration that succeeds, it starts no other for 5 seconds. |
 | Stops hydrating | The server refused the key. | It waits for [`use(_:)`](#calls), or for the copy's connection to leave `.keyRefused`. |
-| Drains | 600 milliseconds after the last write made through it. | A burst of writes leads to one drain. It doesn't drain while the connection is `.keyRefused`. |
+| Drains | 600 milliseconds after the last write made through it. | A burst of writes leads to one drain. It doesn't drain while the connection is `.keyRefused`, or while it is [held](#hold-the-driver). |
 | Releases a write | A drain leaves it blocked `.keySpent`. | Once for each write, with `queue.release(_:ifBlockedFor:)`, then drains again. |
-| Clears answered writes | Each time it reads the queue. | It takes out each write the server accepted, merged or conflicted, except those the app [keeps](#keep-a-writes-answer). |
+| Clears answered writes | Each time it reads the queue, with `.clearedByDriver`. | It takes out each write the server accepted, merged or conflicted, except those the app [keeps](#keep-a-writes-answer). With `.clearedByApp` it clears none. |
 | Catches up | The network path becomes satisfied. On macOS, also when the Mac wakes. On iOS, also when the app is about to enter the foreground. | As `catchUpNow()` does. |
 | Sends the queue | The app is about to resign active. On iOS, also when it enters the background. | As `sendNow()` does. |
 
@@ -50,21 +55,26 @@ let driver = CopyDriver(
 | `writeKeepingAnswer(_:)`, `keepAnswers(for:)`, `stopKeepingAnswers(for:)` | [Keep a write's answer](#keep-a-writes-answer) in the queue, and stop keeping it. |
 | `item(_:)` | Reads an item. **During the first hydration, an item the copy doesn't hold yet is fetched and pinned,** so the read doesn't throw `hydrationIncomplete`. The pin stays until `copy.unpin(_:)`. An item the server doesn't hold, or holds in the bin, throws `notFound`. |
 | `counts`, `countChanges()` | The [counts](#counts) as they stand, and an `AsyncStream` that gives them at once and again at each change. |
-| `sendNow()` | Sends the queue once, releases writes blocked `.keySpent`, and returns the counts. |
-| `catchUpNow()` | Sends the queue, then catches up. For a copy that needs a hydration, or whose last hydration failed while the copy is `.offline`, it ends the wait and hydrates at once. Returns when the copy last caught up, or `nil` when it couldn't, when it hydrates instead, when another call is catching up, or when the server refused the key. |
+| `hydration` | The `CopyHydration` the driver fills the copy with. |
+| `hydrate(_:)` | Fills the copy for a `CopyHydration` now, keeping every queued write, after waiting for a fill the driver is already running. **Once it succeeds, the driver fills with it from then on** and drains at once. When it fails, the driver keeps its own `hydration` and retries as usual. Throws what the fill throws, and `closed` while the driver is held, closing or closed. |
+| `sendNow()` | Sends the queue once, releases writes blocked `.keySpent`, and returns the counts. **Calls run one at a time:** while a drain runs, the call asks it to drain once more and waits for it. While the driver is held it sends nothing. |
+| `catchUpNow()` | Sends the queue, then catches up. For a copy that needs a hydration, or whose last hydration failed while the copy is `.offline`, it ends the wait and hydrates at once. Returns when the copy last caught up, or `nil` when it couldn't, when it hydrates instead, when another call is catching up, when the server refused the key, or while the driver is held. |
+| `hold()`, `resume()` | [Stop and restart](#hold-the-driver) draining, filling, catching up and following. |
 | `use(_:)` | Gives the copy a new sign-in or key, as [`copy.use(_:)`](/reference/swift-sdk/working-copy#give-the-copy-a-new-key-and-close-it) does, then hydrates if the copy needs it and drains at once. |
 | `signOut(store:using:removingStore:savingTextWith:deciding:)` | [Signs out](#sign-out), asking the app about unsent writes first. |
-| `close()` | Stops the driver and closes the copy. A second call waits for the first. |
+| `close()` | [Stops the driver](#close) and closes the copy. |
 
 **Each edit is its own queued write.** Two edits to one field are two writes, sent in order, and the driver merges none.
 
-`update`, `updateAsRead`, `write` and `writeKeepingAnswer` throw `closed` once the driver is closing or closed, and during a sign-out.
+`update`, `updateAsRead`, `write` and `writeKeepingAnswer` throw `closed` once the driver is closing or closed, and during a sign-out. While the driver is held, they queue the write and send nothing.
 
 **A write made on `driver.copy` directly is counted but schedules no drain.** It joins the queue as any write does, and the counts include it when the copy's next update arrives. It is sent by the next drain, whatever starts that drain.
 
 ## Keep a write's answer
 
 **The driver clears a write from the queue once the server has accepted, merged or conflicted it,** so `queue.all()` doesn't list it after the drain. Refused, blocked and dead writes stay until the app [settles them](/reference/swift-sdk/queue#settle-a-write). The driver clears nothing while it signs out.
+
+**With `.clearedByApp`, the driver clears no answered write,** so an app that reads answers across launches finds them in the queue. The app clears them with [`queue.forgetAnswered(ids:)`](/reference/swift-sdk/queue#settle-a-write) or `takeAnswered()`. The three calls below then have no effect.
 
 To read a write's answer, keep it:
 
@@ -82,6 +92,43 @@ await driver.stopKeepingAnswers(for: [write.id])
 | `writeKeepingAnswer(_:)` | Runs a write as `write(_:)` does, and keeps its answer in the queue. The closure returns the `QueuedWrite`. The write is kept before the driver can clear it, however soon a drain answers it. |
 | `keepAnswers(for:)` | Keeps the answers of writes already made, by ID. **An answer the driver has already cleared isn't brought back,** so prefer `writeKeepingAnswer(_:)`. |
 | `stopKeepingAnswers(for:)` | Undoes one `writeKeepingAnswer(_:)` or `keepAnswers(for:)` for each write. An answered write that no call still keeps is then cleared. |
+
+## Read answers after each drain
+
+`afterDrain` gets the `DrainReport` of every drain the driver runs. **It runs before the driver releases spent keys and reads the counts,** so each write the drain answered is still in the queue, and what the hook changes there shows in the same counts.
+
+```swift
+let driver = CopyDriver(
+    copy: copy, hydrating: hydration,
+    afterDrain: { report in
+        let ids = report.verdicts.map(\.id)
+        for write in (try? await copy.queue.named(ids)) ?? [] {
+            record(write.verdict)
+        }
+    })
+```
+
+The hook may write through the driver, which drains again. **It must not wait for a drain:** from the hook, `sendNow()` only asks for another drain, `hold()` doesn't wait for the drain that runs the hook, and `close()` starts the close and returns before the copy is closed.
+
+Once the driver is closing or signing out, another round runs only for a write made through the driver since the last drain began, or for a write released from a spent key.
+
+## Hold the driver
+
+`hold()` stops the driver sending, filling, catching up and following, for an app that reads the copy as it stands. **It returns once a running drain, with its `afterDrain`, and a running fill have ended,** and the driver has let go of its `updates()` sequence. The copy stops following once the app lets go of its own sequences too.
+
+While the driver is held:
+
+- Writes through the driver still queue.
+- `sendNow()`, `catchUpNow()` and `hydrate(_:)` do nothing or throw, and platform signals are ignored.
+- `close()` and signing out still work. A sign-out the app answers `.sendFirst` drains.
+
+**Holds nest:** each `hold()` needs its own `resume()`. After the last `resume()`, the driver follows again, drains at once and fills if the copy needs it. A `resume()` with no hold does nothing.
+
+## Close
+
+`close()` takes no new write from the moment it starts. Every write the driver took is already in the copy's queue. **A drain already running ends first,** and runs again only for writes made through the driver meanwhile. A call made while another is closing waits for it.
+
+Called from `afterDrain`, `close()` starts the close and returns before the copy is closed, because the close waits for the drain that runs the hook.
 
 ## Counts
 
@@ -121,7 +168,7 @@ A `SignOutQuestion` holds `writes`, each `QueuedWrite` with no answer yet and ea
 
 | `SignOutDecision` | Does |
 | --- | --- |
-| `.sendFirst` | Drains once, then asks again about each write the server didn't take. With none left, it signs out, and `removingStore` decides the store. |
+| `.sendFirst` | Drains, then asks again about each write the server didn't take. The drain runs in the same rounds as `sendNow()`: `afterDrain` gets its report, spent keys are released and the counts are read again. It runs even while the driver is held. With none left, it signs out, and `removingStore` decides the store. |
 | `.keepStore` | Signs out and **leaves the store, with its unsent writes,** for the next sign-in to this server. |
 | `.removeStore` | Signs out and removes the store. **The unsent writes are lost.** |
 | `.discard(ids)` | **Takes the named writes out of the queue for good,** then signs out and keeps the store with the rest. Once none is left, `removingStore` decides the store. |
