@@ -1,0 +1,54 @@
+---
+title: What Apple Notes does with a locked note
+sidebar_label: Apple Notes locked notes
+description: Look up what the Apple Notes connector does with the row of a note that Notes locks, while the note stays locked, and when Notes unlocks it.
+job: A reader looks up what happens to a row when Apple Notes locks its note and when it unlocks the note again.
+---
+
+The [Apple Notes connector](/catalog/connectors/apple-notes) never reads a locked note's text. A locked note comes in by its title and dates only, marked read only. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+**Marfa removes the unlocked text it held.** When a note becomes locked, the connector purges the note's row, with its files, history and connections, so no earlier version keeps the text. The locked note then comes in as a new row at a later run. A note with files and no text is purged the same way, and a note with neither becomes the locked note's row in place. A run that reads the whole library decides from what Notes and Marfa hold at that moment, and from what the run before it kept in the connector's state.
+
+## How the connector finds the note
+
+- **The note keeps its identifier.** The connector purges the row, and the locked note comes in at the run after.
+- **The note gets a new identifier.** Notes may lock a note by making a new note: the unlocked note vanishes, and a locked one with the same title appears in the same folder. The connector pairs the row of the vanished note with the locked note, purges the row, and the locked note comes in at the run after.
+
+A pair needs one vanished row and one locked note with that title and folder, and the locked note must be new since the run before. A locked note that only shares a title with a note deleted in Notes is never taken for it. When the connector can't tell which note was locked, it archives the vanished rows as usual and keeps their text and files.
+
+## What happens to each row
+
+| The row | What Marfa does |
+| --- | --- |
+| Only the connector wrote it | Purges it, with the files only the connector wrote. A file someone changed in Marfa stays in the bin. |
+| You edited or tagged it, or you or another app moved it, such as one you archived and restored | Puts it in the bin and keeps it whole, old text and files included. The condition `purge-refused:<id>` says so. |
+| It is in the bin already, whoever put it there | Leaves it until you purge or restore it, or the bin's retention ends. |
+| You restored it after Marfa put it in the bin because Notes locked the note | Leaves it, with its text and files. |
+| Another source wrote it, such as a note you made in Marfa that the connector then made in Notes | Leaves it. |
+
+**Marfa purges a row for a connector only when that connector alone wrote it.** That is why a row a person changed or moved goes to the bin and stays there. A purge counts with the run's archives, so a large batch waits with them until you set `apple_notes_confirm_archives`. A run purges at most 1,000 rows, and the condition `purges-waiting` says how many wait.
+
+## While the note stays locked
+
+While a row stands for the locked note, the note stays out of Marfa. A change you make to the row, its text, tags or favorite, stays in Marfa. It isn't sent to Notes, and no condition is raised. The same holds for a change you made before the lock that the connector hadn't sent yet. A change also survives putting the row in the bin and restoring it.
+
+## When Notes unlocks the note
+
+The row syncs with the note again. A row that stood for a note locked under a new identifier takes the note's new identifier at the next run that reads the whole library, so the note doesn't come in as a second row.
+
+- **Notes' text changed after your change.** Notes' text replaces the row's. Your latest text is kept as one conflicted copy, and the condition `conflict-lost` names it.
+- **Notes' text is as it was when Notes locked the note.** Your change is sent to Notes like any other, and there is no copy.
+- **You changed nothing.** There is no copy.
+
+Tags and the favorite you changed meanwhile are sent to Notes once it unlocks the note.
+
+When Notes unlocks a note whose row was purged, the row takes its text again and its files come back as new rows. Marfa remembers about the last 1,000 notes and files it purged, so each comes back at the next run. A note it forgot comes back once it changes in Notes. A file it forgot stays out. Once you purge the row yourself, Marfa treats the locked note as one you removed, and it comes in once it changes in Notes.
+
+**When Notes unlocks a note locked under a new identifier while its row is in the bin,** the unlocked note comes in as its own row. Restoring the old row brings back nothing in Notes. Marfa doesn't restore the note it held from Recently Deleted. It says so once with the condition `declined:<id>`, and archives the row with its text and files.
+
+## After the connector's state is deleted
+
+The connector knows which locked notes are new, and which rows stand for them, only from its state.
+
+- **A note locked under a new identifier** is paired with nothing until a run has read the whole library. The vanished note's row is archived with its text and files, and the locked note comes in as a new row. A library with so many locked notes that their identifiers pass 64 KiB is treated the same way.
+- **A row you restored for a note that kept its identifier** goes to the bin once more, with `purge-refused:<id>`. Nothing is destroyed: restore it again, and it stays.
