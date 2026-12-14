@@ -16,7 +16,7 @@ export function asksAboutARelease(query: string): boolean {
   return ASKS_ABOUT_A_RELEASE.test(query);
 }
 
-const KIND_WEIGHTS = { guide: 5, build: 1.5, reference: 0, operation: -3 };
+const KIND_WEIGHTS = { guide: 6, build: 2.5, reference: 0, operation: -3 };
 
 function kindOf(page: SearchPage): keyof typeof KIND_WEIGHTS {
   // A generated operation page has no written body.

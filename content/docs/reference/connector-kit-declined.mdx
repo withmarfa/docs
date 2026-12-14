@@ -1,0 +1,21 @@
+---
+title: Connector kit declined changes
+description: Look up what the connector kit does when a connector declines a change from Marfa, and how a decline that leaves the vendor as it is differs from one that puts the value back.
+job: A connector author looks up what each decline does to the row in Marfa and at the vendor.
+---
+
+The [connector kit](/reference/connector-kit) lets a connector decline a change it cannot send. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+A connector declines a change its vendor won't take by returning `Declined` from `onChange`. When Marfa's change was the later one and the kit kept it (`conflict-kept`), `Declined` puts back the vendor's current value. The kit keeps the vendor's current value with the row while the change waits. When there is no room to keep it, the kit puts back the last agreed value instead, and the next entry the vendor sends for the row writes the vendor's value.
+
+`new Declined(message, { keepCopy: true })` keeps the person's version as a conflicted copy first, so the edit is not lost.
+
+`new Declined(message, { leave: true })` is for a vendor that can't take an edit yet and will show a change of its own later, such as a note it has locked. It settles an update, a restore or an archive of a row that already exists at the vendor, and agrees nothing with the vendor. Nothing is put back and no condition is raised. `onChange` is asked again each run while the edit differs from what was agreed, and answers `leave` again for as long as the vendor can't take it.
+
+- **The vendor changes the same field.** On a kind that declares `conflictedCopy`, the edit is kept as one conflicted copy, however often the row was edited meanwhile, and the vendor's value is written.
+- **The vendor changed nothing since the edit,** because its value is still the last agreed one or it changed before you made the edit. The edit is merged and sent once the vendor can take it, with no copy.
+- **A change of tags or favorite** is not put back. It stays unagreed and is offered again each run until the vendor takes it.
+- **A restore or an archive** is settled in Marfa, so it is not offered again. The fields, tags and favorite that changed beside it stay unagreed.
+- **A create, a trash, a purge,** or the first change after a create whose answer was lost, is handled as if `leave` were not set.
+
+A declined change to tags puts back the vendor's tags and favorite, and raises `tags-declined:<id>` once. With `keepCopy`, the person's version is kept first as a conflicted copy. When Marfa refuses that copy, nothing is put back and the decline is handled as a `Refused` one: the kit does not send the change again until the row changes, and a condition says why. A `Refused` change to tags keeps `tags-change-refused:<id>` standing on each run until the two sides agree.
