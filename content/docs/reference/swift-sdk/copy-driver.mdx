@@ -22,14 +22,15 @@ let driver = CopyDriver(
     copy: copy, hydrating: CopyHydration(types: ["core.file"], tier: .library))
 ```
 
-`CopyDriver(copy:hydrating:answeredWrites:afterDrain:)` starts at once. **It holds one [`updates()`](/reference/swift-sdk/updates#copy-updates) sequence for as long as it lives,** so the copy follows its server. `driver.copy` is the copy.
+`CopyDriver(copy:hydrating:answeredWrites:neverReleasing:afterDrain:)` starts at once. **It holds one [`updates()`](/reference/swift-sdk/updates#copy-updates) sequence for as long as it lives,** so the copy follows its server. `driver.copy` is the copy.
 
 `CopyHydration(types:tier:edgeTypes:)` holds what [`hydrate`](/reference/swift-sdk/working-copy#fill-the-copy) takes: `types`, `tier`, and `edgeTypes`, which defaults to none.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
-| `answeredWrites` | `.clearedByDriver` | Says who [clears answered writes](#keep-a-writes-answer) from the queue. `driver.answeredWrites` reads it. |
-| `afterDrain` | `nil` | A `@Sendable (DrainReport) async -> Void` that [runs after each drain](#read-answers-after-each-drain). |
+| `answeredWrites` | `.clearedByDriver` | Says who [clears answered writes](/reference/swift-sdk/copy-driver-answers#keep-a-writes-answer) from the queue. `driver.answeredWrites` reads it. |
+| `neverReleasing` | `[]` | The IDs of writes the driver [never releases](#never-release-a-write) from a spent key. |
+| `afterDrain` | `nil` | A `@Sendable (DrainReport) async -> Void` that [runs after each drain](/reference/swift-sdk/copy-driver-answers#read-answers-after-each-drain). |
 
 ## What the driver does
 
@@ -38,8 +39,8 @@ let driver = CopyDriver(
 | Hydrates | The copy's connection is `.needsHydration`. | After a failure it waits 5 seconds, then doubles the wait each time, up to 5 minutes, and never less than a rate limit asks. After a hydration that succeeds, it starts no other for 5 seconds. |
 | Stops hydrating | The server refused the key. | It waits for [`use(_:)`](#calls), or for the copy's connection to leave `.keyRefused`. |
 | Drains | 600 milliseconds after the last write made through it. | A burst of writes leads to one drain. It doesn't drain while the connection is `.keyRefused`, or while it is [held](#hold-the-driver). |
-| Releases a write | A drain leaves it blocked `.keySpent`. | Once for each write, with `queue.release(_:ifBlockedFor:)`, then drains again. |
-| Clears answered writes | Each time it reads the queue, with `.clearedByDriver`. | It takes out each write the server accepted, merged or conflicted, except those the app [keeps](#keep-a-writes-answer). With `.clearedByApp` it clears none. |
+| Releases a write | A drain leaves it blocked `.keySpent`. | Once for each write, with `queue.release(_:ifBlockedFor:)`, then drains again. It skips a write the app [named never to release](#never-release-a-write). |
+| Clears answered writes | Each time it reads the queue, with `.clearedByDriver`. | It takes out each write the server accepted, merged or conflicted, except those the app [keeps](/reference/swift-sdk/copy-driver-answers#keep-a-writes-answer). With `.clearedByApp` it clears none. |
 | Catches up | The network path becomes satisfied. On macOS, also when the Mac wakes. On iOS, also when the app is about to enter the foreground. | As `catchUpNow()` does. |
 | Sends the queue | The app is about to resign active. On iOS, also when it enters the background. | As `sendNow()` does. |
 
@@ -52,7 +53,7 @@ let driver = CopyDriver(
 | `update(_:_ Edit)` | Queues an edit to an item, as [`items.update`](/reference/swift-sdk/items) does, and drains soon after. Returns the `QueuedWrite`. Throws what the copy throws, such as a refusal when `baseVersion` isn't the version the copy holds. |
 | `updateAsRead(_:_ Edit)` | Queues an edit read at an older version, as `items.updateAsRead` does, and drains soon after. |
 | `write(_:)` | Runs the closure with the copy, for any other write, and returns what the closure returns. It updates the counts before it returns, and schedules a drain. |
-| `writeKeepingAnswer(_:)`, `keepAnswers(for:)`, `stopKeepingAnswers(for:)` | [Keep a write's answer](#keep-a-writes-answer) in the queue, and stop keeping it. |
+| `writeKeepingAnswer(_:)`, `keepAnswers(for:)`, `stopKeepingAnswers(for:)` | [Keep a write's answer](/reference/swift-sdk/copy-driver-answers#keep-a-writes-answer) in the queue, and stop keeping it. |
 | `item(_:)` | Reads an item. **During the first hydration, an item the copy doesn't hold yet is fetched and pinned,** so the read doesn't throw `hydrationIncomplete`. The pin stays until `copy.unpin(_:)`. An item the server doesn't hold, or holds in the bin, throws `notFound`. |
 | `counts`, `countChanges()` | The [counts](#counts) as they stand, and an `AsyncStream` that gives them at once and again each time they or the standings change, so the same counts can repeat. |
 | `standings`, `standings(of:)` | Where each unsent write [stands](#where-an-unsent-write-stands), from the same read as `counts`, or for writes the app read itself. |
@@ -71,47 +72,17 @@ let driver = CopyDriver(
 
 **A write made on `driver.copy` directly is counted but schedules no drain.** It joins the queue as any write does, and the counts include it when the copy's next update arrives. It is sent by the next drain, whatever starts that drain.
 
-## Keep a write's answer
+## Never release a write
 
-**The driver clears a write from the queue once the server has accepted, merged or conflicted it,** so `queue.all()` doesn't list it after the drain. Refused, blocked and dead writes stay until the app [settles them](/reference/swift-sdk/queue#settle-a-write). The driver clears nothing while it signs out.
-
-**With `.clearedByApp`, the driver clears no answered write,** so an app that reads answers across launches finds them in the queue. The app clears them with [`queue.forgetAnswered(ids:)` or `queue.takeAnswered()`](/reference/swift-sdk/queue#settle-a-write). `writeKeepingAnswer(_:)`, `keepAnswers(for:)` and `stopKeepingAnswers(for:)` then have no effect.
-
-To read a write's answer, keep it:
+When the driver releases a write blocked `.keySpent`, it sends the write again under a fresh key. **Name each write the app has already settled, so the driver never sends it.** For example, the app told the person a write didn't go through and kept its text elsewhere.
 
 ```swift
-let write = try await driver.writeKeepingAnswer { copy in
-    try await copy.items.update(file.id, edit)
-}
-_ = await driver.sendNow()
-let answered = try await driver.copy.queue.all().first { $0.id == write.id }
-await driver.stopKeepingAnswers(for: [write.id])
+driver.neverRelease([writeID])
 ```
 
-| Call | Does |
-| --- | --- |
-| `writeKeepingAnswer(_:)` | Runs a write as `write(_:)` does, and keeps its answer in the queue. The closure returns the `QueuedWrite`. The write is kept before the driver can clear it, however soon a drain answers it. |
-| `keepAnswers(for:)` | Keeps the answers of writes already made, by ID. **An answer the driver has already cleared isn't brought back,** so prefer `writeKeepingAnswer(_:)`. |
-| `stopKeepingAnswers(for:)` | Undoes one `writeKeepingAnswer(_:)` or `keepAnswers(for:)` for each write. An answered write that no call still keeps is then cleared. |
+`neverRelease(_:)` returns at once. After it, no drain releases those writes, but a release the driver began before the call still happens. The driver then reads the queue again, so each of those writes stands `.blocked(_)` and counts as `stuck` until the app releases or withdraws it.
 
-## Read answers after each drain
-
-`afterDrain` gets the `DrainReport` of every drain the driver runs. **It runs before the driver releases writes blocked `.keySpent`,** so each write the drain answered is still in the queue. It also runs before the driver reads the counts, so what the hook changes in the queue shows in the same counts.
-
-```swift
-let driver = CopyDriver(
-    copy: copy, hydrating: hydration,
-    afterDrain: { report in
-        let ids = report.verdicts.map(\.id)
-        for write in (try? await copy.queue.named(ids)) ?? [] {
-            record(write.verdict)
-        }
-    })
-```
-
-The hook may write through the driver, which drains again. **It must not wait for a drain:** from the hook, `sendNow()` only asks for another drain, `hold()` doesn't wait for the drain that runs the hook, and `close()` starts the close and returns before the copy is closed.
-
-Once the driver is closing or signing out, it takes no new write, so another round runs only for a write made through the driver before the close or sign-out began and after the last drain began, or for a write released from a spent key. A hook that only asks for another drain starts none.
+**The driver forgets these IDs when it ends.** Pass the same IDs as `neverReleasing` each time the app makes a driver.
 
 ## Hold the driver
 
@@ -129,7 +100,7 @@ While the driver is held:
 
 `close()` takes no new write from the moment it starts. **A drain already running ends first,** and runs again only for a write made through the driver before the close began and after that drain began. A call made while another is closing waits for it.
 
-Called from `afterDrain`, `close()` starts the close and returns before the copy is closed, because the close waits for the drain that runs the hook.
+Called from [`afterDrain`](/reference/swift-sdk/copy-driver-answers#read-answers-after-each-drain), `close()` starts the close and returns before the copy is closed, because the close waits for the drain that runs the hook.
 
 ## Counts
 
@@ -137,7 +108,7 @@ Called from `afterDrain`, `close()` starts the close and returns before the copy
 
 | Field | Counts |
 | --- | --- |
-| `unsent` | Writes the driver sends without the app or the person acting: writes with no answer yet that nothing holds back, writes blocked `.keySpent` that the driver hasn't released yet, writes that wait for a sign-in the server accepts, and the writes held behind any of these. |
+| `unsent` | Writes the driver sends without the app or the person acting: writes with no answer yet that nothing holds back, writes blocked `.keySpent` that the driver hasn't released yet and the app hasn't named never to release, writes that wait for a sign-in the server accepts, and the writes held behind any of these. |
 | `waiting` | Writes held behind another write. Each of these is also counted in `unsent` or `stuck`, with the write it waits on. |
 | `stuck` | Writes that aren't sent until the app or the person acts on them, or on the write they wait behind: refused, dead and blocked writes, and the writes held behind those. [Verdicts](/reference/swift-sdk/queue#verdicts) says what each needs. |
 
@@ -148,13 +119,13 @@ Called from `afterDrain`, `close()` starts the close and returns before the copy
 | `WriteStanding` | Means | Counted in |
 | --- | --- | --- |
 | `.willSend` | No answer yet, and nothing holds it back. | `unsent` |
-| `.willRelease` | It is blocked `.keySpent`. The driver releases it once and sends it under a fresh key. | `unsent` |
+| `.willRelease` | It is blocked `.keySpent`, and the app hasn't named it never to release. The driver releases it once and sends it under a fresh key. | `unsent` |
 | `.waitsForSignIn` | The server didn't accept the sign-in. It goes once `use(_:)` gives the copy one the server accepts. | `unsent` |
 | `.needsPermission(_)` | The sign-in lacks the permission its `MissingGrant` names, so the server refuses the write on every send until it holds it. | `stuck` |
 | `.sourceUnclaimed(_)` | The key doesn't claim the source this create names, so it is refused until the owner allows it. | `stuck` |
 | `.waitsOn(_)` | It is held behind the write with this ID. That write is at the end of the chain, and it isn't sent until the app or the person acts on it. | `stuck` |
 | `.refused`, `.dead` | The server refused it, or it is dead. | `stuck` |
-| `.blocked(_)` | It is blocked for this reason until the app or the person releases it. A write blocked `.keySpent` stands here once the driver has already released it once. | `stuck` |
+| `.blocked(_)` | It is blocked for this reason until the app or the person releases it. A write blocked `.keySpent` stands here once the driver has already released it once, or once the app named it never to release. | `stuck` |
 
 `willBeSent` is `true` for the first three. **Once the server has refused the copy's key, every write the driver would send reads `.waitsForSignIn`,** since it sends nothing until `use(_:)` gives the copy a new key.
 
