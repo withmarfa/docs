@@ -6928,21 +6928,40 @@
             "items": {
               "$ref": "#/components/schemas/BlobOrphan"
             },
-            "description": "Every orphan."
+            "description": "The orphans on this page, oldest report first."
           },
           "next_cursor": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Always `null`: Marfa returns every orphan in one page."
+            "description": "Pass as `cursor` for the next page; `null` on the last. A page can be short, or empty, with a cursor still to follow, so a walk stops on `null` and never on a short page."
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many orphans the whole list holds, not only this page."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "description": "The size in bytes of all the orphans together, not only this page."
+          },
+          "found_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the last run of the `blob-orphans` housekeeping job finished, in UTC. `null` unless that run succeeded.",
+            "example": "2026-10-05T14:12:08.000Z"
           }
         },
         "required": [
           "data",
-          "next_cursor"
+          "next_cursor",
+          "count",
+          "size_bytes",
+          "found_at"
         ],
-        "description": "A page holding every orphan."
+        "description": "One page of orphans, with the totals of the whole list."
       },
       "BlobOrphan": {
         "type": "object",
@@ -18825,38 +18844,33 @@
           },
           "created": {
             "type": "integer",
-            "description": "How many records have been saved as new so far.",
+            "description": "How many records have been saved as new so far. Left out when the server cannot tell, which is when a write was stopped and what it had saved could not be read.",
             "minimum": 0
           },
           "updated": {
             "type": "integer",
-            "description": "How many records have changed an existing item or row so far.",
+            "description": "How many records have changed an existing item or row so far. Left out when the server cannot tell, which is when a write was stopped and what it had saved could not be read.",
             "minimum": 0
           },
           "unchanged": {
             "type": "integer",
-            "description": "How many records already held what the file says.",
+            "description": "How many records already held what the file says. Left out when the server cannot tell, which is when a write was stopped and what it had saved could not be read.",
             "minimum": 0
           },
           "refused": {
             "type": "integer",
-            "description": "How many records cannot be written, with the reasons in the preview or the report.",
+            "description": "How many records cannot be written, with the reasons in the preview or the report. Left out when the server cannot tell, which is when a write was stopped and what it had saved could not be read.",
             "minimum": 0
           },
           "failed": {
             "type": "integer",
-            "description": "How many records Marfa refused when it sent them.",
+            "description": "How many records Marfa refused when it sent them. Left out when the server cannot tell, which is when a write was stopped and what it had saved could not be read.",
             "minimum": 0
           }
         },
         "required": [
           "records",
-          "sent",
-          "created",
-          "updated",
-          "unchanged",
-          "refused",
-          "failed"
+          "sent"
         ],
         "additionalProperties": false,
         "description": "How far the transfer has got."
@@ -19351,11 +19365,11 @@
         "properties": {
           "saved": {
             "type": "boolean",
-            "description": "`true` if the transfer wrote what it was asked to, `false` if it ended before it wrote."
+            "description": "`true` if the transfer wrote what it was asked to, or may have written some of it. `false` if it ended before it wrote."
           },
           "complete": {
             "type": "boolean",
-            "description": "`true` if every record was written or already held what the file says."
+            "description": "`true` if every record was written or already held what the file says. `false` if any was not, or the account is absent."
           },
           "created": {
             "type": "integer",
@@ -19489,23 +19503,10 @@
         "required": [
           "saved",
           "complete",
-          "created",
-          "updated",
-          "unchanged",
-          "refused",
-          "changed_since_preview",
-          "failed",
-          "unsettled",
-          "links_not_written",
-          "not_attempted",
-          "stopped",
-          "table",
-          "table_maybe",
-          "undo",
-          "totals"
+          "stopped"
         ],
         "additionalProperties": false,
-        "description": "What the import did, true at any point it ended: every record is in exactly one place."
+        "description": "What the import did, true at any point it ended. When the account is present, every record is in exactly one place. A transfer whose saved progress could not be read ends with `saved` `true`, `complete` `false`, `stopped` and no account: `created`, `updated`, `unchanged`, `refused`, `changed_since_preview`, `failed`, `unsettled`, `links_not_written`, `not_attempted`, `table`, `table_maybe`, `undo` and `totals` are then absent, and some records may be saved."
       },
       "TransferError": {
         "type": "object",
@@ -24307,7 +24308,7 @@
           "Items"
         ],
         "summary": "Purge an item",
-        "description": "Permanently deletes a trashed item with its edges, metadata and extensions. Needs write on its type, and `items.purge` unless you're a connector's key and only your connector wrote the item. `POST /items/lookup` reads its tombstone.",
+        "description": "Permanently deletes a trashed item with its edges, metadata and extensions. Needs write on its type and `items.purge`. A plugin's connector key needs no `items.purge` for an item its connector alone wrote (`plugins/purge-own-source`).",
         "security": [
           {
             "bearerAuth": []
@@ -57971,15 +57972,40 @@
           "Blobs"
         ],
         "summary": "List orphaned blobs",
-        "description": "Returns the blobs that nothing references, as the last run of the `blob-orphans` housekeeping job found them, oldest first. Requires `instance.read`.",
+        "description": "Returns the blobs that nothing references, as the last `blob-orphans` run found them, oldest first, a page at a time. Also gives the count, total size and run time for the whole list. Requires `instance.read`.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "description": "The maximum number of results to return."
+            },
+            "required": false,
+            "description": "The maximum number of results to return.",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The `next_cursor` from the previous page. Leave it out to get the first page."
+            },
+            "required": false,
+            "description": "The `next_cursor` from the previous page. Leave it out to get the first page.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Returns every orphan, in one page. A later run purges a blob once it has been listed longer than the grace period. It leaves the list if something references it again or you upload its bytes again.",
+            "description": "Returns a page of orphans and the totals of the whole list. A later run purges a blob once it has been listed longer than the grace period. It leaves the list if something references it again or you upload its bytes again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -57994,7 +58020,10 @@
                       "reported_at": "2026-10-05T14:12:08.000Z"
                     }
                   ],
-                  "next_cursor": null
+                  "next_cursor": null,
+                  "count": 1,
+                  "size_bytes": 48213,
+                  "found_at": "2026-10-05T14:12:08.000Z"
                 }
               }
             },
@@ -58008,7 +58037,7 @@
             }
           },
           "400": {
-            "description": "- `validation_error`: the query has a parameter this endpoint doesn't take.",
+            "description": "- `validation_error`: the query has a parameter this endpoint doesn't take, `limit` is not a whole number from 1 to 200, or `cursor` is malformed or came from another listing.",
             "content": {
               "application/json": {
                 "schema": {
