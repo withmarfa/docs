@@ -1,0 +1,122 @@
+---
+title: Apple Music
+description: Songs, albums, playlists and folders from the Music app on a Mac, what Marfa carries back, and the bridge key and settings you decide.
+job: A reader learns what the Apple Music connector keeps.
+---
+
+<include cwd>src/generated/connectors/apple-music.md</include>
+
+**This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means). **It needs Marfa 0.0.145 or later.**
+
+## What it brings
+
+It reads and writes the Music app through [the Apple bridge](/use/connect-apples-apps-on-a-mac), never from Music's files. It needs no Apple Developer account and doesn't use the Apple Music API: only Music on the Mac, signed in to your Apple Account. Each run reads the whole library in one snapshot and writes only what changed. A run the bridge can't answer whole fails and archives nothing.
+
+| Type | What it is |
+| --- | --- |
+| `apple.music.song` | A song or music video in your library. |
+| `apple.music.album` | An album of those songs, with its artwork as the thumbnail. |
+| `apple.music.playlist` | A playlist: one you made, a Smart Playlist or an Apple Music playlist. |
+| `apple.music.folder` | A playlist folder. |
+
+A song has `title`, `author` (its artist), `album`, `duration`, `added_at`, its play and skip counts, and `cloud_status`, which says how the library holds it, such as `purchased`, `matched`, `uploaded` or `subscription`. A song you loved has the tag `favorite`. `disliked` is Music's Suggest Less, and `rating` is the star rating from 1 to 5. A playlist has `playlist_kind` (`playlist`, `smart` or `apple_music`), `description`, `published` and `song_count`, which counts every item Music holds in the playlist, so it can be more than the songs connected to it.
+
+Songs and playlists join other rows with connections:
+
+- **A song joins its album and each playlist that holds it** with `in-collection`. In an album, `position` is the disc number times 1000 plus the track number, so ordering by position plays the album in order across discs. In a playlist, `position` is the song's place, from 1.
+- **A playlist or folder joins its folder** with `child-of`.
+- **A song a playlist holds twice** has one connection to it, at its first place.
+
+**Songs only in an Apple Music playlist aren't read.** The bridge reads the songs in your library and in playlists you made, so an Apple Music playlist connects only to those, and a song with `in_library` false is read only. Playlists Music keeps for itself, podcasts, audiobooks and Apple Music's catalog and recommendations aren't read either.
+
+A run makes the thumbnails of at most 50 albums, so a large library's artwork fills in over several runs.
+
+## What goes back
+
+A change in Marfa reaches Music at the next run. The bridge reads each write back from Music, so a change Music didn't keep is put back in Marfa, with a condition.
+
+| In Marfa | In Music |
+| --- | --- |
+| A playlist made | Made with its description, in its folder. The songs connected to it are then added in Marfa's order. |
+| A playlist renamed, or its description edited | Sent. |
+| A playlist moved into a folder | Moved. **A move out of a folder to the top of the library is put back,** because Music can't make it. Move it in Music. |
+| A song connected to a playlist | Added, and placed in Marfa's order. A song that isn't in your library is declined. |
+| A song's connection to a playlist removed | Removed, every copy of the song in that playlist. |
+| A song's connection moved | Placed in Marfa's order. |
+| A playlist moved to the bin | Deleted at the next run: see [Deleting playlists](#deleting-playlists). |
+| A playlist restored | Brought back with its songs in order. |
+| The `favorite` tag added or removed | The song loved, or the love taken off. |
+| `disliked` set or cleared | The song marked Suggest Less, or the mark taken off. |
+| `rating` set or cleared | The star rating set or cleared. |
+
+**Music keeps only one of love and dislike,** so setting one clears the other. When you set both before a run, the love stands.
+
+**A playlist's order is changed only where you changed it.** The connector places each song you added or moved after the last song before it in Marfa's order. Every other song keeps its place in Music, so an order you set in Music stays. **In a playlist that holds a song twice, a move is declined,** because Music could take away a copy, and a song added there goes to the end, with a condition.
+
+**Marfa never changes these, and puts the change back with a condition naming the reason:**
+
+- A Smart Playlist, an Apple Music playlist, and a playlist you published to Apple Music, shared by link, on your profile or collaborative.
+- A playlist the bridge can't classify, and every folder and album.
+- A song made in Marfa, a song only in a playlist, and any field of a song other than its love, dislike and rating.
+
+**A song you move to the bin is never deleted from your library,** and a playlist you can't change stays in Music. Something meant to stay in Marfa belongs in a `core.media.song` or a `core.collection`.
+
+**When Music changes a playlist or song after the run read it, the bridge writes nothing,** and what still differs is sent after Music is read again.
+
+`apple_music_read_only` set to `true` sends Music nothing.
+
+## Deleting playlists
+
+**A playlist you move to the bin is deleted in Music at the next run, and the bridge keeps a copy for 30 days.** Restoring the row brings the playlist back with its songs in order. Where the bridge kept no copy, the playlist is made again, empty, with a condition. **A song that isn't in your library doesn't come back,** and the condition names how many each playlist loses.
+
+## Sign in and settings
+
+1. [Set up the bridge](/use/connect-apples-apps-on-a-mac) on the Mac, sign Music in to your Apple Account, and choose **Allow Control of Music** in the bridge's menu.
+2. [Install it by name](/use/install-a-plugin#install-by-name) and assign it to the Mac's [connector host](/use/run-a-plugin-connector).
+3. Approve the plugin and store its key in one step.
+
+```bash
+marfa plugins install apple-music
+marfa plugins assign apple-music --host <host>
+apple-bridge approve apple-music | marfa plugins secret apple-music apple_bridge_key
+```
+
+To read everything first with writes off, run `marfa plugins settings apple-music --set apple_music_read_only=true`.
+
+| Setting | What you decide |
+| --- | --- |
+| `apple_bridge_key` | Secret. The plugin's key from `apple-bridge approve`. Required. |
+| `apple_bridge_port` | The port the bridge listens on. Default 47219. |
+| `apple_music_read_only` | `true` to send Music nothing. Default is off. |
+| `apple_music_confirm_archives` | Confirms one large batch of archives. |
+| `apple_music_confirm_deletes` | Confirms one large batch of playlist deletes. |
+| `apple_music_confirm_removals` | Confirms removing many songs from one playlist. |
+| `apple_music_confirm_accounts` | Confirms one change of Apple Account. |
+
+Store each as [Give a connector its settings and secrets](/use/connector-settings) describes.
+
+## Holds on large batches
+
+**A large batch waits for you.** The run holds it and raises a condition that names the value to set. A value releases one batch for one run.
+
+- **Archives** of songs, albums, playlists or folders, held when they would take every one, more than 100, or more than 20 and more than a quarter of them: `apple_music_confirm_archives`.
+- **Playlist deletes,** held when more than 100, or more than 20 and more than a quarter of the library's playlists: `apple_music_confirm_deletes`. The condition `deletes-held` starts with the command to run. Restoring the playlists in Marfa instead deletes none of them.
+- **Songs removed from one playlist,** held when more than 100, or more than 20 and more than a quarter of the playlist: `apple_music_confirm_removals`.
+
+When Music is signed in to another Apple Account than the one the connector read from, the run reads nothing and stops with exit code 4 until you set `apple_music_confirm_accounts` to the value its message names.
+
+## When Music is unavailable
+
+**A run the bridge can't answer whole fails and archives nothing,** so an unavailable Music never looks like an empty library. The bridge's reason says what to do:
+
+- **Music is signed out.** Sign in to your Apple Account.
+- **The bridge isn't allowed to control Music.** Choose **Allow Control of Music** in its menu.
+- **Music is starting or busy.** The bridge opens Music in the background, and the next run may succeed.
+- **The library shrank.** When Music holds less than half the songs the bridge last read, and at least 500 fewer, the bridge serves nothing, as when Music is signed out of iCloud Music Library. Once the songs are back, the next run succeeds. If you removed them on purpose, run `apple-bridge accept music` on the Mac.
+
+## What to know
+
+- **A song, album, playlist or folder gone from Music is archived.**
+- **A create whose answer was lost is never made twice.** Where Music then holds the playlist otherwise than Marfa asked, the condition `apple-music-not-kept:<row>` says so, and each side keeps what it holds until it changes again.
+- **A write Music can't take now,** because it is closed, busy or signed out, is sent again at the next run.
+- **Only this connector's songs count.** A note or another connector's song in a playlist in Marfa is left out of the order, and an item that isn't a song from Music, such as an album, isn't sent: the condition `apple-music-not-carried:<playlist>` names it.
