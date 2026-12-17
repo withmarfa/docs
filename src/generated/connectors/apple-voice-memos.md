@@ -1,0 +1,4 @@
+- **Source:** `apple-voice-memos`, shown as Apple Voice Memos
+- **Types:** `apple.voice_memos.recording`, `apple.voice_memos.folder`
+- **Can carry changes back:** No
+- **Added in:** plugins release 0.0.37
