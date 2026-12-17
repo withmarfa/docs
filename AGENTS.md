@@ -18,7 +18,7 @@ The source of the public documentation site at `docs.marfa.so` and the status pa
 - This repository is public. Commit no internal hostname, private IP address, personal path, key or token, in a page or anywhere else.
 - Comments follow [Comments](#comments): a comment says only what the code cannot.
 - The telemetry page (`/run/telemetry`) starts with what Marfa shows its owner itself (`marfa attention`, the server's log, a webhook on `attention.raised`) and comes to destinations last. PostHog is one optional route for a power user (a free PostHog Cloud project and two settings), never part of Marfa: Marfa sends nothing about itself until its owner sets where.
-- A code change in another repository opens a docs issue here, not a docs pull request. Pages are rewritten from those issues after each Marfa release ("Docs pass at each release").
+- Something new in another repository, such as a plugin, a feature or a concept with no page yet, gets its page from whoever builds it, in a pull request here that merges once the thing is released. A change to something already documented opens a docs issue instead, and pages are rewritten from those issues after each Marfa release ("Docs pass at each release").
 - Each page has a kind and a `job` line. `pnpm test` fails a page over its kind's word ceiling or caps, and a page with no `job` line. `STYLE.md`, "Page types", says what each kind holds, and `src/lib/page-limits.json` sets the numbers. It also lists each page with a bigger budget and its reason.
 
 ## Layout
@@ -54,7 +54,7 @@ MARFA_ROOT=/path/to/marfa scripts/sync-from-marfa.sh   # defaults to ../marfa
 ```
 
 - Use a marfa checkout on an up-to-date `main` with its tags fetched. The script copies committed files and runs nothing, and it checks every input before it writes anything. Its header lists what it writes.
-- After an API, glossary, CLI, contract table or release change lands in marfa, run the sync and open a sync pull request. A code change opens a docs issue, not a docs pull request (`STYLE.md`, "Keeping pages current").
+- After an API, glossary, CLI, contract table or release change lands in marfa, run the sync and open a sync pull request. A change to something already documented opens a docs issue, not a docs pull request (`STYLE.md`, "Keeping pages current").
 - Fix a gap in `openapi.json` or a generated table in marfa's generator, never here.
 - The script takes only what marfa generates and commits: a file of its own, Markdown between markers, or a committed data file such as `builtin_catalog.json` and the schemas in `openapi.json`, which it renders into tables and lists under labels with no sentence of its own. What a value means is written on the page that includes the file. A list marfa does not generate gets a source there first.
 - The script also writes the command tree, `src/generated/cli-commands.json`, from the same `COMMANDS.md`: every command with its options. `src/lib/command-check.test.ts` checks the pages' commands and options against it (`STYLE.md`, "Examples"), so a CLI change that renames or removes a command fails the next sync pull request on every page that still names it.
@@ -114,7 +114,7 @@ So never: narration or restating, history ("previously", "no longer", "used to")
 
 ## Docs pass at each release
 
-After each Marfa release, the release agent works every open docs issue whose change is released, whichever release or repository carried it, to `STYLE.md`. It closes an issue that can never ship, with the reason. It reads and changes the pages those issues touch and their close neighbors, not the whole site, and splits, adds or moves pages when a change calls for it. Nobody else edits a page for a code change. A second reader who did not write the changes reads them for clarity and lost meaning before they merge. The staleness report is the backstop: it finds the pages that cite something a release changed and that no issue named. It names passages to check again, never asks for a change, and "no change needed" is a normal answer.
+After each Marfa release, the release agent works every open docs issue whose change is released, whichever release or repository carried it, to `STYLE.md`. It closes an issue that can never ship, with the reason. It reads and changes the pages those issues touch and their close neighbors, not the whole site, and splits, adds or moves pages when a change calls for it. Nobody else edits an existing page for a code change. A second reader who did not write the changes reads them for clarity and lost meaning before they merge. The staleness report is the backstop: it finds the pages that cite something a release changed and that no issue named. It names passages to check again, never asks for a change, and "no change needed" is a normal answer.
 
 1. If no docs commit has synced the new release tag, run the sync and merge its pull request first. Run the changelog sync once the release's notes are written. Run the connectors sync once withmarfa/plugins has followed the release (`source.json` says which commit the docs hold), and merge its pull request: the marfa sync only relinks the headers it already has.
 2. Work every ready docs issue. Close each when its page is right.
