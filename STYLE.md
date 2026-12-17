@@ -144,7 +144,7 @@ Marfa's `GLOSSARY.md`, synced as `src/generated/GLOSSARY.md`, decides every term
 ## Keeping pages current
 
 - **Rewrite whole, never append.** Rewrite the sentence or section so it reads as if it had always been that way.
-- **A code change opens a docs issue,** and the release agent rewrites pages from the issues: the root `AGENTS.md`, "Docs pass at each release".
+- **Something new gets its page from whoever builds it. A change to something already documented opens a docs issue,** and the release agent rewrites pages from the issues: the root `AGENTS.md`, "Docs pass at each release".
 
 ## What the tests enforce
 
