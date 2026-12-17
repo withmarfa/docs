@@ -1,0 +1,4 @@
+- **Source:** `podcasts`, shown as Podcasts
+- **Types:** `podcast.show`, `podcast.episode`, `podcast.transcript`, `podcast.audio`
+- **Can carry changes back:** No
+- **Added in:** plugins release 0.0.34

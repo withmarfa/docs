@@ -1,0 +1,84 @@
+---
+title: Podcasts
+description: Shows, episodes and transcripts from the podcasts you follow, with episode audio as a kind that ships off, and nothing written back.
+job: A reader learns what the Podcasts connector keeps.
+---
+
+<include cwd>src/generated/connectors/podcasts.md</include>
+
+Nothing is written back to a feed.
+
+**This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What it brings
+
+It reads the RSS feed of each podcast you follow, as four kinds:
+
+| Type | What it is | Ships |
+| --- | --- | --- |
+| `podcast.show` | A podcast, with a `thumbnail` made from its artwork. | On |
+| `podcast.episode` | An episode, with its notes as `body`. It joins its show with `in-collection`. | On |
+| `podcast.transcript` | An episode's transcript, as a WebVTT file with a `derived-from` edge to the episode. | On |
+| `podcast.audio` | An episode's audio file, with an `attached-to` edge to the episode. | Off |
+
+### Episodes
+
+A show read for the first time brings its newest 10 episodes. Each run after that brings every episode newer than the oldest one written. **The back catalogue,** the older episodes, comes only with `podcasts_back_catalogue` on. It is every episode the feed still lists, and many feeds list only their recent episodes: the connector can't bring an episode its feed no longer lists. With the setting on, a run brings up to 500 older episodes of a show and 2,000 across all shows, and the next runs go on from where it stopped.
+
+An episode a feed drops stays as it was last written. When a feed's content changes, episodes already written take the change, newest first, up to 500 a show and 2,000 a run, and later runs continue.
+
+**An episode's `media_url` is the address the feed gives,** so an episode from a private feed can hold the feed's token. It stays on the episode after you unfollow the show.
+
+An episode's `chapters` come from the chapters file its feed names. A new show's thumbnails and chapters fill in over a few runs.
+
+### Transcripts
+
+Where a feed names a transcript for an episode, the connector keeps one, WebVTT first, then SRT, then Podcasting 2.0 JSON. It saves SRT and JSON as WebVTT and leaves out HTML and plain text, which hold no times. Search finds its words. A run fetches at most 50 and skips one over 10 MiB. Once the episode's audio is saved, the transcript links to it too, as [Keep a recording's transcript](/build/keep-a-recordings-transcript) describes. A transcript you put in the bin or delete is not made again, and it stays when its episode is deleted.
+
+### Audio
+
+**The `audio` kind ships off.** [Turn it on in the mapping](/use/choose-tags-favorites-and-pictures#turn-on-a-kind-a-plugin-ships-off). It then saves the audio of episodes in your library, never of one still in the feed, so moving an episode to the library is how you keep its audio. Putting the episode in the bin puts its audio in the bin, and an audio file you bin or delete is not saved again. Moving the episode back to the feed keeps the file.
+
+[Mapping the `episode` kind to the library tier](/use/map-a-connector#change-a-kind) saves the audio of every episode written there from then on. Changing the mapping later moves no episode already written.
+
+A run saves at most 3 files. A condition says when audio waits for a later run (`audio:waiting`), when a file is over `podcasts_audio_max_mb` (`audio:too-large`), and when a file is far shorter than the feed says its episode is (`audio:too-short`).
+
+## Following a podcast
+
+`podcasts_feeds` is a secret, because a private feed's address can carry a token. Give one podcast on each line: a feed address (`feed:`, `itpc:` and `pcast:` addresses too), an Apple Podcasts link, or paste an OPML export from your podcast app. A line that is none of these stops the run, and the error names it by its number. Errors and conditions name a feed by its number and its origin, never its path.
+
+**An Apple Podcasts link is turned into its show's feed through Apple's public lookup,** which receives the show's Apple ID and nothing else.
+
+A feed, or what it names, on this machine or a private network is read only when its host is named in `podcasts_private_hosts`.
+
+### Unfollowing
+
+Removing a podcast from `podcasts_feeds` archives its show and leaves its episodes as they are. Adding it back brings its show back. **No show is archived in a run where a podcast newly added can't be read,** because it might be the same show at a new address, and a condition names that podcast. A run that would archive every show, or more than 20 shows and a quarter of them, or more than 100, archives none and raises a condition that names a value. Store it in `podcasts_confirm_archives` to let that batch through once.
+
+### The same show
+
+A show keeps its item when you change its address in `podcasts_feeds`. A podcast listed twice is read once: the second entry raises a condition until you remove one of them.
+
+A permanent redirect to a different podcast writes nothing and raises a condition. If the new address later fails, the connector reads the configured address again and keeps no redirect for a week. An address that holds a user name or password is never moved. A feed that answers `410 Gone` is tried again once a day, with a condition, until you remove it.
+
+A feed that fails raises a condition and keeps what it wrote.
+
+## Install
+
+[Install it by name](/use/install-a-plugin#install-by-name) and assign it to a [connector host](/use/run-a-plugin-connector):
+
+```bash
+marfa plugins install podcasts
+marfa plugins assign podcasts --host <host>
+marfa plugins secret podcasts podcasts_feeds
+```
+
+The last command reads the podcasts from standard input. Set the rest as [Give a connector its settings and secrets](/use/connector-settings) describes:
+
+| Setting | What you decide |
+| --- | --- |
+| `podcasts_feeds` | Secret. The podcasts to follow. Required. |
+| `podcasts_back_catalogue` | `true` to bring each show's older episodes. Default is off. |
+| `podcasts_private_hosts` | Private hosts a feed and what it names may be read from. |
+| `podcasts_audio_max_mb` | The largest audio file to save, from 1 to 4,096 megabytes. Default 500. |
+| `podcasts_confirm_archives` | Confirms a large batch of archives. |
