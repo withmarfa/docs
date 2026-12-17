@@ -1,0 +1,109 @@
+---
+title: Google Contacts
+description: Contacts and labels from one Google account, what Marfa carries back, and the sign-in, API and settings you decide.
+job: A reader learns what the Google Contacts connector keeps.
+---
+
+<include cwd>src/generated/connectors/google-contacts.md</include>
+
+**This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means). **It needs Marfa 0.0.145 or later.**
+
+## What it brings
+
+It reads the contacts you have saved in Google Contacts and their labels.
+
+| Type | What it is |
+| --- | --- |
+| `google.contacts.person` | A saved contact. |
+| `google.contacts.group` | A label, which its people join with `in-collection`. |
+
+A contact comes with its name, nickname, company, emails, phone numbers (as typed), addresses, birthday and other dates, websites, related people, custom fields, notes, gender and pronouns. Its photo is the contact's own, or else the one of their Google account. A star in Google is a favorite in Marfa.
+
+**What Google holds and no field shows,** such as a chat address, is kept in `original_values`, so a contact made again loses none of it. A change in Marfa never touches it in Google.
+
+**Friends, Family and Coworkers come in while someone has them.** "Other contacts", which Google collects from your mail, and your organization's directory don't come in.
+
+**Google sends no notice of a change,** so the connector asks for what changed at most once a minute, and Google can take a few minutes to tell of one. Once a day it reads every contact. A contact or label deleted in Google is archived in Marfa, and only once Google itself says it's gone. Merging contacts in Google deletes all but one, so Marfa archives those.
+
+## What goes back
+
+A change in Marfa reaches Google on the next run, which starts within seconds. **A contact or label made by hand in Marfa with one of these types is made in Google Contacts once.** Someone you want to keep in Marfa only is a `core.entity.person`.
+
+| In Marfa | In Google Contacts |
+| --- | --- |
+| A contact made | Made once, with its labels and star. |
+| A field changed | Sent. Only what you changed is written. |
+| A list changed, such as `emails` | Merged with Google's list: your additions, changes and removals are done, and what changed there since stays. |
+| A label or favorite added or removed | Added or removed. A contact taken out of its last label stays in your contacts. |
+| A label made or renamed | Made or renamed. Google takes each name once, so a second label of the same name is refused with a condition. |
+| A contact or label moved to the bin or purged | Deleted. See [Deleting](#deleting). |
+| A contact or label restored | Made again where Google no longer has it. A label returns with everyone who still has it in Marfa. |
+| A change to Friends, Family or Coworkers | Nothing, with a condition. They're Google's own, so only Google Contacts changes them or who has them. |
+| Anything archived | Nothing. |
+
+### Deleting
+
+**A contact moved to the bin** goes to Google's Trash, which keeps it for 30 days. Recover it there, and its row comes back by itself. Restore it in Marfa instead, and the connector makes it again from its row, with its labels and star, as a new contact to Google.
+
+**Before it deletes, the connector reads the contact again.** If Google holds something the row doesn't, the contact stays, with a condition: restore the row, let it catch up, and delete it again. A contact you purge in Marfa is deleted only if it hasn't changed in Google since Marfa last read it.
+
+#### A label in the bin
+
+**A label moved to the bin is deleted in Google, and the people who have it stay.** Google deletes for good, with no Trash, a contact that deleting a label leaves in no group at all: no label, and not in your main Contacts list. It does so even when told to keep the contact. So before the connector deletes a label, it adds everyone who has it to your Contacts list. It does the same when you take a contact out of its last label.
+
+One gap remains, which Google gives no way to close: someone who gets this label and is in no other group, in the moment between the connector's last check and the delete. Marfa archives that contact. Restore it, and it is made again, without its photo.
+
+### What can't come back
+
+A restore has only the row to work from, so these stay out of it:
+
+- **The photo,** which the connector reads and never sends.
+- **What Google's API never shows,** such as "File as".
+- **Anything your mapping leaves out.** If you [map contacts to a type of your own](/use/map-a-connector), keep `original_values` and every field you want back.
+
+### Large batches
+
+A run that would archive more than 20 contacts and more than a quarter of them, more than 100, or every one, holds the batch until you set `google_contacts_confirm_archives` to the value its condition names. Trashes and purges that would delete more than 20 and more than a quarter, or more than 100, wait for `google_contacts_confirm_deletes` the same way.
+
+**When you and Google change the same field before the next run, the later change wins.** When both changed a list, the two are merged. If Google's change is later, yours is kept as a conflicted copy, a row tagged `conflicted-copy`, with a condition that names it. The copy is never made in Google Contacts. [Sort out a conflicted copy](/use/conflicts#a-change-made-in-a-connectors-service) says how.
+
+**[`owner_items`](/use/sync-your-own-items-with-a-connector) adds your own items to this sync.** When its contact is deleted in Google, Marfa archives your item instead of deleting it.
+
+## Sign in and settings
+
+The connector uses one API, the **Google People API**, and asks for one permission beyond signing in: `https://www.googleapis.com/auth/contacts`. In your Google Cloud project, enable the API and sign in with `marfa plugins sign-in google-contacts`, as [Give a plugin's connector access to your Google account](/use/connector-google-access) describes. Marfa stores the refresh token as the secret `google_refresh_token`. Until you have signed in, the run stops with the condition `google:sign-in`.
+
+| Setting | What you decide |
+| --- | --- |
+| `google_client_id` | The web client's ID. Required. |
+| `google_client_secret` | Secret. The web client's secret. Required. |
+| `google_contacts_read_only` | `true` to send Google nothing. Turning it off again doesn't send what you changed meanwhile. Default is off. |
+| `google_contacts_confirm_deletes` | Confirms a large batch of deletes. |
+| `google_contacts_confirm_archives` | Confirms a large batch of archives. |
+
+Store each as [Give a connector its settings and secrets](/use/connector-settings) describes.
+
+**One instance supports one Google account.** When access ends, or the grant is for another account, the connector reads and writes nothing and stops with exit code 4 until you sign in again with the account it started with. What you changed meanwhile is lost.
+
+## Known limits
+
+- **Pronouns need a gender.** Google keeps pronouns only beside one, so without it they stay in Marfa.
+- **A birthday or date needs a day and a month.** Google takes none with only a year.
+- **A related person is a name.** Google doesn't say which contact it means, so it isn't a connection.
+- **A value Marfa can't show stays as it is.** A single value, such as a birthday written in words, can be replaced only in Google Contacts, and the condition says so.
+- **No date a contact was made.** Google doesn't give one.
+- **Google refuses a value** that is too large, about 128 KB for a contact and about 1 KB for most single values. The condition says why, and the change waits in Marfa until you correct it.
+
+## What to know
+
+- A write whose answer is lost is checked against Google and sent again only where it didn't land, so a contact is never made twice.
+- When Google turns requests away, the run ends, keeps what it read and goes on a minute later. To leave room for your other apps, it sends about 25 edits and 25 deletes or label changes a minute.
+
+## Install
+
+[Install it by name](/use/install-a-plugin#install-by-name) and assign it to a [connector host](/use/run-a-plugin-connector):
+
+```bash
+marfa plugins install google-contacts
+marfa plugins assign google-contacts --host <host>
+```
