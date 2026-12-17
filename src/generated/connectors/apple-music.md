@@ -1,0 +1,4 @@
+- **Source:** `apple-music`, shown as Apple Music
+- **Types:** `apple.music.song`, `apple.music.album`, `apple.music.playlist`, `apple.music.folder`
+- **Can carry changes back:** Yes, for `apple.music.song`, `apple.music.playlist`
+- **Added in:** plugins release 0.0.38
