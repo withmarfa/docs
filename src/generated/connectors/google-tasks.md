@@ -1,4 +1,4 @@
 - **Source:** `google-tasks`, shown as Google Tasks
 - **Types:** `google.tasks.task`, `google.tasks.list`
 - **Can carry changes back:** Yes, for `google.tasks.task`, `google.tasks.list`
-- **Added in:** no plugins release yet
+- **Added in:** plugins release 0.0.36
