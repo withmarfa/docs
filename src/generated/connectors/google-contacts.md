@@ -1,0 +1,4 @@
+- **Source:** `google-contacts`, shown as Google Contacts
+- **Types:** `google.contacts.group`, `google.contacts.person`
+- **Can carry changes back:** Yes, for `google.contacts.group`, `google.contacts.person`
+- **Added in:** plugins release 0.0.39
