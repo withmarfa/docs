@@ -1,4 +1,4 @@
 - **Source:** `youtube`, shown as YouTube
 - **Types:** `youtube.video`, `youtube.channel`, `youtube.playlist`
 - **Can carry changes back:** No
-- **Added in:** no plugins release yet
+- **Added in:** plugins release 0.0.40
