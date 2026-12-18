@@ -1,0 +1,88 @@
+---
+title: YouTube
+description: The videos you like, your playlists and the channels you subscribe to on one YouTube account, read only, and the Google project, quota and limits you decide.
+job: A reader learns what the YouTube connector keeps.
+---
+
+<include cwd>src/generated/connectors/youtube.md</include>
+
+Nothing is written back to YouTube: the connector never likes, subscribes, adds or deletes anything there.
+
+**This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means). **It needs Marfa 0.0.145 or later.**
+
+## What it brings
+
+It reads one YouTube account's likes, its own playlists and its subscriptions.
+
+| Type | What it is |
+| --- | --- |
+| `youtube.video` | A video you like or keep in one of your playlists. |
+| `youtube.playlist` | Your Liked videos, or a playlist you made. |
+| `youtube.channel` | A channel you subscribe to, as a series its videos belong to. |
+
+A video comes with its `title`, `body` (the description), `author` (the channel's name), `channel_id`, `published_at`, `duration` in seconds, `language` where YouTube names one, `privacy` (`public`, `unlisted` or `private`), `url`, `image_url` and a `thumbnail` the connector makes. `liked_at` is when you liked it. A channel adds `handle` and `subscribed_at`. A playlist adds `playlist_type`, `liked` or `own`, and `playlist_id`, which is `LL` for Liked videos.
+
+**A video joins each playlist it is in, and its channel while you subscribe, with `in-collection`.** In a playlist you made, the connection's `position` is the video's place there. Liked videos is a playlist too, newest like first, and a new like moves no video already in it.
+
+**A video YouTube no longer shows,** because it was deleted or made private, keeps its title, description, picture and places, and its `unavailable` is `true`.
+
+A video you stop liking that is in no playlist is archived once YouTube confirms the like is gone. A playlist you delete and a channel you unsubscribe from are archived too. An archived row returns when YouTube sends it again.
+
+## What it can't bring
+
+- **Watch history and Watch Later.** Google's API answers both empty, so no app can read them.
+- **Transcripts of other people's videos.** Only someone who can edit a video may download its captions.
+- **Video files.** Only a video's details, never the video.
+
+## Limits of the lists
+
+- **Likes: the newest 5,000.** YouTube lists no more. An older like already in Marfa stays, with its `liked_at`, until YouTube confirms you no longer like it. One never in Marfa doesn't come in, unless it is in one of your playlists.
+- **Subscriptions: the first 1,000.** A channel Marfa holds that the list leaves out is asked for by its ID, so it stays while you are subscribed. One you subscribed to beyond the first 1,000 isn't read in.
+
+## Quota
+
+**YouTube gives a Google project 10,000 units a day,** spent by every request and renewed at midnight Pacific time. A run reads everything and writes only what changed, so a run with nothing new costs the same as one with something new.
+
+A run costs 4 units, plus 1 for every 50 likes, 1 for every 50 videos in each of your own playlists (at least 1 for each playlist) and 1 for every 50 subscriptions after the first 50, and 1 for every 50 unavailable videos that no list shows. A first run costs about twice that, since it also asks for each new video's details. With 5,000 likes a run costs about 104 units, and a first run 204.
+
+**The connector runs every 3 hours unless you choose otherwise,** which for 5,000 likes uses about 830 units a day. [Set how often it runs](/use/set-how-often-a-connector-runs) with `marfa plugins interval youtube <minutes>`. At every 15 minutes, 5,000 likes would use the whole day's quota.
+
+When the quota is spent, the run fails, writes and archives nothing, and keeps the condition `youtube:quota`. The connector asks nothing more until the next midnight Pacific time, then reads from the start.
+
+## Conditions
+
+| Condition | When |
+| --- | --- |
+| `google:reconnect` | Google ended the connector's access, or the account is another one. |
+| `youtube:quota` | The day's quota is spent. |
+| `youtube:no-channel` | The Google account has no YouTube channel, so nothing is read and nothing in Marfa changes. |
+| `youtube:window` | YouTube counts more likes than it lists. Older likes in Marfa stay, and none past the list are added. |
+| `archives-held` | A run would archive more than 100 rows, or more than 20 and more than a quarter of a kind, or every row of a kind. It waits until you set `youtube_confirm_archives` to the value the condition gives. |
+
+## Sign in and settings
+
+The connector uses one API, the **YouTube Data API v3**, and asks for one permission beyond signing in: `https://www.googleapis.com/auth/youtube.readonly`. In your own Google Cloud project, enable that API and sign in with `marfa plugins sign-in youtube --wait`, as [Give a plugin's connector access to your Google account](/use/connector-google-access) describes. Marfa stores the refresh token as the secret `google_refresh_token`. Until you have signed in, the run stops with the condition `google:sign-in`.
+
+| Setting | What you decide |
+| --- | --- |
+| `google_client_id` | The web client's ID. Required. |
+| `google_client_secret` | Secret. The web client's secret. Required. |
+| `youtube_confirm_archives` | Confirms a large batch of archives. |
+
+Store each as [Give a connector its settings and secrets](/use/connector-settings) describes.
+
+**One instance supports one Google account.** When access ends, or the grant is for another account, the connector reads nothing and stops with exit code 4 until you sign in again with the account it started with. **Every item stays in Marfa,** and what changed at YouTube meanwhile arrives at the first run after you sign in.
+
+## What to know
+
+- **A playlist deleted while it is read** is skipped for that run. Its rows and connections stay, and the next run finds it gone.
+- **A deleted or private video** is named by YouTube with a title only, so the row keeps what Marfa held. While no list shows it, the connector asks YouTube about it each run, and clears `unavailable` once YouTube shows it again.
+
+## Add the plugin
+
+[Install it by name](/use/install-a-plugin#install-by-name) and assign it to a [connector host](/use/run-a-plugin-connector):
+
+```bash
+marfa plugins install youtube
+marfa plugins assign youtube --host <host>
+```
