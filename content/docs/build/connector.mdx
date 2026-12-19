@@ -82,7 +82,7 @@ The file beside it is the guidance a person reads with the type:
 
 ### Write the connector
 
-The program uses the [connector kit](/reference/connector-kit). `run` fetches the list and hands each ticket to `upsert`. Pass `connector` itself to `main`, not `connector()`, so each run is built from the settings Marfa holds.
+The program uses the [connector kit](/reference/connector-kit). `run` fetches the list and hands each ticket to `upsert`. **It fetches with the kit's [`guardedFetch`](/reference/connector-kit-fetch), never `fetch`:** every request a connector sends goes through it, and it refuses an address on this machine or a private network. Pass `connector` itself to `main`, not `connector()`, so each run is built from the settings Marfa holds.
 
 The kinds and settings are named in both `plugin.json` and `defineConnector`. **Marfa records `plugin.json`:** the kinds, the settings and the types a host's key may write. **The process follows `defineConnector`.** The kit never reads `plugin.json`. Keep the two the same. In the plugins repository the definition is the source: `pnpm connectors:generate` writes `plugin.json` from it, and the check fails when they differ.
 
@@ -117,6 +117,7 @@ The kinds and settings are named in both `plugin.json` and `defineConnector`. **
 
 ```ts title="src/definition.ts"
 import { defineConnector, type TypeDefinition } from "@withmarfa/connector";
+import { guardedFetch } from "@withmarfa/connector/fetch";
 import ticket from "../plugin/types/concerts.ticket.json" with { type: "json" };
 
 const type = ticket as TypeDefinition;
@@ -133,10 +134,9 @@ export function connector() {
     types: [{ name: "ticket", direction: "in", type, fields: ["concert_id", "title"] }],
     settings: [{ name: "concert_list", label: "Ticket list address", kind: "text", required: true }],
     async run({ env, signal, upsert }) {
-      const rows = (await fetch(env.concert_list, { signal }).then((r) => r.json())) as { id: string; title: string }[];
+      const rows = (await guardedFetch(env.concert_list, { signal }).then((r) => r.json())) as { id: string; title: string }[];
       await upsert(type.id, rows.map((row) => ({
-        source_id: row.id,
-        properties: { concert_id: row.id, title: row.title },
+        source_id: row.id, properties: { concert_id: row.id, title: row.title },
       })));
     },
   });
