@@ -9,9 +9,21 @@ job: A connector author looks up how the kit makes a row's thumbnail from a pict
 ## Fetching the picture
 
 - **Only over `https`.** The kit never sends a plain `http` request. An `http` address with no port, where `:80` counts as none, is asked for over `https` at the same host, path and query, and the tracker, private-host and redirect checks apply to that address.
-- **`not_https`.** An `http` address that names a port, and a redirect to `http`, are refused.
-- **`https_unavailable`.** The first request over `https` was refused (`ECONNREFUSED`) or failed TLS or its certificate. Any other failure of that request, such as a reset, an unreachable network or a name that doesn't resolve, is `fetch_failed`, and a timeout is `timed_out`.
 - **No AVIF asked for.** A fetch for a thumbnail leaves AVIF out of the formats it asks for (`forThumbnail`), since its decoder takes the most memory. A host may still send one.
+
+A fetch that fails gives one of these reasons:
+
+| Reason | What it means |
+| --- | --- |
+| `invalid_address` | The address isn't a web address, or carries a user name or password. |
+| `not_https` | An `http` address that names a port, or a redirect to `http`. |
+| `private_address` | The address is, or resolves to, this machine or a private network, at the first request or a redirect, and the connector didn't pass its host in `privateHosts`. |
+| `tracker` | The address is the counting pixel of a known tracker. |
+| `too_many_redirects` | The host redirected more than four times. |
+| `bad_status` | The host answered with an error, given as `status`, such as `404` or `503`. |
+| `too_large` | The picture is over 25 MiB, by the length the host declares or by the bytes it sends. |
+| `https_unavailable` | The first request over `https` was refused (`ECONNREFUSED`) or failed TLS or its certificate. |
+| `fetch_failed`, `timed_out` | Any other failure of a request, such as a reset, an unreachable network or a name that doesn't resolve, or no answer within 30 seconds. |
 
 ## What it makes
 
@@ -21,6 +33,8 @@ job: A connector author looks up how the kit makes a row's thumbnail from a pict
 - **Memory.** An AVIF costs the most to decode, and the kit decodes one at a time. The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#making-thumbnails) gives the peak memory for each kind and bit depth.
 
 ## What it refuses
+
+A picture that was fetched but can't be made into a thumbnail gives one of these reasons:
 
 | Reason | What it means |
 | --- | --- |
@@ -36,7 +50,7 @@ job: A connector author looks up how the kit makes a row's thumbnail from a pict
 - **It carries its source address.** A thumbnail from `thumbnailFromAddress` holds a key of the address it was made from, which `thumbnailMadeFrom` reads back. Pass the row's thumbnail as `since`, and nothing is fetched while the address is the same.
 - **Writing it.** An entry that leaves `thumbnail` out clears it, so send the held one (`withHeldThumbnail`). Write a new one with `derive` and a `when` naming the address, so a picture changed meanwhile never gets the old thumbnail.
 - **Refusals kept.** `rowThumbnail` keeps a refusal for a row under `thumbnailRefusalKey(address)`, for as long as the table below says. It keeps at most 1,024.
-- **A kit update tries earlier refusals again.** The refusal key carries a refusal version, which a kit release raises when it learns to handle a cause, such as a new format. The pictures an earlier release refused are then tried again, within the connector's usual limit for each run, and held as before if refused again. A refusal kept under any other key doesn't hold. The thumbnail's own key stays the same, so a row with a good thumbnail isn't fetched or written again.
+- **A kit update tries earlier refusals again.** The refusal key carries a refusal version, which a kit release raises when it learns to handle a cause, such as a new format. The pictures an earlier release refused are then tried again, within the connector's usual limit for each run, and held as before if refused again. A refusal kept under a key from an earlier release no longer holds, so that picture is tried again. The thumbnail's own key stays the same, so a row with a good thumbnail isn't fetched or written again.
 - **Every row gets a turn.** `thumbnailTurns` walks the rows from a cursor the connector keeps, so each run carries on where the last stopped.
 
 | A refusal holds | For |
