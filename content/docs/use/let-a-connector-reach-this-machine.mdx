@@ -6,22 +6,23 @@ job: An owner lets a plugin's connector reach a service on the machine its host 
 kind: how-to
 ---
 
-On macOS, [the connector host's sandbox](/use/connector-sandbox) keeps each connector off the machine it runs on, apart from a few services. A connector that reads a feed or a server on that machine needs you to open the machine to it. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+On macOS and Linux, [the connector host's sandbox](/use/connector-sandbox) keeps each connector off the machine it runs on, apart from a few services. A connector that reads a feed or a server on that machine needs you to open the machine to it. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
 
-## What a connector reaches on macOS
+## What a connector reaches on its machine
 
 **The machine is closed to a connector, except on these ports:**
 
 - **Your instance's port,** when Marfa runs on this machine.
-- **The Apple bridge's port,** from the bridge's `bridge.json`, or 47219 when that file names none. Every connector can reach it, and the key the bridge gives each plugin keeps each connector away from the others' data.
+- **The Apple bridge's port,** on macOS, from the bridge's `bridge.json`, or 47219 when that file names none. Every connector can reach it, and the key the bridge gives each plugin keeps each connector away from the others' data.
 - **The port of a telemetry collector on this machine,** when the host's environment sets `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- **Port 53 of a nameserver on this machine,** on Linux, for each `nameserver` in `/etc/resolv.conf`, such as systemd-resolved's `127.0.0.53` or Docker's `127.0.0.11`. When the file names none, it is `127.0.0.1`.
 
-An address is on this machine when it is `localhost`, a loopback address such as `127.0.0.1` or `::1`, this machine's name or one of its network addresses, or a name that resolves to one of those, such as its LAN or Tailscale name. A connection to any other port there is refused. **A plugin can't add a port.**
+An address is on this machine when it is `localhost`, a loopback address such as `127.0.0.1` or `::1`, this machine's name or one of its network addresses, or a name that resolves to one of those, such as its LAN or Tailscale name. A connection to any other port there is refused. **A plugin can't add a port.** On Linux, a connector also can't listen for a connection.
 
 The sandbox knows the machine only by its own addresses, so it doesn't refuse these:
 
-- **Containers and virtual machines on this Mac,** at their own addresses. A port one of them publishes on this Mac's addresses is refused like any other.
-- **Broadcast and multicast,** which reach the services on this Mac that listen for them.
+- **Containers and virtual machines on this machine,** at their own addresses. A port one of them publishes on this machine's addresses is refused like any other.
+- **Broadcast and multicast, on macOS,** which reach the services on this Mac that listen for them. On Linux, the sandbox refuses every datagram to an internet address.
 - **Other machines on your local network and your tailnet.** The connector's own guarded fetch refuses an address on a private network, unless its private-hosts setting names the host.
 
 ## Open this machine to a connector
@@ -77,6 +78,12 @@ marfa plugins resume rss
 
 ## On Linux
 
-**The sandbox filters connections by port, not by address,** so a connector can reach every service on this machine. Only the connector's guarded fetch keeps it off this machine and private networks, until its private-hosts setting names the host.
+**A connector looks up host names over TCP,** so each nameserver in `/etc/resolv.conf` must answer over TCP, as RFC 7766 requires. If lookups fail in the sandbox but work outside it, `marfa-connector-host status` reads as degraded and names the nameservers. To fix it, turn on DNS over TCP in your DNS server, or name a nameserver that answers over TCP, such as `127.0.0.53`.
 
-A connector looks up host names with the services on the `hosts` line of `/etc/nsswitch.conf`, as your other programs do. When a system file the sandbox was given is replaced, such as `/etc/resolv.conf` after a change of network, the host restarts the connector once the files have stayed the same for five seconds. The host's [README](https://github.com/withmarfa/plugins/blob/main/host/README.md#what-a-connector-can-do) lists the known limits.
+A connector looks up host names with the services on the `hosts` line of `/etc/nsswitch.conf`, as your other programs do. When a system file the sandbox was given is replaced, such as `/etc/resolv.conf` after a change of network, the host restarts the connector once the files have stayed the same for five seconds.
+
+The sandbox needs Landlock, from Linux 6.2. **To keep this machine closed, it also needs** `pidfd_getfd`, from Linux 5.6, seccomp user notification, and leave to trace the connector: Yama's `ptrace_scope` must be 0 or 1. Where the kernel or a container refuses one of these, the connector still runs in the sandbox, which keeps your files and other processes from it, but this machine stays open, and `status` reads as degraded and says why. In Docker, start the container with `--cap-add SYS_PTRACE`, or with a seccomp profile that is Docker's default plus `pidfd_getfd`.
+
+**Inside a container, this machine is the container's own network:** its loopback and its own addresses. A container started with `--network host` shares the machine's addresses, so this machine is then the machine itself.
+
+The host's [README](https://github.com/withmarfa/plugins/blob/main/host/README.md#what-a-connector-can-reach-on-this-machine) has the detail.
