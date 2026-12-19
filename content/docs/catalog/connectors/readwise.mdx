@@ -1,14 +1,16 @@
 ---
 title: Readwise
-description: Sources and highlights from one Readwise account, with their tags as Marfa tags, Reader as a setting on the same connector, and the choices you make for edits and pictures.
+description: Sources and highlights from one Readwise account, carried both ways, with Reader and Readwise Books as settings on the same connector, and the choices you make for edits, returned highlights and pictures.
 job: A reader learns what the Readwise connector keeps.
 ---
 
 <include cwd>src/generated/connectors/readwise.md</include>
 
-Readwise Reader is not a second connector. `readwise_reader` turns it on. The default is off.
+Readwise Reader and Readwise Books are not second connectors. `readwise_reader` turns Reader on, and `readwise_books` turns Books on. The default for each is off.
 
 **This connector is in alpha.** What it has written stays in your instance, and how it works can change: [what alpha means](/catalog/connectors#what-alpha-means).
+
+**It changes and deletes highlights in your Readwise account.** A highlight you put in the bin in Marfa is deleted in Readwise. To bring everything in and send nothing, set `readwise_reader_inbound_only` to `true` before you assign the connector to a host.
 
 ## What it brings
 
@@ -24,15 +26,51 @@ With Reader on, a Reader document is the same source item as its export entry, a
 
 ## What goes back
 
-With Reader off, nothing is written to Readwise. A row Reader managed before is still refreshed with a read, and a change you made in Marfa is kept until Reader can be written again.
+**Every highlight goes both ways,** with Reader on or off. A change goes to the part of Readwise the highlight came from: Reader for a highlight made in Reader, and Readwise for any other, such as a Kindle highlight.
 
-With Reader on, Reader owns its documents and highlights, not a row that only the export holds, such as a Kindle book. A change to a field of an export-only row is put back. Supported document edits are title, author, summary, notes, tags, reading location, category, language, publication date and image. Highlights take an annotation and tags. The passage itself is read only.
+| Done to a highlight in Marfa | A highlight from Reader | Any other highlight |
+| --- | --- | --- |
+| Edit the note, or add or remove a tag | Changed in Reader | Changed in Readwise |
+| Change the color | Changed in Readwise | Changed in Readwise |
+| Edit the text | Stays in Marfa | Changed in Readwise |
+| Put the highlight in the bin | Deleted in Reader and Readwise | Deleted in Readwise |
+| Restore it from the bin | Highlighted again in Reader | Made again in Readwise |
+| Archive it | Nothing | Nothing |
 
-`readwise_reader_inbound_only` set to `true` sends no edits. Archiving a document in Marfa moves it to Reader's archive, and restoring it moves it to Later, unless edits are off. Trash never changes Reader. `readwise_reader_propagate_purge` set to `true` lets a purge in Marfa delete the Reader record. The default is off. More than 20 deletions waiting at once stops the run before Reader is read.
+**To make a highlight,** add a `readwise.highlight` with its `text`, and connect it to its source by `excerpt-of`. Leave `account` empty, and the connector fills it in. A highlight with no source stays in Marfa, with a condition. On a Reader document, the highlight is made in the document if Reader finds the text there.
 
-To make a document or a highlight in Reader, set `reader_create` to `true` on the row, with a stable HTTP address for a source, or a parent and passage text for a highlight. A row without that flag is not created there.
+**Marfa never adds to a source it did not make.** Readwise would rewrite the details of the source it picks. So a highlight you make on a Kindle book goes, in Readwise, to a separate source with the same title and author. In Marfa, it stays under the book you chose.
+
+A source takes edits to its title, author, category and tags. Readwise can't delete a source, so one you put in the bin stays in Readwise. With Reader on, a Reader document takes edits to its title, author, summary, notes, tags, location, category, language, publication date, image and reading progress. With Reader off, a change to a document stays in Marfa.
+
+Archiving a document in Marfa moves it to Reader's archive, and restoring it moves it to Later. A document you put in the bin stays in Reader. `readwise_reader_propagate_purge` set to `true` lets deleting it for good in Marfa delete it in Reader. The default is off.
+
+`reader_reading_progress`, the share of a document read from 0 to 1, goes both ways with Reader on. `progress` follows it: `started`, then `finished` from 0.95. Readwise takes no progress for a PDF. With Reader on, a source with `reader_create` set to `true` and a stable HTTP address is saved to Reader as a document.
+
+**Some changes can't go back.** Readwise can't set a favorite. The text of a highlight from Reader stays changed in Marfa only. A text or note over 8,191 characters, or a tag over 127, stays in Marfa with a condition. Readwise adds a tag named after any color but yellow, and that tag then comes into Marfa.
+
+**`readwise_reader_inbound_only` set to `true` sends nothing** to Readwise, Reader or Readwise Books, and your changes stay in Marfa. Turning sending on sends nothing from before: only a change made afterward is sent.
+
+A run whose deletes come to more than 20 and more than a quarter of the library, or to more than 100, sends none of them, and the condition `deletes-held` names a value. Store it in `readwise_confirm_deletes` to let that batch through once. A highlight or source deleted in Readwise is archived in Marfa, and a large batch of those waits for `readwise_confirm_archives` the same way.
 
 **[`owner_items`](/use/sync-your-own-items-with-a-connector) adds your own items to this sync.** When its record is deleted in Readwise, Marfa archives your item instead of deleting it.
+
+## A highlight its source sends again
+
+Some apps delete their highlights in Readwise and send them again, with new IDs, their own words, and none of your notes or tags. `readwise_returned_highlights` says what Marfa does:
+
+- **`Keep mine`,** the default: Marfa recognizes the highlight and keeps your text, note, color, tags and place in the bin. It doesn't change or delete the copy in Readwise, and your later changes go to that copy.
+- **`Take the source's copy`:** the copy comes in as a new highlight, and yours is archived as it stands.
+
+Marfa recognizes a copy by its address, or by its words, place and time. A copy with no address of its own that was also reworded in Readwise can come in as a new highlight. [When a source sends Readwise highlights again](/reference/readwise-returned-highlights) has each case.
+
+## Readwise Books
+
+With `readwise_books` set to `true`, the connector brings in each book on your shelves in Readwise Books as a `readwise.book`, a kind of book, with its reading sessions as rows of its `reading_sessions` table. Each list is a `readwise.list`, a kind of collection. `readwise_books_api_url` is the Books API's address.
+
+A book is connected to the source that holds its highlights by `readwise.highlights-in`, where the two have the same ASIN. A book you uploaded is also connected where its title and author match one source and no other. **A book nothing ties to a source stays unconnected,** because the connector never goes by the title alone.
+
+Changes to a book's shelf, dates, rating and review go back, and so do lists and the books on them. **A review can be public** on the book's page in Readwise. The private note, `notes`, is never sent. Marking a book you uploaded as finished archives its document in Reader. Putting a book in the bin removes it from Goodreads for good if **Cross-post deletes** is on in Readwise. [What the Readwise connector does with Readwise Books](/reference/readwise-books) has what goes back and what can't.
 
 ## Tags and thumbnails
 
@@ -40,13 +78,13 @@ To make a document or a highlight in Reader, set `reader_create` to `true` on th
 
 The retired `tags` and `is_favorite` fields are cleared from each row a run writes, whatever the mapping says.
 
-A tag you change in Marfa goes back to Reader one at a time, only for an item Reader manages, with Reader on and edits on. A `favorite` tag never goes back, because Readwise can't set one. A tag on an item only the export holds stays in Marfa, with a condition.
+A tag you add or remove in Marfa goes back to Readwise one at a time, except on a Reader document while Reader is off. A `favorite` tag never goes back, because Readwise can't set one.
 
-A source's `thumbnail` is a small picture made from its `image_url`, made again only when that address changes. An image that can't be fetched or made leaves none, with no error. A run makes at most 50, in turn.
+A source's or book's `thumbnail` is a small picture made from its `image_url`, made again only when that address changes. An image that can't be fetched or made leaves none, with no error. A run makes at most 50 for sources and 50 for books, in turn.
 
 ## Pictures
 
-The `picture` kind saves a picture a Reader document draws from another website as a `readwise.picture` file attached to the source. **It ships off.** While it is off, such a picture is listed as unkept and nothing is fetched. [Turn it on in the mapping](/use/choose-tags-favorites-and-pictures#turn-on-a-kind-a-plugin-ships-off) and it fetches each HTTPS picture. Pictures on Readwise's own storage are saved as `readwise.file` either way, and so are those an earlier release saved.
+The `picture` kind saves a picture a Reader document draws from another website as a `readwise.picture` file attached to the source. **It ships off.** While it is off, such a picture is listed as unkept and nothing is fetched. [Turn it on in the mapping](/use/choose-tags-favorites-and-pictures#turn-on-a-kind-a-plugin-ships-off) and it fetches each picture over HTTPS: an `http` address with no port is asked for at `https`, and any other `http` address is refused. Pictures on Readwise's own storage are saved as `readwise.file` either way, and so are those an earlier release saved.
 
 ## Install
 

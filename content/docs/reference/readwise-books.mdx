@@ -1,0 +1,89 @@
+---
+title: What the Readwise connector does with Readwise Books
+sidebar_label: Readwise Books
+description: Look up what the Readwise connector brings in from Readwise Books, what each change in Marfa does there, and what it can't send.
+job: A reader looks up what the Readwise connector does with each book, list and reading session in Readwise Books.
+---
+
+Readwise Books is the part of Readwise that keeps your shelves, ratings, reviews and reading sessions. The [Readwise connector](/catalog/connectors/readwise) reads and writes it once you set `readwise_books` to `true`. The default is off: the connector then asks Readwise Books for nothing and leaves the books and lists already in Marfa as they are. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+Nothing you did in Marfa while Books was off is sent when you turn it on. A book or list you made while it was off goes to Readwise when you next edit it. A book you put in the bin while it was off stays on its shelf in Readwise ([Limits](#limits)).
+
+Readwise marks the Books API as experimental. If it doesn't answer, or answers in a way the connector can't read, the condition `readwise:books` says so. Your books stay as they are, and highlights and Reader documents still come in.
+
+## What comes in
+
+| What | In Marfa |
+| --- | --- |
+| A book on a shelf | A `readwise.book`, a kind of `core.media.book`, with its details, shelf, dates, rating, review, private note and progress |
+| A reading session | A row of the book's `reading_sessions` table |
+| A list | A `readwise.list`, a kind of `core.collection`, with its books connected to it by `in-collection` |
+| A book deleted in Readwise | Archived, and back when you put it on a shelf again |
+| A list deleted in Readwise | Archived, with its books still connected |
+
+## A book and its highlights
+
+A book is connected to the `readwise.source` that holds its highlights by `readwise.highlights-in`:
+
+- **The same ASIN.** The connector connects a book and a source that have the same ASIN.
+- **A book you uploaded.** It also connects one where the title and author are the same, and no other book or source has both.
+- **Nothing else.** It never goes by the title alone, so a book nothing ties to a source stays unconnected.
+
+If you remove the connection, the connector doesn't make it again.
+
+## What goes back
+
+| In Marfa | In Readwise |
+| --- | --- |
+| You change the shelf, dates, rating or review | Changed |
+| You change `manual_total_pages` or `manual_total_seconds` | Changed. Readwise can't clear them |
+| You edit the private note, `notes` | Stays in Marfa. `readwise_note` then holds Readwise's note where the two differ |
+| You put a book in the bin, or delete it for good | Moved to the deleted shelf |
+| You restore a book from the bin | Back on its shelf, with its rating, dates and lists |
+| You make a book | Added, or connected to the one already there |
+| You make, rename or describe a list | The same |
+| You connect a book to a list, or remove the connection | Put on the list, or taken off it |
+| You put a list in the bin, or delete it for good | Deleted for good. Its books stay |
+| You restore a list from the bin | Made again as a new list, with the books connected to it in Marfa |
+| You archive a book or a list | Nothing |
+
+To make a book, add a `readwise.book` with an `isbn`, an `asin`, or a `title` and an `author`. To make a list, add a `readwise.list` with a `title`. Leave `account` empty, and the connector fills it in. If Readwise has several books like the one you make, the book stays in Marfa, with a condition that asks for the `isbn` or the `asin`.
+
+Readwise looks a new book up and can take a few minutes to fill in its details. Until then, the book keeps the details you gave it. After that, it has Readwise's, and keeps yours only where Readwise has none. If Readwise matches another edition, the book takes that edition's details, and its `isbn` becomes that edition's.
+
+## Changes that reach further
+
+- **Reader.** When a book you uploaded moves to Finished or Did Not Finish, Readwise archives its document in Reader.
+- **Goodreads.** If **Cross-post deletes** is on in Readwise, a book you put in the bin in Marfa is also removed from Goodreads, for good.
+- **Your public page.** A review can be public on the book's page in Readwise. Keep private words in `notes`, which is never sent.
+
+## Shelf and rating
+
+A shelf and a rating each have two fields: an exact one that matches Readwise, and a common one that other apps understand.
+
+| `shelf` | `progress` |
+| --- | --- |
+| `unsorted`, `interested` | Empty |
+| `want_to_read` | `planned` |
+| `currently_reading`, `paused` | `started` |
+| `finished` | `finished` |
+| `did_not_finish` | `abandoned` |
+
+- **Shelf.** A change to `progress` moves the book only if its shelf doesn't already mean the same, so a paused book you set to `started` stays paused.
+- **Rating.** `readwise_rating` goes from 0.25 to 5 in steps of 0.25, and `rating` is the same in whole stars. A change to `rating` is sent only if it differs from the rating as shown, so a 4.5 shown as 5 stays 4.5 when you set 5.
+- **Both at once.** The exact field wins.
+
+## What can't go back
+
+- **A refused field.** If Readwise refuses one field of a change, the rest is sent, and a condition names the field. A book can't be finished before it was started. Readwise takes `interested` and `paused` only if you turned that shelf on in its app, and never takes `unsorted`.
+- **Lengths.** A review takes up to 10,000 characters, a list's title 60, and its description 300.
+- **Reading sessions.** They come in and are never sent.
+- **What isn't read.** Your uploaded files, your statistics and goals, and your public profile.
+
+## Limits
+
+- **Books that disappear.** Merging two books, or disconnecting Kindle, Audible or Goodreads, removes books from Readwise without a record. The connector archives a book or list only when it is still missing six hours or more after the first read without it, and an empty answer archives nothing.
+- **Large batches.** `readwise_confirm_archives` and `readwise_confirm_deletes` hold a large batch of books or lists as they do for highlights.
+- **A book in the bin.** If you put a book in the bin while sending was off, it stays on its shelf in Readwise. It comes back to Marfa only when you move it to another shelf there.
+- **A list in the bin.** While a list is in the bin, a change in Readwise to which lists its books are on doesn't come in. It does once you restore the list or delete it for good.
+- **Large libraries.** A library of more than 1,000 books is read at most once an hour. If the first read of several thousand books meets Marfa's request limit, the run stops with an error, and the next run goes on from there.
