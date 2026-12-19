@@ -1,0 +1,43 @@
+---
+title: Connector kit confirmation of one named delete
+sidebar_label: Connector kit named deletes
+description: Look up how a connector built on the kit asks the owner before a delete that takes much more with it at the vendor, while its other changes go out.
+job: A connector author looks up how the kit asks the owner before one named delete.
+---
+
+Some deletes take much more than themselves at the vendor, such as a list with its tasks. `context.confirmDeletes({ vendor, deletes })`, called from `preflight`, makes each trash it names wait for the owner, whatever the size of the batch. It holds nothing else: every other change goes out, the vendor is read and the run succeeds. A batch that `holdDeletes` holds stops the whole run instead ([holds on large batches](/reference/connector-kit-holds)). Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What to name
+
+Each of `deletes` names one trash or purge:
+
+| Field | What it holds |
+| --- | --- |
+| `item` | The ID of a row among the `trashes` or `purges` that `preflight` is handed. |
+| `what` | What goes, as the owner reads it after "delete", such as `the list "Work" and its 12 tasks`. |
+| `id` | The vendor's ID of what is deleted. |
+| `takes` | The vendor's ID of everything the delete takes with it, whether or not Marfa holds it. |
+| `type` | The type of the rows that `takes` names by their link. |
+
+- **Name each one on every run** while it is among the trashes or purges, and leave it out of `holdDeletes`.
+- **Leave out one the vendor says is already gone,** such as a delete that landed without its answer. The kit sends it again and settles it with no question.
+- **A delete that isn't named is sent without a question,** so where the vendor can't be asked, throw instead of leaving the delete out.
+- **Read what it takes again in `onChange`,** just before sending, and throw `Unreachable` where that holds something the owner wasn't shown. The next run asks again.
+
+`confirmDeletes` throws for a row that is among neither the trashes nor the purges, for a row named twice, for a `type` the connector declares without a link, and when the connector doesn't declare `<name>_confirm_deletes`.
+
+## The value
+
+**The condition `deletes-waiting`, one for all the trashes named, starts with the value to set** and says what each delete takes with it. The owner sets it in `<name>_confirm_deletes`, the setting `holdDeletes` uses.
+
+**The value confirms exactly the trashes named.** It changes when one joins or leaves, when what one takes changes, and when a row is restored and trashed again. Setting another value doesn't change it, so a mistyped value costs nothing.
+
+**The owner leaves it set until the condition clears.** Unlike the value for a held batch, which releases one batch for one run, it stays good until the delete goes. Where the batch changed meanwhile, the condition shows the new value.
+
+## Sending
+
+- **A confirmed delete goes after every other change of the run.** It waits while a row that `takes` names has a change the vendor hasn't settled, since that row may be moving out, and while the vendor doesn't answer. The condition then says what it waits for.
+- **Restoring the row ends the wait,** and nothing is deleted. A trash an earlier run sent without an answer may have reached the vendor, so the kit drops the trash and offers the row to `remake`, which answers `false` where the vendor still has it.
+- **A purge it names is never sent,** whatever value is set, including when Marfa empties its bin. The service keeps the item, and the condition `purges-unconfirmed` says so for one run.
+- **A trash over an unanswered create.** While it waits, the kit reads nothing of the row's type from the vendor, because what the create made can't be told apart from a new entry, and the condition says so. Name such a row only where what the create made holds something worth asking about.
+- **Rows deleted with it.** `archive(type, keys, { confirmed: true })` archives the rows whose deletion the owner confirmed, such as the tasks of the list, at once and outside the hold of `holdArchives`.
