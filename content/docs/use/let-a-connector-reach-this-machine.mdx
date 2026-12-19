@@ -1,0 +1,75 @@
+---
+title: Let a connector reach services on its own machine
+sidebar_label: Let a connector reach its machine
+description: See which services on its own machine a sandboxed connector can reach, and open the machine to a connector that reads a feed or server there.
+job: An owner lets a plugin's connector reach a service on the machine its host runs on.
+kind: how-to
+---
+
+On macOS, [the connector host's sandbox](/use/connector-sandbox) keeps each connector off the machine it runs on, apart from a few services. A connector that reads a feed or a server on that machine needs you to open the machine to it. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What a connector reaches on macOS
+
+**The machine is closed to a connector, except on these ports:**
+
+- **Your instance's port,** when Marfa runs on this machine.
+- **The Apple bridge's port,** from the bridge's `bridge.json`, or 47219 when that file names none. Every connector can reach it, and the key the bridge gives each plugin keeps each connector away from the others' data.
+- **The port of a telemetry collector on this machine,** when the host's environment sets `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
+An address is on this machine when it is `localhost`, a loopback address such as `127.0.0.1` or `::1`, this machine's name or one of its network addresses, or a name that resolves to one of those, such as its LAN or Tailscale name. A connection to any other port there is refused. **A plugin can't add a port.**
+
+The sandbox knows the machine only by its own addresses, so it doesn't refuse these:
+
+- **Containers and virtual machines on this Mac,** at their own addresses. A port one of them publishes on this Mac's addresses is refused like any other.
+- **Broadcast and multicast,** which reach the services on this Mac that listen for them.
+- **Other machines on your local network and your tailnet.** The connector's own guarded fetch refuses an address on a private network, unless its private-hosts setting names the host.
+
+## Open this machine to a connector
+
+A connector with a private-hosts setting named for its source, such as `rss_private_hosts` for RSS or `podcasts_private_hosts` for Podcasts, can reach all of this machine once that setting names it. A setting that names only other machines leaves this machine closed.
+
+<Steps>
+<Step>
+
+### Name this machine in the setting
+
+```bash
+marfa plugins settings rss --set rss_private_hosts=localhost
+```
+
+The value replaces the one before, so list the hosts it already names too, one on each line.
+
+</Step>
+<Step>
+
+### Pause the connector
+
+```bash
+marfa plugins pause rss
+```
+
+The host reads the setting each time it starts the connector. Run `marfa-connector-host status` on this machine until it shows the connector `paused by the owner`, with no `finishing the run under way` after it.
+
+</Step>
+<Step>
+
+### Resume it
+
+```bash
+marfa plugins resume rss
+```
+
+The connector starts again with this machine open to it.
+
+</Step>
+</Steps>
+
+**If the host can't read the setting, the connector starts with this machine closed,** and the host's log says why. The host reads it again every 60 seconds until a read answers, and restarts the connector if the setting names this machine. A name in the setting that the host can't look up counts the same way, until it resolves.
+
+A request to a closed port fails, and RSS and Podcasts name the feed and say that the connector host's sandbox refused the connection. Changing the Apple bridge's port also needs the connector restarted, by the same pause and resume, after you restart the bridge.
+
+## On Linux
+
+**The sandbox filters connections by port, not by address,** so a connector can reach every service on this machine. Only the connector's guarded fetch keeps it off this machine and private networks, until its private-hosts setting names the host.
+
+A connector looks up host names with the services on the `hosts` line of `/etc/nsswitch.conf`, as your other programs do. When a system file the sandbox was given is replaced, such as `/etc/resolv.conf` after a change of network, the host restarts the connector once the files have stayed the same for five seconds. The host's [README](https://github.com/withmarfa/plugins/blob/main/host/README.md#what-a-connector-can-do) lists the known limits.

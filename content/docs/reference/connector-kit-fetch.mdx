@@ -1,0 +1,82 @@
+---
+title: Connector kit guarded fetch
+description: Look up how a connector reaches its vendor through the kit's guarded fetch, what it refuses and limits, how to read a vendor's address from a setting, and the errors it throws.
+job: A connector author looks up how the kit's guarded fetch sends a request to a vendor.
+---
+
+`guardedFetch`, from `@withmarfa/connector/fetch`, is the one way a connector built on the [connector kit](/reference/connector-kit) reaches the network. It takes a web address and options as `fetch` does, and answers a `Response`. **The connector host's sandbox doesn't refuse a private address on another machine, so the kit refuses it here,** and that holds only while every request goes through `guardedFetch`. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+```ts
+import { guardedFetch } from "@withmarfa/connector/fetch";
+
+const response = await guardedFetch("https://api.example.com/items", {
+  headers: { Authorization: `Bearer ${env.example_token}` },
+  signal,
+});
+```
+
+## What the lint refuses
+
+In the [plugins repository](https://github.com/withmarfa/plugins), `pnpm lint` refuses every other way to the network in a connector's code, `shared/` and the template:
+
+- `fetch`, `WebSocket` and `EventSource`, also as properties of `globalThis`
+- `process.getBuiltinModule`
+- An import of `node:http`, `node:https`, `node:net`, `node:tls`, `node:dgram`, `node:http2`, `node:module` (which holds `createRequire`) or `undici`
+- An `import()` whose source isn't a string literal
+
+**A library that sends requests of its own is handed `guardedFetch` as its transport,** as the GitHub connector hands it to Octokit.
+
+## What it refuses
+
+- **Private addresses.** It refuses a host that is, or resolves to, this machine or a private network: loopback, private, shared, link-local (cloud metadata among them), multicast and reserved ranges, in IPv4 and IPv6, and the IPv4 address an IPv6 address carries. It checks the first address and every redirect's.
+- **Schemes.** It sends `https` only, a redirect to `http` included, unless `allowHttp` is set. It refuses an address with a user name or password, and a redirect to anything that isn't a web address.
+- **Credentials after a redirect.** `Authorization`, `Cookie` and `Proxy-Authorization` go to the first address's origin only, and to no address once a redirect leaves it.
+
+## Private hosts
+
+`privateHosts` takes a `PrivateHosts`, the hosts the owner allows to be this machine or a private network. **Only `privateHostSet` and `providerAddress` make one,** so nothing a vendor or a feed sends can add a host to it. A host named there passes for the first address and for redirects that stay on it. Once a redirect leaves it, no later address is allowed, the first host included.
+
+`privateHostSet(value, setting)`, from `@withmarfa/connector/network`, reads a setting such as `rss_private_hosts`: host names or IP addresses, separated by whitespace, such as new lines, with no port, path or credentials. An entry that isn't a host name throws an error naming the setting. The connector host reads a setting named `<source>_private_hosts` too, and [opens this machine](/use/let-a-connector-reach-this-machine) to the connector when it names the machine.
+
+## A vendor's address in a setting
+
+`providerAddress(value, setting)` reads a setting that names the vendor's address, such as a self-hosted server's. It takes an `https` address, or `http` on `localhost`, `127.0.0.1` or `[::1]` for a stand-in, with no credentials, query or fragment. **For anything else it throws `SettingsRefused`, naming the setting,** and the process exits with code 4.
+
+Only the owner sets it, with a key that holds `connectors.manage`, so the kit allows its host even when it is private. It returns `url` and `reach`: spread `reach` into each request to it. Call it in `checkEnv` too, so a wrong address stops the connector at its start.
+
+```ts
+const vendor = providerAddress(env.example_url, "example_url");
+const response = await guardedFetch(new URL("items", vendor.url), { ...vendor.reach, signal });
+```
+
+Where the connector host's macOS sandbox keeps the connector off this machine, a request to an address there still fails, with `SandboxRefused`.
+
+## Options
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `method`, `headers`, `body` | `GET` | As `fetch` takes them |
+| `signal` | None | Stops the request, or the body being read, with its reason |
+| `privateHosts` | None | A `PrivateHosts` from `privateHostSet` or `providerAddress` |
+| `allowHttp` | `false` | Allows `http` for the first address and every redirect |
+| `redirect` | `follow` | `follow` checks each hop as the first, `manual` hands a redirect back as the answer, and `error` refuses one |
+| `maxRedirects` | 5 | The most redirects it follows |
+| `onRedirect` | None | Sees each redirect's address before it is followed, and refuses it by throwing |
+| `maxBytes` | 32 MiB | The largest body, on the wire and decompressed |
+| `timeoutMs` | 60 seconds | Bounds the whole answer, body included. `Infinity` leaves the body untimed |
+| `firstByteMs` | `timeoutMs`, or 60 seconds | Bounds the wait for the answer to begin, redirects included |
+| `decompress` | `true` | `false` hands the body over as it was sent |
+
+It sends `Accept: */*`, `User-Agent: node` and `Accept-Encoding: gzip, deflate, br` unless the connector names its own. It decompresses gzip, deflate, Brotli and, on Node 22.15 or later, zstd. A body in an encoding it doesn't know is handed over as sent.
+
+## Errors
+
+| Error | From | When |
+| --- | --- | --- |
+| `RefusedAddress` | `@withmarfa/connector/network` | The address, or a redirect's, is this machine or a private network, and `privateHosts` doesn't allow it. `hop` counts the requests before it |
+| `FetchRefused` | `@withmarfa/connector/fetch` | A request it won't send. `reason` is `not_https`, `not_web`, `credentials`, `redirect` or `too_many_redirects` |
+| `BodyTooLarge` | `@withmarfa/connector/fetch` | The body is over `maxBytes`. A declared length rejects the fetch, and a body that grows past it errors where it is read |
+| `FetchTimedOut` | `@withmarfa/connector/fetch` | A time limit ran out. Its `name` is `TimeoutError`, and `phase` is `first_byte` or `total` |
+| `SandboxRefused` | `@withmarfa/connector/fetch` | The operating system refused a connection to a loopback address, as the connector host's macOS sandbox does |
+
+Any other connection that fails, such as one a firewall refuses, rejects with a `TypeError` whose `cause` is the error, as `fetch` does. To keep within a vendor's rate limit, run each `guardedFetch` through a [`Pacer`](/reference/connector-kit-helpers#pacing-requests).
