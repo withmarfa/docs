@@ -1,0 +1,46 @@
+---
+title: Connector kit thumbnails
+description: Look up how the connector kit fetches a picture, which pictures it makes a thumbnail from, and how long it keeps a refusal before it tries again.
+job: A connector author looks up how the kit makes a row's thumbnail from a picture's address.
+---
+
+`makeThumbnail`, from `@withmarfa/connector/thumbnails`, makes the small picture a `thumbnail` field takes. `thumbnailFromAddress` fetches the picture with `fetchPicture`, from `@withmarfa/connector/pictures`, and makes its thumbnail in one step. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## Fetching the picture
+
+- **Only over `https`.** The kit never sends a plain `http` request. An `http` address with no port, where `:80` counts as none, is asked for over `https` at the same host, path and query, and the tracker, private-host and redirect checks apply to that address.
+- **`not_https`.** An `http` address that names a port, and a redirect to `http`, are refused.
+- **`https_unavailable`.** The first request over `https` was refused (`ECONNREFUSED`) or failed TLS or its certificate. Any other failure of that request, such as a reset, an unreachable network or a name that doesn't resolve, is `fetch_failed`, and a timeout is `timed_out`.
+- **No AVIF asked for.** A fetch for a thumbnail leaves AVIF out of the formats it asks for (`forThumbnail`), since its decoder takes the most memory. A host may still send one.
+
+## What it makes
+
+- **In.** JPEG, PNG, GIF, WebP and AVIF, known by their first bytes. A GIF gives its first frame. An animated WebP isn't read.
+- **AVIF.** One picture with at most one transparency layer, at 8, 10 or 12 bits. An animated AVIF gives its first frame, and one with a gain map gives its base picture without the gain map. It is turned upright by its `irot` and `imir` properties, in the order the file lists them, and never by Exif. A crop (`clap`) isn't applied, and neither is an ICC color profile.
+- **Out.** The long side is at most 256 pixels, and the result aims for 8 KiB and never passes 16 KiB.
+- **Memory.** An AVIF costs the most to decode, and the kit decodes one at a time. The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#making-thumbnails) gives the peak memory for each kind and bit depth.
+
+## What it refuses
+
+| Reason | What it means |
+| --- | --- |
+| `not_a_picture`, `svg`, `one_pixel` | Not a picture, an SVG, or one pixel wide or high. |
+| `unsupported_type` | A HEIC picture. |
+| `too_large_dimensions` | Over 25 million pixels, a CMYK JPEG over 16 million, or an AVIF over 12.5 million (`maxAvifPixels`). An AVIF is also refused when its AV1 data allows a larger frame than its boxes claim, or when its decoder would need more than 1,280 MiB of memory. |
+| `undecodable` | A damaged file, or an AVIF in any shape but one picture stored in one piece, such as a grid of tiles, a layered picture or an item stored in several pieces. The kit's README lists every shape. |
+| `does_not_fit` | No step reaches the `maxBytes` the connector set. |
+| `out_of_memory` | The AVIF decoder couldn't get the memory it asked for at that moment, a failure that may pass. |
+
+## Keeping a thumbnail
+
+- **It carries its source address.** A thumbnail from `thumbnailFromAddress` holds a key of the address it was made from, which `thumbnailMadeFrom` reads back. Pass the row's thumbnail as `since`, and nothing is fetched while the address is the same.
+- **Writing it.** An entry that leaves `thumbnail` out clears it, so send the held one (`withHeldThumbnail`). Write a new one with `derive` and a `when` naming the address, so a picture changed meanwhile never gets the old thumbnail.
+- **Refusals kept.** `rowThumbnail` keeps a refusal for a row under `thumbnailRefusalKey(address)`, for as long as the table below says. It keeps at most 1,024.
+- **A kit update tries earlier refusals again.** The refusal key carries a refusal version, which a kit release raises when it learns to handle a cause, such as a new format. The pictures an earlier release refused are then tried again, within the connector's usual limit for each run, and held as before if refused again. A refusal kept under any other key doesn't hold. The thumbnail's own key stays the same, so a row with a good thumbnail isn't fetched or written again.
+- **Every row gets a turn.** `thumbnailTurns` walks the rows from a cursor the connector keeps, so each run carries on where the last stopped.
+
+| A refusal holds | For |
+| --- | --- |
+| Until the address changes | `invalid_address`, `not_https`, `tracker`, `svg`, `unsupported_type`, `too_large_dimensions`, `undecodable`, `not_a_picture`, `one_pixel` and `does_not_fit` |
+| A week | `private_address`, `https_unavailable`, `too_many_redirects`, `too_large`, and a host's answer about the picture, such as `403`, `404` or `410` |
+| 30 minutes | A failure that may pass: `timed_out`, `fetch_failed`, `out_of_memory`, and an answer of `408`, `425`, `429` or any `5xx` |
