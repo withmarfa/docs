@@ -81,7 +81,7 @@ describe('buildDocsMap', () => {
 
     const groups = reference.filter((line) => line.startsWith('### '));
     expect(groups[0]).toBe('### HTTP API');
-    expect(groups.slice(-4)).toEqual(['### SDKs', '### CLI and MCP', '### Instance', '### Resources']);
+    expect(groups.slice(-5)).toEqual(['### SDKs', '### CLI and MCP', '### Connectors', '### Instance', '### Resources']);
     expect(reference.some((line) => line.startsWith('- [TypeScript SDK](/reference/typescript-sdk)'))).toBe(true);
     expect(reference.some((line) => line.startsWith('- [Marfa MCP server](/reference/marfa-mcp-server)'))).toBe(true);
     expect(reference.some((line) => line.startsWith('- [Docs MCP server](/reference/docs-mcp-server)'))).toBe(true);
