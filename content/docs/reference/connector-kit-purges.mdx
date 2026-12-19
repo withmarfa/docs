@@ -1,0 +1,32 @@
+---
+title: Connector kit purges sent to the vendor
+sidebar_label: Connector kit purges sent
+description: Look up how the connector kit keeps a purge made in Marfa until it reaches the vendor, and the conditions that say when one isn't sent.
+job: A connector author looks up how a purge made in Marfa waits to reach the vendor.
+---
+
+When a person purges a row of a kind the connector carries back, the [connector kit](/reference/connector-kit) hands the purge to `preflight` and then to `onChange`, which deletes the thing at the vendor. Any number of purges can wait to be sent. The kit's own `purge` of content a vendor withdrew is never sent: [Connector kit read-only marks and purges](/reference/connector-kit-withdrawn) covers it. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## How a purge waits
+
+- **Whole, up to 128 KiB.** The state keeps each waiting purge as the row's own fields and its link, up to 128 KiB of them in all, and less where the rest of the state needs the room.
+- **As a place in the log, past that.** The state keeps only where Marfa's event log holds each purge, with its link where a person had changed it, and when the vendor refused it. The next run reads those rows from the log again. Such a purge waits as long as the log keeps its events: `event_log_retention_days`, 30 days by default ([instance settings](/reference/instance-settings)).
+- **With its journaled write.** The purge of a row whose write the outbound journal holds waits on that write's record. It's made again from the row and the agreed link in the record, so it's sent whatever the mapping or the log does meanwhile.
+- **Saved after each send.** The kit saves its state after each purge it sends, so a run killed partway doesn't send that one again.
+
+## When a purge isn't sent
+
+| Condition | What happened |
+| --- | --- |
+| `purges-unread` | The log no longer held purges kept as places, so they were let go and the vendor may still hold those rows. |
+| `purges-let-go:mapped` | The kind was mapped onto another type before purges kept as places were sent. A connector reads the log only of its own types and those its kinds are mapped onto, so they were let go. Purges kept whole are still sent. |
+| `purges-let-go` | The owner turned the kind off, or `carries` left it out ([first carry](/reference/connector-kit-first-carry)). |
+| `purges-unsent` | Purges due this run wait for a later one. A run starts no more purges while the journaled purges the vendor hasn't answered take more than 96 KiB, or while any purge is in the journal and the rest of the state leaves no room for another. Refused and other unanswered writes don't count toward the 96 KiB, and the journaled purges of a kind that is turned off hold nothing back. |
+| `resync` | The log no longer held the run's cursor, so the run compared every row, trashes included. A purge made meanwhile can't be seen, so it isn't sent and the vendor keeps the thing. |
+| `purges-unconfirmed` | The purge was of a delete that `confirmDeletes` names, which is never sent ([one named delete](/reference/connector-kit-named-deletes)). |
+
+## A refused purge
+
+**A purge the vendor refuses is asked for again a day later,** and its `change-refused:<id>` condition stands meanwhile.
+
+**A purge refused seven times is given up,** with `purge-given-up:<id>` saying the vendor may still hold the row. Where a run gives up more than five, one condition, `purges-given-up`, says how many and names the first five.
