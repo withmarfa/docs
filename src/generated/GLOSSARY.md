@@ -97,7 +97,7 @@ Write American English. Where Marfa has no rule of its own, the API's names and 
 
 ### Access words
 
-Access is read the same way wherever a person sees it: on the pages where they approve it, on a key's page, on an app's page and in the CLI's output. For each kind of thing it is one level, and a short list of named powers. The server keeps its words in `core/marfa-server/src/http/pages/words.rs`; the CLI keeps the same words in `core/marfa-cli/src/access.rs`; `ci/access-words.test.ts` holds both to the tables below. A row the table does not title, such as an item type or a link type, is named by its own label on a page and as the scope writes it in the CLI (`core.note`, `edge.references`).
+Access is read the same way wherever a person sees it: on the pages where they approve it, on a key's page, on an app's page, in the server's refusal of access the caller does not hold, and in the CLI's output. For each kind of thing it is one level, and a short list of named powers. The server keeps its words in `core/marfa-server/src/app/oauth/words.rs`; the CLI keeps the same words in `core/marfa-cli/src/access.rs`; `ci/access-words.test.ts` holds both to the tables below. A row the table does not title, such as an item type or a link type, is named by its own label on a page and as the scope writes it in the CLI (`core.note`, `edge.references`).
 
 | Level   | The word      |
 | ------- | ------------- |
@@ -122,6 +122,9 @@ Access is read the same way wherever a person sees it: on the pages where they a
 | `metadata`            | Definitions on your server |
 | `metadata.types`      | Custom data types          |
 | `metadata.edge_types` | Custom relationship types  |
+| `extension *`         | Every extension            |
+
+A scope carries no extension map, so only the CLI prints an extension row: `extension *` for the map's wildcard, and `extension` and the namespace for any other entry (`extension app.cursor`). The space keeps the row apart from an item type, an edge type and a scope, none of which holds one.
 
 | Power               | The title                    |
 | ------------------- | ---------------------------- |
