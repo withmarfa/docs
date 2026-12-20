@@ -1,0 +1,94 @@
+---
+title: Find the items that hold a web page's address
+sidebar_label: Find items by address
+description: Ask in one request whether each of up to 100 web pages is already kept, however its address was written, and tell a page saved as itself from one an item only mentions.
+job: A builder finds the items that hold a web page's address.
+kind: how-to
+---
+
+**Marfa compares a normalized form of each address,** so `http://www.example.com/guide/?utm_source=newsletter` finds an item saved as `https://example.com/guide`. **You need** a credential that reads the types the pages are kept as, such as [`core.bookmark`](/catalog/bookmark). In the TypeScript example, `marfa` is a [TypeScript SDK client](/reference/typescript-sdk#create-a-client).
+
+## Look up the addresses
+
+[Find items by address](/reference/api/items/findItemsByAddress) takes up to 100 addresses. An instance that offers it lists `addresses` in the `features` of [Get the instance](/reference/api/instance/getInstance).
+
+```bash tab="CLI" tab-group="client"
+marfa items addresses "https://www.example.com/guide/?utm_source=newsletter#setup" https://example.org/recipes
+```
+
+```http tab="HTTP"
+POST /items/addresses
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "addresses": ["https://www.example.com/guide/?utm_source=newsletter#setup", "https://example.org/recipes"] }
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.POST("/items/addresses", {
+  body: { addresses: ["https://www.example.com/guide/?utm_source=newsletter#setup", "https://example.org/recipes"] },
+});
+if (error) throw new Error(error.error.message);
+```
+
+The answer holds one entry for each address, in the order sent. An address no item holds gets an empty `items`:
+
+```http title="Response"
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {
+      "address": "https://www.example.com/guide/?utm_source=newsletter#setup",
+      "normalized": "https://example.com/guide",
+      "items": [
+        { "id": "01a1011a-4902-76cf-a4a9-88e99c038c8d", "type": "core.bookmark", "title": "Setup guide", "state": "active", "fields": ["url"] }
+      ],
+      "more": false
+    },
+    { "address": "https://example.org/recipes", "normalized": "https://example.org/recipes", "items": [], "more": false }
+  ]
+}
+```
+
+Marfa reads each field whose [kind](/catalog/field-kinds) is `url`, and each entry of a list of `url`, declared or inherited. It leaves out [hidden items](/build/items-and-types#who-adds-types-where) unless `include` names `hidden`, and items the credential can't list: **an address only those hold gets the same answer as one nothing holds.**
+
+**A browser client can also send the page's canonical address,** from its `<link rel="canonical">`, in the same request as the tab's address, and combine the two answers. Ignore a canonical on another host, and a canonical that is the site's root when the page isn't.
+
+## Tell a saved page from a mention
+
+Each item's `fields` names the fields that hold the address. **`url` is the item's own web address, and what that means depends on its type:** a bookmark's is the page saved, a task's is a page the task relates to. Another field, such as `source_url`, only mentions the page.
+
+To ask whether a page is saved as an item, name the types that save a page as well as the `url` field. Mentions and other types then take no place in the answer:
+
+```bash tab="CLI" tab-group="client"
+marfa items addresses https://example.com/guide --field url --type core.bookmark
+```
+
+```http tab="HTTP"
+POST /items/addresses
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "addresses": ["https://example.com/guide"], "fields": ["url"], "type": ["core.bookmark"] }
+```
+
+**Without `state`, Marfa answers active and archived items.** To find pages in the bin, name `trashed` beside them, such as `--state active --state archived --state trashed`; each item's `state` then tells a page in the bin from one that is kept.
+
+## What counts as the same page
+
+Two addresses name the same page when their [normalized forms](/build/web-address-normalization) are equal. Marfa drops the `www.`, a trailing slash, tracking parameters and an in-page anchor such as `#History`, and keeps an app's route such as `#inbox/123`. **Marfa keeps each address as it was saved,** and a stored value that isn't an absolute URL matches nothing.
+
+**Don't keep `normalized` from one server release to the next.** After a release changes the rules, Marfa answers by the new rules from its first request.
+
+## Limits and refusals
+
+- **Up to 20 items for each address,** the first 20 by `id`, with `more` set to `true` when there are others. Items the answer leaves out don't count.
+- **`400 validation_error`** for an address that isn't an absolute URL, with its position in `details.field`, such as `addresses[2]`, and for more than 100 addresses. [The operation](/reference/api/items/findItemsByAddress) lists the other refusals.
+- **A `type` that `GET /items` refuses,** such as a mistyped one, gets the same refusal, such as `400 unknown_type`, so it never reads as a page nobody saved.
+- **`403 type_not_permitted`** when the credential reaches no type.
+
+An agent asks with [`marfa_find`](/reference/marfa-mcp-server#everyday-tools) and `url`, beside `type` and `state`.
+
+The rules are in the contract, under [Finding items by a web address](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md#finding-items-by-a-web-address) in the items chapter.
