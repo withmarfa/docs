@@ -54,18 +54,16 @@ Content-Type: application/json
 
 Marfa reads each field whose [kind](/catalog/field-kinds) is `url`, and each entry of a list of `url`, declared or inherited. It leaves out [hidden items](/build/items-and-types#who-adds-types-where) unless `include` names `hidden`, and items the credential can't list: **an address only those hold gets the same answer as one nothing holds.**
 
+**A browser client can also send the page's canonical address,** from its `<link rel="canonical">`, in the same request as the tab's address, and combine the two answers. Ignore a canonical on another host, and a canonical that is the site's root when the page isn't.
+
 ## Tell a saved page from a mention
 
-Each item's `fields` names the fields that hold the address. **`url` means the item is the page, saved as itself.** Another field, such as `source_url`, means the item only mentions it.
+Each item's `fields` names the fields that hold the address. **`url` is the item's own web address, and what that means depends on its type:** a bookmark's is the page saved, a task's is a page the task relates to. Another field, such as `source_url`, only mentions the page.
 
-For saved pages alone, send `fields` as `["url"]`, or `--field url`. A mention then takes no place in the answer.
-
-## Find pages in the bin
-
-Without `state`, Marfa answers active and archived items. **Name `trashed` to find items in the bin;** each item's `state` then tells a page in the bin from one that is kept:
+To ask whether a page is saved as an item, name the types that save a page as well as the `url` field. Mentions and other types then take no place in the answer:
 
 ```bash tab="CLI" tab-group="client"
-marfa items addresses https://example.com/guide --state active --state archived --state trashed
+marfa items addresses https://example.com/guide --field url --type core.bookmark
 ```
 
 ```http tab="HTTP"
@@ -73,31 +71,22 @@ POST /items/addresses
 Authorization: Bearer <key>
 Content-Type: application/json
 
-{ "addresses": ["https://example.com/guide"], "state": ["active", "archived", "trashed"] }
+{ "addresses": ["https://example.com/guide"], "fields": ["url"], "type": ["core.bookmark"] }
 ```
+
+**Without `state`, Marfa answers active and archived items.** To find pages in the bin, name `trashed` beside them, such as `--state active --state archived --state trashed`; each item's `state` then tells a page in the bin from one that is kept.
 
 ## What counts as the same page
 
-Two addresses name the same page when their normalized forms are equal. For an `http` or `https` address, Marfa:
+Two addresses name the same page when their [normalized forms](/build/web-address-normalization) are equal. Marfa drops the `www.`, a trailing slash, tracking parameters and an in-page anchor such as `#History`, and keeps an app's route such as `#inbox/123`. **Marfa keeps each address as it was saved,** and a stored value that isn't an absolute URL matches nothing.
 
-- **Ignores** blank characters at either end, and tabs and line breaks within.
-- **Writes the scheme** as `https`.
-- **Writes the host** in lowercase Punycode, without one trailing dot, and without a leading `www.` that leaves a dot after it.
-- **Drops** the user name, password and default port.
-- **Resolves** `.` and `..` in the path, and removes trailing slashes from any path but `/`.
-- **Drops the fragment,** unless it starts with `/` or `!`, such as `#/inbox`, once anything from `:~:` on is removed.
-- **Sorts the query** by parameter name, keeping the order of repeated names, writes it form-encoded, and drops an empty `?`.
-- **Drops tracking parameters:** each whose name, in lowercase, starts with `utm_` or is one of `fbclid`, `gclid`, `gclsrc`, `dclid`, `gbraid`, `wbraid`, `msclkid`, `twclid`, `ttclid`, `li_fat_id`, `epik`, `yclid`, `igshid`, `igsh`, `srsltid`, `mc_cid`, `mc_eid`, `_ga`, `_gl`, `_hsenc`, `_hsmi`, `__hstc`, `__hssc`, `__hsfp`, `mkt_tok`, `oly_anon_id`, `oly_enc_id` and `vero_id`.
-- **Writes a percent escape** in the path or a kept fragment as its character when that is a letter, a digit, `-`, `.`, `_` or `~`, and otherwise in uppercase hexadecimal.
-
-So a path's case, any other query parameter, such as `ref`, a port other than the default and a fragment such as `#/inbox` each make another page. Another scheme is compared as the [WHATWG URL Standard](https://url.spec.whatwg.org/) writes it, with its escapes as above and its fragment kept.
-
-**Marfa keeps each address as it was saved,** and never stores the normalized form in its place. A stored value that isn't an absolute URL matches nothing.
+**Don't keep `normalized` from one server release to the next.** After a release changes the rules, Marfa answers by the new rules from its first request.
 
 ## Limits and refusals
 
 - **Up to 20 items for each address,** the first 20 by `id`, with `more` set to `true` when there are others. Items the answer leaves out don't count.
 - **`400 validation_error`** for an address that isn't an absolute URL, with its position in `details.field`, such as `addresses[2]`, and for more than 100 addresses. [The operation](/reference/api/items/findItemsByAddress) lists the other refusals.
+- **A `type` that `GET /items` refuses,** such as a mistyped one, gets the same refusal, such as `400 unknown_type`, so it never reads as a page nobody saved.
 - **`403 type_not_permitted`** when the credential reaches no type.
 
 An agent asks with [`marfa_find`](/reference/marfa-mcp-server#everyday-tools) and `url`, beside `type` and `state`.
