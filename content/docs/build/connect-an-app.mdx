@@ -83,9 +83,10 @@ grant_type=authorization_code&code=<code>&redirect_uri=com.example.frame%3A%2Fca
 
 Marfa answers `200` with an `access_token` that lasts `expires_in` seconds (3600), a `refresh_token` if the app asked for `offline_access`, and `scope`, which **can be less than you asked for**. A code works once: sending it again answers `400 invalid_grant` and, while the code is unexpired, ends the tokens it gave.
 
-Before the access token expires, post `grant_type=refresh_token`, the `refresh_token` and the `client_id` to the same endpoint. **Each exchange ends the refresh token you sent**, and a used one answers `400 invalid_grant` and ends every token in its chain, with no grace. So callers of one token share one refresh and save the new refresh token at once, and processes sharing a stored token lock around reading, refreshing and saving it. After an answer that isn't a clear `200`, such as a timeout or a `5xx`, the token may be spent: **start the approval again**, since a retry would end the chain.
+Before the access token expires, post `grant_type=refresh_token`, the `refresh_token` and the `client_id` to the same endpoint. **Each exchange ends the refresh token you sent.** So callers of one token share one refresh and save the new refresh token at once, and processes sharing a stored token lock around reading, refreshing and saving it. **Never refresh with one token from two places at once.**
 
 ```ts title="refresh.ts"
+class SignInAgain extends Error {}
 let inFlight: Promise<string> | undefined;
 
 export function accessToken(): Promise<string> {
@@ -98,7 +99,11 @@ async function refresh(): Promise<string> {
     method: "POST",
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId }),
   }).catch(() => undefined);
-  if (response?.status !== 200) throw new Error("The refresh wasn't confirmed: start the approval again");
+  if (response?.status === 400 || response?.status === 401) {
+    const { error } = await response.json().catch(() => ({}));
+    if (error === "invalid_grant" || error === "invalid_client") throw new SignInAgain(error);
+  }
+  if (response?.status !== 200) throw new Error("No refusal from Marfa: keep the tokens and refresh again later");
   const next = await response.json();
   tokens = { access_token: next.access_token, refresh_token: next.refresh_token, expires_at: Date.now() + next.expires_in * 1000 };
   await saveTokens(tokens);
@@ -107,6 +112,17 @@ async function refresh(): Promise<string> {
 ```
 
 To disconnect, post the refresh token as `token`, with the `client_id`, to `POST /oauth/revoke` as a form: it ends the app's tokens and the owner's approval. The owner can also cut an app off ([See and revoke access](/use/see-and-revoke-access)).
+
+## When a refresh fails
+
+Two answers from Marfa mean signing in again:
+
+- **`400 invalid_grant`:** the refresh token was used, expired or revoked, or the owner must sign in again. Start the approval again.
+- **`401 invalid_client`:** no client has this `client_id`. Register again, then start the approval.
+
+**After no answer, a timeout or a `5xx`, keep the tokens and retry the same refresh token later.** If the first try went through, the retry is a replay: Marfa answers `400 invalid_grant` and ends that sign-in, every token in its chain ([`keys-and-oauth/refresh-replay-chain`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md#keys-and-oauthrefresh-replay-chain)). Only then start the approval again. The audit log records each replay as `auth.refresh.replayed`.
+
+An answer that isn't Marfa's, such as a proxy's `407`, a `429` or `403` from a service in front of Marfa, or a captive portal, is no refusal either: retry later.
 
 ## Connect a tool with no browser
 
