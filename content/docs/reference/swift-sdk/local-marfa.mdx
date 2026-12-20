@@ -6,7 +6,7 @@ description: Put Marfa and the connector host on the Mac an app runs on, start, 
 job: A Swift builder looks up how a Mac app sets up Marfa on the Mac it runs on.
 ---
 
-The `MarfaInstall` product installs Marfa and the connector host on the Mac an app runs on. **It runs Marfa's own install scripts and the `marfa` command line,** so an install it makes is the one [Install Marfa](/run/install) describes. The product builds only for macOS, so a multiplatform target adds it with a platform condition:
+The `MarfaInstall` product installs Marfa and the connector host on the Mac an app runs on. **It runs the install script each release publishes, once it has checked the release's proof, and the `marfa` command line,** so an install it makes is the one [Install Marfa](/run/install) describes. The product builds only for macOS, so a multiplatform target adds it with a platform condition:
 
 ```swift title="Package.swift"
 .product(name: "MarfaInstall", package: "marfa-swift", condition: .when(platforms: [.macOS])),
@@ -26,14 +26,24 @@ The `MarfaInstall` product installs Marfa and the connector host on the Mac an a
 | `name` | `marfa` | The install's name, which names its LaunchAgent `so.marfa.server.<name>` and its log. |
 | `port` | `nil` | The port on the Mac's loopback address. `nil` gives 8600, or the next free port. |
 | `autostart` | `true` | Whether Marfa starts when the person logs in. |
-| `release` | `nil` | A release to install, such as `0.0.137`. `nil` gives the newest. |
-| `requireReleaseProof` | `false` | Whether the install script refuses a release whose maker it can't check. |
-| `installScript`, `hostInstallScript` | Marfa's own | Where the two install scripts are fetched from. |
+| `release` | `nil` | A Marfa release to install, such as `0.0.158`. `nil` gives the newest. A release before 0.0.156 is refused, because it publishes no install script. |
+| `connectorHostRelease` | `nil` | A connector host release to install, such as `0.0.43`. `nil` gives the newest. A release before 0.0.43 is refused before anything is downloaded. |
+| `requireReleaseProof` | `true` | Whether an install stops when the release's proof can't be fetched. [Check who made a release](#check-who-made-a-release) says what it covers. |
 | `connectorHostHome` | `nil` | The connector host's folder. `nil` gives `Library/Application Support/Marfa/Connector Host` in `home`. |
 
-**The install script checks who made a release with the GitHub CLI, signed in, or `cosign`,** from Homebrew or the system. On a Mac with neither, it installs on the checksum alone and reports a warning, unless `requireReleaseProof` is `true`.
-
 `marfa`, `log`, `socket` and `connectorHost` give the paths of the command line, the server's log, its private socket and the link to the connector host.
+
+### Check who made a release
+
+**Before it runs an install script, the package checks the release's proof of origin:** a Sigstore proof that the repository's release workflow made the release from its tag. The core makes the check on the Mac, so the Mac needs neither the GitHub CLI nor `cosign`. The checks run in this order:
+
+1. The package checks the release's checksum file against the proof.
+2. It checks Marfa's install script against that checksum file, and the connector host's install script against the proof.
+3. The install script checks the archive it downloads against that same checksum file.
+
+- **A proof that doesn't hold stops the install with `.proofFailed`,** whatever `requireReleaseProof` says. So does a file that doesn't match the proof, and a release GitHub serves no proof for. Offer the person no way past it.
+- **A proof that can't be fetched stops the install with `.proofUnavailable`** while `requireReleaseProof` is `true`. The cause is no connection, a time-out, a rate limit or a server error. An app may ask the person whether to install without the proof, and run the install again with `requireReleaseProof` set to `false`.
+- **With `requireReleaseProof` set to `false`, such an install runs a script nothing proves.** Marfa's script is checked only against the release's own checksum file, and the connector host's not at all. A `.warning` says so. The connector host's script then makes its own proof check, and stops on a Mac that has neither the GitHub CLI nor `cosign`.
 
 ## Marfa on the Mac
 
@@ -59,10 +69,10 @@ The `MarfaInstall` product installs Marfa and the connector host on the Mac an a
 
 | `LocalMarfa.Progress` | The step |
 | --- | --- |
-| `.downloading(release:)` | Fetching the install script, then the release. `release` is `nil` until the script names it. |
+| `.downloading(release:)` | Finding the release, fetching and checking its proof and install script, then the script downloading the release. `release` is `nil` until the release is found. |
 | `.installing(release:)` | Checking the release and putting the programs in place. |
 | `.starting` | Setting up and starting the server. This can take two minutes, and reports nothing until it is done. |
-| `.warning(String)` | A warning the install script gave, such as that it couldn't check who made the release. |
+| `.warning(String)` | A warning, such as that the release's proof couldn't be fetched, or one the install script gave. |
 
 ### Move to a newer release
 
@@ -102,14 +112,14 @@ It also deletes `marfa-server` and `cloudflared` from `programs`, unless another
 
 | Call | Does |
 | --- | --- |
-| `LocalConnectorHost.install(link:arguments:progress:)` | Installs the newest release, links it to a Marfa with `link` and starts its service. `progress` gets `.downloading`, then `.installing`. |
+| `LocalConnectorHost.install(link:arguments:progress:)` | Installs the newest release, or the configuration's `connectorHostRelease`, links it to a Marfa with `link` and starts its service. `progress` gets `.downloading`, then `.installing`, and `.warning(String)` for a warning. |
 | `LocalConnectorHost.status()` | Returns a `ConnectorHostStatus`, or `nil` when the host isn't installed. |
 | `LocalConnectorHost.checkForUpdate()` | Returns a `ConnectorHostUpdate`: the `release` installed, the `newest` published and whether it is `available`. Installs nothing. |
 | `LocalConnectorHost.update()` | Installs a newer release beside the one running. The service starts it once the running copy exits. |
 | `LocalConnectorHost.setDailyUpdates(_:)` | Turns the host's daily check for a newer release on or off. `update()` works either way. |
 | `LocalConnectorHost.remove()` | Stops the service and deletes the host's files and link. Does nothing when the host isn't installed. |
 
-- **`link` is the one-time link from [`createConnectorHost(named:expecting:)`](/reference/swift-sdk/connectors#manage-connector-hosts)** or `marfa hosts add`. It works once, for 15 minutes. The script names a failure before it spends the link.
+- **`link` is the one-time link from [`createConnectorHost(named:expecting:)`](/reference/swift-sdk/connectors#manage-connector-hosts)** or `marfa hosts add`. It works once, for 15 minutes. Nothing runs until the release's proof and install script are checked, and the script names a failure before it spends the link.
 - **`arguments` go to the host's own install after the link.** [Install a connector host](/use/install-a-connector-host) shows the one that installs no service.
 - **A removed host stays listed in its Marfa.** Remove it there too, with `deleteConnectorHost(id:expecting:)`.
 
@@ -130,8 +140,10 @@ Every call throws an `InstallFailure`. **A step that stops part-way can leave fi
 | --- | --- |
 | `.canceled` | The app canceled it. |
 | `.timedOut` | It didn't end within its time limit, and was stopped. |
-| `.network` | The script couldn't be downloaded. |
-| `.refused` | The program refused, with `exitStatus` and `reason`. |
+| `.network` | A release's file couldn't be downloaded, or GitHub couldn't say which release is the newest. |
+| `.refused` | The program refused, with `exitStatus` and `reason`. The package also refuses, with no exit status, a release whose version isn't digits and dots, or that has no install script an app can check. |
+| `.proofFailed` | The release's proof doesn't hold, GitHub serves none, or a file doesn't match it, so nothing ran. Don't offer a way past it, or run the same install again. |
+| `.proofUnavailable` | The release's proof couldn't be fetched, so nothing ran. An app may ask the person, then run again with `requireReleaseProof` set to `false`. |
 | `.killed` | A signal from elsewhere ended the program. |
 | `.unreadable` | The program finished, but printed an answer the SDK can't read. |
 | `.notStarted` | The program isn't there, or couldn't be started. |
