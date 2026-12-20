@@ -1,0 +1,105 @@
+---
+title: Find the items that hold a web page's address
+sidebar_label: Find items by address
+description: Ask in one request whether each of up to 100 web pages is already kept, however its address was written, and tell a page saved as itself from one an item only mentions.
+job: A builder finds the items that hold a web page's address.
+kind: how-to
+---
+
+**Marfa compares a normalized form of each address,** so `http://www.example.com/guide/?utm_source=newsletter` finds an item saved as `https://example.com/guide`. **You need** a credential that reads the types the pages are kept as, such as [`core.bookmark`](/catalog/bookmark). In the TypeScript example, `marfa` is a [TypeScript SDK client](/reference/typescript-sdk#create-a-client).
+
+## Look up the addresses
+
+[Find items by address](/reference/api/items/findItemsByAddress) takes up to 100 addresses. An instance that offers it lists `addresses` in the `features` of [Get the instance](/reference/api/instance/getInstance).
+
+```bash tab="CLI" tab-group="client"
+marfa items addresses "https://www.example.com/guide/?utm_source=newsletter#setup" https://example.org/recipes
+```
+
+```http tab="HTTP"
+POST /items/addresses
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "addresses": ["https://www.example.com/guide/?utm_source=newsletter#setup", "https://example.org/recipes"] }
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.POST("/items/addresses", {
+  body: { addresses: ["https://www.example.com/guide/?utm_source=newsletter#setup", "https://example.org/recipes"] },
+});
+if (error) throw new Error(error.error.message);
+```
+
+The answer holds one entry for each address, in the order sent. An address no item holds gets an empty `items`:
+
+```http title="Response"
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {
+      "address": "https://www.example.com/guide/?utm_source=newsletter#setup",
+      "normalized": "https://example.com/guide",
+      "items": [
+        { "id": "01a1011a-4902-76cf-a4a9-88e99c038c8d", "type": "core.bookmark", "title": "Setup guide", "state": "active", "fields": ["url"] }
+      ],
+      "more": false
+    },
+    { "address": "https://example.org/recipes", "normalized": "https://example.org/recipes", "items": [], "more": false }
+  ]
+}
+```
+
+Marfa reads each field whose [kind](/catalog/field-kinds) is `url`, and each entry of a list of `url`, declared or inherited. It leaves out [hidden items](/build/items-and-types#who-adds-types-where) unless `include` names `hidden`, and items the credential can't list: **an address only those hold gets the same answer as one nothing holds.**
+
+## Tell a saved page from a mention
+
+Each item's `fields` names the fields that hold the address. **`url` means the item is the page, saved as itself.** Another field, such as `source_url`, means the item only mentions it.
+
+For saved pages alone, send `fields` as `["url"]`, or `--field url`. A mention then takes no place in the answer.
+
+## Find pages in the bin
+
+Without `state`, Marfa answers active and archived items. **Name `trashed` to find items in the bin;** each item's `state` then tells a page in the bin from one that is kept:
+
+```bash tab="CLI" tab-group="client"
+marfa items addresses https://example.com/guide --state active --state archived --state trashed
+```
+
+```http tab="HTTP"
+POST /items/addresses
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "addresses": ["https://example.com/guide"], "state": ["active", "archived", "trashed"] }
+```
+
+## What counts as the same page
+
+Two addresses name the same page when their normalized forms are equal. For an `http` or `https` address, Marfa:
+
+- **Ignores** blank characters at either end, and tabs and line breaks within.
+- **Writes the scheme** as `https`.
+- **Writes the host** in lowercase Punycode, without one trailing dot, and without a leading `www.` that leaves a dot after it.
+- **Drops** the user name, password and default port.
+- **Resolves** `.` and `..` in the path, and removes trailing slashes from any path but `/`.
+- **Drops the fragment,** unless it starts with `/` or `!`, such as `#/inbox`, once anything from `:~:` on is removed.
+- **Sorts the query** by parameter name, keeping the order of repeated names, writes it form-encoded, and drops an empty `?`.
+- **Drops tracking parameters:** each whose name, in lowercase, starts with `utm_` or is one of `fbclid`, `gclid`, `gclsrc`, `dclid`, `gbraid`, `wbraid`, `msclkid`, `twclid`, `ttclid`, `li_fat_id`, `epik`, `yclid`, `igshid`, `igsh`, `srsltid`, `mc_cid`, `mc_eid`, `_ga`, `_gl`, `_hsenc`, `_hsmi`, `__hstc`, `__hssc`, `__hsfp`, `mkt_tok`, `oly_anon_id`, `oly_enc_id` and `vero_id`.
+- **Writes a percent escape** in the path or a kept fragment as its character when that is a letter, a digit, `-`, `.`, `_` or `~`, and otherwise in uppercase hexadecimal.
+
+So a path's case, any other query parameter, such as `ref`, a port other than the default and a fragment such as `#/inbox` each make another page. Another scheme is compared as the [WHATWG URL Standard](https://url.spec.whatwg.org/) writes it, with its escapes as above and its fragment kept.
+
+**Marfa keeps each address as it was saved,** and never stores the normalized form in its place. A stored value that isn't an absolute URL matches nothing.
+
+## Limits and refusals
+
+- **Up to 20 items for each address,** the first 20 by `id`, with `more` set to `true` when there are others. Items the answer leaves out don't count.
+- **`400 validation_error`** for an address that isn't an absolute URL, with its position in `details.field`, such as `addresses[2]`, and for more than 100 addresses. [The operation](/reference/api/items/findItemsByAddress) lists the other refusals.
+- **`403 type_not_permitted`** when the credential reaches no type.
+
+An agent asks with [`marfa_find`](/reference/marfa-mcp-server#everyday-tools) and `url`, beside `type` and `state`.
+
+The rules are in the contract, under [Finding items by a web address](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md#finding-items-by-a-web-address) in the items chapter.

@@ -1,0 +1,101 @@
+---
+title: Anchor a highlight so an app finds it on a changed page
+sidebar_label: Anchor a highlight on a web page
+headTitle: Anchor a highlight on a web page
+description: Save a highlight with the passage's quote and the text around it, so an app can find the passage again after the page is edited.
+job: A builder saves a highlight that an app can find again on a changed web page.
+kind: how-to
+---
+
+A web page changes after someone highlights it: a paragraph is added above, a typo is fixed. **A position alone then points at the wrong words.** A [`core.highlight`](/catalog/highlight) keeps the passage's quote and the words on either side, the shape of the W3C Web Annotation [`TextQuoteSelector`](https://www.w3.org/TR/annotation-model/#text-quote-selector), so an app can find the passage by its text. **You need** a credential that creates highlights and the page's item, such as a [`core.bookmark`](/catalog/bookmark). In the TypeScript examples, `marfa` is a [TypeScript SDK client](/reference/typescript-sdk#create-a-client).
+
+## Take the quote from the page's text
+
+Read the page's text as one string: `document.body.textContent`, with one blank character (`" "`) for each `<br>`. From that text, set these fields beside `text`, which holds the passage as Markdown:
+
+| Field | What it holds |
+| --- | --- |
+| `exact` | The passage as plain text, with no Markdown |
+| `prefix` | About 32 characters just before the passage |
+| `suffix` | About 32 characters just after the passage |
+| `locator_type` | `offset` |
+| `start_location` | How many UTF-16 code units of the text come before the passage, as a decimal string |
+| `end_location` | How many come before the passage's end, so the end is exclusive |
+
+**UTF-16 code units are what a browser counts,** so `start_location` is the index JavaScript gives in the page's text. **A position is only a hint:** an app checks the text there against `exact` and never places the passage by position alone. Marfa keeps `exact`, `prefix` and `suffix` exactly as sent, blank characters at their ends included.
+
+## Save the highlight with its page
+
+Link the highlight to the page's item with an [`excerpt-of`](/catalog/edges/excerpt-of) edge. A highlight has one source:
+
+```bash tab="CLI" tab-group="client"
+marfa items create --type core.highlight \
+  --properties '{"text": "Water the fig every ten days in summer.", "exact": "Water the fig every ten days in summer.", "prefix": "the soil should dry out first. ", "suffix": " In winter, once a month is", "locator_type": "offset", "start_location": "1840", "end_location": "1879"}' \
+  --edges '{"excerpt-of": ["01a1011a-4902-76cf-a4a9-88e99c038c8d"]}'
+```
+
+```http tab="HTTP"
+POST /items
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{
+  "type": "core.highlight",
+  "properties": {
+    "text": "Water the fig every ten days in summer.",
+    "exact": "Water the fig every ten days in summer.",
+    "prefix": "the soil should dry out first. ",
+    "suffix": " In winter, once a month is",
+    "locator_type": "offset",
+    "start_location": "1840",
+    "end_location": "1879"
+  },
+  "edges": { "excerpt-of": ["01a1011a-4902-76cf-a4a9-88e99c038c8d"] }
+}
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.POST("/items", {
+  body: {
+    type: "core.highlight",
+    properties: { text: passage, exact: passage, prefix, suffix, locator_type: "offset", start_location: String(start), end_location: String(end) },
+    edges: { "excerpt-of": [pageId] },
+  },
+});
+if (error) throw new Error(error.error.message);
+```
+
+**Search leaves out `exact`, `prefix`, `suffix`, `start_location` and `end_location`.** It finds a highlight by its `text` and `note`, so the words around a passage don't make it match, and a number doesn't match every highlight at that position.
+
+## Find a page's highlights again
+
+When the person opens the page, [find the page's item by its address](/build/find-items-by-address) with `fields` set to `["url"]`. Then list the highlights whose `excerpt-of` edge points to it. This needs read on `excerpt-of` edges:
+
+```bash tab="CLI" tab-group="client"
+marfa items list --type core.highlight --filter 'edge[excerpt-of] eq "01a1011a-4902-76cf-a4a9-88e99c038c8d"' --all
+```
+
+```http tab="HTTP"
+GET /items?type=core.highlight&edge[excerpt-of]=01a1011a-4902-76cf-a4a9-88e99c038c8d
+Authorization: Bearer <key>
+```
+
+```ts tab="TypeScript"
+const { data } = await marfa.GET("/items", {
+  params: { query: { type: "core.highlight", filter: `edge[excerpt-of] eq "${pageId}"` } },
+});
+```
+
+## Place each highlight on the page
+
+Read the page's text the same way as when the highlight was made, then follow the order the [Hypothesis client](https://github.com/hypothesis/client/blob/main/src/annotator/anchoring/html.ts) uses:
+
+1. **Try the position.** Take the text from `start_location` to `end_location`. If it equals `exact`, the passage is there.
+2. **Otherwise, match the quote.** Search for `exact`, tolerating small changes, and use `prefix` and `suffix` to choose among matches, preferring the one nearest `start_location`.
+3. **Otherwise, leave the highlight unplaced.** Show it apart from the page, with its `text`, rather than on words it no longer matches.
+
+## Use the same fields for other sources
+
+Any source whose text an app can read takes the same fields: an EPUB's text, or a PDF's text layer. Take `exact`, `prefix` and `suffix` from that text, and count `start_location` and `end_location` in UTF-16 code units of the text the quote came from.
+
+The rules are in the contract, under [`types/highlight`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/types.md#typeshighlight) and [`types/highlight-quote`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/types.md#typeshighlight-quote) in the types chapter.
