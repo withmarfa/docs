@@ -1165,6 +1165,7 @@ refuse_catalog "an edge type that mixes any type with another" "${cat_file} has 
 refuse_catalog "an edge type that names a type the catalog lacks" "${cat_file} has the edge type in-collection with a to_type_constraints entry 'core.recipe' that the sync does not write. Nothing has changed." "$(catalog_with 'c["edge_types"][0]["to_type_constraints"] = ["core.recipe"]')"
 refuse_catalog "an edge type that names a role the sync does not know" "${cat_file} has the edge type in-collection with a to_type_constraints entry 'role:archive' that the sync does not write. Nothing has changed." "$(catalog_with 'c["edge_types"][0]["to_type_constraints"] = ["role:archive"]')"
 refuse_catalog "an edge type with a reverse name that is not a name" "${cat_file} has the edge type parent-of with a reverse_name that is not a name. Nothing has changed." "$(catalog_with 'c["edge_types"][1]["reverse_name"] = 7')"
+refuse_catalog "a field whose searchable is not true or false" "${cat_file} has a field core.note.body whose searchable is not true or false. Nothing has changed." "$(catalog_with 'c["types"][0]["fields"]["body"]["searchable"] = "no"')"
 refuse_catalog "a field whose required is not true or false" "${cat_file} has a field core.note.body whose required is not true or false. Nothing has changed." "$(catalog_with 'c["types"][0]["fields"]["body"]["required"] = "yes"')"
 
 echo "a type catalog in other shapes"
@@ -1217,7 +1218,7 @@ refuse_catalog "guidance with a code fence" "${cat_file} has guidance for core.n
 
 echo "a type catalog with plurals, labels, members, ranges and statuses"
 fixture labels "${work}/untagged.json"
-catalog_with 'n = c["types"][0]; n["plural"] = "Notes"; n["fields"]["title"]["label"] = "Heading"; n["fields"]["rating"] = {"type": "integer", "description": "A rating", "minimum": 1, "maximum": 5}; n["fields"]["progress"] = {"type": "status", "description": "Progress", "status_values": [{"value": "planned", "group": "not_started"}, {"value": "done", "group": "completed"}]}; n["fields"]["stage"] = {"type": "status", "description": "Stage", "status_values": [{"value": "not_started", "group": "not_started"}, {"value": "completed", "group": "completed"}]}; n["fields"]["links"] = {"type": "array", "description": "Links", "items_type": "object", "items_fields": {"value": {"type": "url", "label": "Link", "description": "The link", "required": True}}}; c["edge_types"][1]["acyclic"] = True' \
+catalog_with 'n = c["types"][0]; n["plural"] = "Notes"; n["fields"]["title"]["label"] = "Heading"; n["fields"]["rating"] = {"type": "integer", "description": "A rating", "minimum": 1, "maximum": 5}; n["fields"]["progress"] = {"type": "status", "description": "Progress", "status_values": [{"value": "planned", "group": "not_started"}, {"value": "done", "group": "completed"}]}; n["fields"]["stage"] = {"type": "status", "description": "Stage", "status_values": [{"value": "not_started", "group": "not_started"}, {"value": "completed", "group": "completed"}]}; n["fields"]["links"] = {"type": "array", "description": "Links", "items_type": "object", "items_fields": {"value": {"type": "url", "label": "Link", "description": "The link", "required": True}}}; n["fields"]["anchor"] = {"type": "string", "description": "An anchor", "searchable": False}; c["edge_types"][1]["acyclic"] = True' \
   > "${work}/labels/marfa/core/marfa-rules/src/builtin_catalog.json"
 sync labels
 labels_file="${work}/labels/docs/src/generated/catalog/core.note.md"
@@ -1228,6 +1229,7 @@ check "a range is in the kind" 1 "$(grep -cF '`integer` (1 to 5)' "${labels_file
 check "a status field's words are listed with their groups" 1 "$(grep -cF 'Progress. Values: `planned` (group `not_started`), `done` (group `completed`).' "${labels_file}")"
 check "words named as their own groups say the groups once" 1 "$(grep -cF 'Stage. Values: `not_started`, `completed`, each in the group of the same name.' "${labels_file}")"
 check "a member of a list of entries follows its field, with its label" 1 "$(grep -cE '^\| `links\[\]\.value` +\| `url`, required +\| The link\. Label: Link\. +\|$' "${labels_file}")"
+check "a field left out of search says so in its kind" 1 "$(grep -cE '^\| `anchor` +\| `string`, not searchable +\| An anchor\. +\|$' "${labels_file}")"
 check "an acyclic edge type says so" 1 "$(grep -cE '^\| `acyclic` +\| `true` +\|$' "${work}/labels/docs/src/generated/catalog/edges.md")"
 refuse_catalog "a field with an empty label" "${cat_file} has a field core.note.body whose label is not a label. Nothing has changed." "$(catalog_with 'c["types"][0]["fields"]["body"]["label"] = ""')"
 refuse_catalog "a status with no words" "${cat_file} has a status core.note.body whose status_values are not a list of values and groups. Nothing has changed." "$(catalog_with 'c["types"][0]["fields"]["body"]["type"] = "status"; c["types"][0]["fields"]["body"]["status_values"] = []')"

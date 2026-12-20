@@ -479,7 +479,7 @@ def write(name, lines):
 
 
 
-FIELD_KEYS = {"type", "label", "description", "required", "format", "enum_values", "items_type", "items_fields", "status_values", "minimum", "maximum"}
+FIELD_KEYS = {"type", "label", "description", "required", "format", "enum_values", "items_type", "items_fields", "status_values", "minimum", "maximum", "searchable"}
 MEMBER_KEYS = {"type", "label", "description", "required", "enum_values", "format", "minimum", "maximum"}
 TYPE_KEYS = {"id", "parent", "label", "plural", "description", "guidance", "version", "fields", "display_hints", "merge_policy", "roles", "tables"}
 EDGE_KEYS = {
@@ -557,8 +557,9 @@ def check_fields(owner, fields, allowed):
     for name, field in fields.items():
         if not isinstance(field, dict) or not isinstance(field.get("type"), str) or not isinstance(field.get("description"), str):
             refuse(catalog_path, f"has a field {owner}.{name} without a type and a description")
-        if not isinstance(field.get("required", False), bool):
-            refuse(catalog_path, f"has a field {owner}.{name} whose required is not true or false")
+        for flag in ("required", "searchable"):
+            if not isinstance(field.get(flag, False), bool):
+                refuse(catalog_path, f"has a field {owner}.{name} whose {flag} is not true or false")
         if set(field) - allowed:
             refuse(catalog_path, f"has a key {sorted(set(field) - allowed)[0]!r} on {owner}.{name} that the sync does not write")
         if field["type"] == "enum" and not field.get("enum_values"):
@@ -729,8 +730,11 @@ def render_types(types):
             rows.append((code(n), f))
             # The members of a list of entries follow their field, named as the field's entries are: emails[].value.
             rows += [(code(f"{n}[].{m}"), mf) for m, mf in f.get("items_fields", {}).items()]
-        # Whether a field is required is part of its kind, so the table keeps to three columns.
-        cells = [[name, kind(f) + (", required" if f.get("required") else ""), described(f)] for name, f in rows]
+        # Whether a field is required or left out of search is part of its kind, so the table keeps to three columns.
+        cells = [
+            [name, kind(f) + (", required" if f.get("required") else "") + (", not searchable" if f.get("searchable") is False else ""), described(f)]
+            for name, f in rows
+        ]
         return [table(["Field", "Kind", "Description"], cells), ""] if cells else []
 
     def tables_section(t, level):
