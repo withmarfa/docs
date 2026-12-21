@@ -48,7 +48,7 @@ Every time is UTC, written as `2026-10-03T09:30:00.000Z`. A time field is named 
 
 ### Event stream
 
-`GET /events` sends each change as a frame whose `id:` is its event ID, in the order Marfa made the changes. To resume, reconnect with the last ID you received as `Last-Event-ID`, under any `type` or `edges` filter: Marfa replays what you missed, then sends `stream_live`. Marfa reads your credential again before each batch of frames and every 30 seconds: you receive only what it can read now, and a credential that's revoked or expired ends the stream, so reconnect with a current one. Ignore lines that start with `:`.
+`GET /events` sends each change as a frame whose `id:` is its event ID, in the order Marfa made the changes. To resume, reconnect with the last ID you received as `Last-Event-ID`, under any `type` or `edges` filter: Marfa replays what you missed, then sends `stream_live`. Send that frame's `event_fingerprint` as `X-Marfa-Cursor-Fingerprint` too: if Marfa's data directory was restored from an earlier copy since, it answers `409 log_went_back` rather than replay from an ID it has given to another event. Marfa reads your credential again before each batch of frames and every 30 seconds: you receive only what it can read now, and a credential that's revoked or expired ends the stream, so reconnect with a current one. Ignore lines that start with `:`.
 
 ### Web pages
 
