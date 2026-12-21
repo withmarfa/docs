@@ -23,7 +23,7 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 ## What Marfa is
 
 - **Marfa is the home for everything a person keeps, files first.** It isn't a notes, tasks or bookmarks app, and no page's examples may make it sound like one.
-- **The docs cover Marfa itself:** the instance, the CLI, MCP for agents, synced folders, the API, the SDKs and connectors. Apps built on Marfa, such as Marfa for Mac, aren't documented; a page may say where one is found, and nothing more.
+- **The docs cover Marfa itself:** the instance, the CLI, MCP for agents, synced folders, the API, the SDKs and connectors. Apps built on Marfa, such as Marfa for Mac, aren't documented; a page may say where one is found, and nothing more. Marfa for Chrome is the one exception, with its own group in Use: it reads the pages a person browses and sends them to their instance, so the docs say how to set it up, what it reaches and what it sends.
 - **The docs cover working with Marfa, not maintaining it.** How Marfa is built inside, such as its modules or storage, belongs in the marfa repository.
 
 ## Where a page goes
@@ -31,7 +31,7 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 | Tab | What it holds |
 | --- | --- |
 | Home | Get started: What Marfa is, the Quickstart, Connect your agent, How Marfa works, with no HTTP. Resources: Glossary, Changelog, Get help |
-| Use | Everyday jobs: agents, the CLI, synced folders, connectors, access and keys, Limits |
+| Use | Everyday jobs: agents, the CLI, Marfa for Chrome, synced folders, connectors, access and keys, Limits |
 | Run | Looking after an instance: where it runs, its address, sign-in, settings, health, backups, upgrades, telemetry, troubleshooting |
 | Build | Concepts at full depth, then tutorials and guides for apps, types, working copies and connectors |
 | Catalog | What Marfa ships, generated from the code: types, edge types, events, permissions, connectors |
