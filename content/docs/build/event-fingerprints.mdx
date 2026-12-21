@@ -1,0 +1,36 @@
+---
+title: Event fingerprints
+description: How an app tells one event from another after an instance's data directory is restored from an earlier copy, and learns that the log went back behind its cursor.
+job: A builder learns how to tell events apart after a data directory restore.
+kind: concept
+---
+
+An event's ID names one event until the instance's data directory is put back from an earlier copy. The restored instance gives new events the IDs its copy hadn't reached, so an ID you already hold can come again for another event. **Each event carries an `event_fingerprint`, and an ID with its fingerprint names one event.**
+
+## What carries a fingerprint
+
+Every event on the [event stream](/build/events#the-event-stream) carries `event_fingerprint`, and so does every webhook delivery that carries an `event_id`. An event keeps one fingerprint on every stream that sends it. A new event at an ID that another event held before a restore always gets another fingerprint.
+
+An event fingerprint isn't a version's [fingerprint](/build/version-fingerprints), which names the content of an item, an edge or a row.
+
+## Resume the stream with a fingerprint
+
+Keep the fingerprint of the last event you applied with your cursor, and send it as `X-Marfa-Cursor-Fingerprint` beside `Last-Event-ID`:
+
+- **The log holds that event at your cursor:** the stream replays after it, and `stream_cursor` carries `resume_checked` as `true`.
+- **The log holds another event there, or your cursor is past its head:** Marfa answers `409 log_went_back`, with the ID of the latest event in `details.head`. Read your data again from the API, then follow the stream from the head.
+- **The log no longer holds the event,** because it aged out: `resume_checked` is `false`, and Marfa answers the cursor as it answers `Last-Event-ID` alone.
+
+Before you hold a fingerprint, send `none` in the header. While you send the header, `stream_cursor` and `stream_live` carry `cursor_fingerprint`, the fingerprint of the event at their `cursor`, to keep with it.
+
+**If you send a fingerprint and `stream_cursor` carries no `resume_checked`,** something between you and Marfa, such as a proxy, dropped the header, and nothing was compared.
+
+`marfa events --cursor-fingerprint` sends the fingerprint from the CLI. [Keep a copy in sync](/build/keep-in-sync) uses it in a full sync.
+
+## Receive webhooks after a restore
+
+A webhook has no cursor, so a receiver keeps `event_fingerprint` with each `event_id` it stores. **The same `event_id` with another `event_fingerprint` is a new event,** and shows that the instance went back. The IDs you hold no longer order what comes next, so read the items you hold again from the API.
+
+A delivery still waiting in the restored copy comes again under its `delivery_id`, so a receiver that stores deliveries by `delivery_id`, as in [Receive webhooks](/build/receive-webhooks), takes it once.
+
+The rules behind this page are in the [events](https://github.com/withmarfa/marfa/blob/main/conformance/spec/events.md#telling-one-event-from-another-after-a-restore) chapter of the contract.
