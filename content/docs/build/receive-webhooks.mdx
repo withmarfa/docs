@@ -33,7 +33,7 @@ Marfa answers with the webhook and the `secret` that signs each delivery, **show
 
 ## Check each webhook delivery
 
-A delivery is a `POST` whose body is the event as the stream sends it, plus `event_id`, `delivered_at` and a `delivery_id` that is the same on every attempt. Anyone can post to your URL, so check `X-Marfa-Signature` first: it reads `t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA-256, under your webhook's secret, of `t`, a period and the raw body. **Compute it over the bytes exactly as they arrived:** parsing the JSON again changes them. The check below refuses a signature more than five minutes old. A repeat within those five minutes still verifies, so the table below is keyed by `delivery_id`:
+A delivery is a `POST` whose body is the event as the stream sends it, plus `event_id`, `event_fingerprint`, `delivered_at` and a `delivery_id` that is the same on every attempt. Anyone can post to your URL, so check `X-Marfa-Signature` first: it reads `t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA-256, under your webhook's secret, of `t`, a period and the raw body. **Compute it over the bytes exactly as they arrived:** parsing the JSON again changes them. The check below refuses a signature more than five minutes old. A repeat within those five minutes still verifies, so the table below is keyed by `delivery_id`:
 
 ```ts title="verify-signature.mts"
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -83,7 +83,7 @@ createServer((request, response) => {
 
 Answer webhooks with `2xx` **within 10 seconds**, so do slow work afterward. **Marfa promises neither order nor once:** an event can come twice with the same `delivery_id`, and a failed delivery waits for its retry while newer ones go through, so event 16 can arrive before event 15. `event_id` is a decimal string that can pass 2^53: **compare it as a `BigInt`**.
 
-- **A copy of the latest state** keeps the highest `event_id` applied for each item and ignores a lower one.
+- **A copy of the latest state** keeps the highest `event_id` applied for each item and ignores a lower one, except after [a restore](/build/event-fingerprints#receive-webhooks-after-a-restore).
 - **A worker that must act on every change** records the delivery as done in the same transaction as its effect, or makes the effect safe to repeat:
 
 ```ts title="worker.mts"
