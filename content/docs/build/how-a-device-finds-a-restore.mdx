@@ -1,0 +1,38 @@
+---
+title: How a device finds a server restore
+sidebar_label: How a restore is found
+description: How a working copy learns that its server was put back to an earlier point, and when it keeps a write as lost though the server still holds it.
+job: A builder learns how a device tells a restored server from one that only moved on.
+kind: concept
+---
+
+A server put back to an earlier copy of its [data directory](/run/restore-the-data-directory) doesn't announce it. A device finds out by comparing what it holds with the server's event log. [Work a device keeps after a server restore](/build/work-kept-after-a-restore) says what it does next.
+
+## When it catches up
+
+Each time a device resumes the event stream, it sends the [fingerprint](/build/event-fingerprints) of the event at its cursor. **If the log holds another event there, or ends before the cursor, the server went back** and the copy expires.
+
+A server restored to exactly the cursor's point passes that check, yet it can lack a write it had accepted from this device. So the device also reads back each write it sent that no event has shown. The copy expires if the server no longer holds one.
+
+If something between the device and the server drops the fingerprint, nothing can be compared. The catch-up, or the hydration in the next section, then ends `stream_incomplete` and keeps the copy.
+
+## When it rebuilds a copy that had already expired
+
+A copy can expire for another reason first, such as a change to what its credential may read. A restore after that would go unseen, because a rebuild clears the copy. **So the device keeps its place in the log and checks it before the rebuild.**
+
+For example, a phone's key loses access to photos, so its copy expires. That night the owner restores last week's data directory. When the phone fills its copy again, it first compares its place in the log, finds that the server went back, and keeps the notes the restore lost.
+
+## When it keeps a write without a restore
+
+After a change to what the credential reads, the device can keep a write blocked `server_restored` though nobody restored the server. The server took the write, but the credential can't see that it did:
+
+- **The credential reads only part of a type,** such as items from some sources, or only a subtype.
+- **Another client changed the item's type,** or moved the edge to another `from` item, before the write arrived.
+
+A person who finds the change on the server can [withdraw the write](/build/release-or-withdraw-a-write).
+
+## The oldest server it works with
+
+A device works only with a server from Marfa 0.0.160 on, the first that compares fingerprints. It refuses an older one `server_too_old`, before it sends anything.
+
+The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#a-server-restored-to-an-earlier-point) chapter.
