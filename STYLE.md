@@ -1,6 +1,6 @@
 # Writing the Marfa docs
 
-How every page on docs.marfa.so is written. Read it before you write a page. Passing `pnpm test` isn't the same as following this file.
+How every page on docs.marfa.so is written. `pnpm test` checks some of these rules, such as word ceilings, banned terms and links, and says what to fix. Passing it isn't the same as following this file. `content/AGENTS.md` says how to add a page and wire it in.
 
 ## Standards
 
@@ -16,7 +16,7 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 - **Someone using Marfa every day** reads Use, and Run when they look after their own instance.
 - **Someone building on Marfa,** a connector author included, reads Build, then Catalog and Reference.
 
-**Never bury a user in technical detail, and always give a builder the exact reference.** Use and Run never need HTTP.
+**Never bury a user in technical detail, and always give a builder the exact reference.** Use and Run never need the HTTP API.
 
 **Agents read the docs most,** as Markdown, usually for one of these people. A page a newcomer can follow serves an agent too. Never write that Marfa is only for technical people.
 
@@ -30,19 +30,15 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 
 | Tab | What it holds |
 | --- | --- |
-| Home | Get started: What Marfa is, the Quickstart, Connect your agent, How Marfa works, with no HTTP. Resources: Glossary, Changelog, Get help |
+| Home | Get started: What Marfa is, the Quickstart, Connect your agent, How Marfa works, with no HTTP API. Resources: Glossary, Changelog, Get help |
 | Use | Everyday jobs: agents, the CLI, Marfa for Chrome, synced folders, connectors, access and keys, Limits |
 | Run | Looking after an instance: where it runs, its address, sign-in, settings, health, backups, upgrades, telemetry, troubleshooting |
 | Build | Concepts at full depth, then tutorials and guides for apps, types, working copies and connectors |
 | Catalog | What Marfa ships, generated from the code: types, edge types, events, permissions, connectors |
 | Reference | The HTTP API and errors, the SDKs, the CLI, the MCP servers, folder rules, settings, the contract |
 
-- **Every address starts with its tab's segment,** such as `/use/sync-a-folder`. Home's segment is the root, so its pages sit at `/`, `/quickstart` or `/glossary`. `src/lib/addresses.test.ts` enforces it.
-- **No tab or group has a landing page,** and no page is a grid of cards that repeats the sidebar.
 - **Say each thing once, and link to it.** Use and Run say what to do; Build explains why.
 - **The Catalog lists what Marfa ships and explains nothing.** A page that needs one of its lists links to it.
-
-`content/AGENTS.md` says how to add a page and wire it in.
 
 ## Page types
 
@@ -53,12 +49,12 @@ Write for someone new to Marfa. Home and Use must make sense to a reader who doe
 | Fix page | Entries headed by the exact text the reader sees: the cause in a sentence, the fix in a step | Rare messages and error codes to Errors |
 | Concept | One idea: what it is, why it works this way, the rules met in normal use, one example | Lists to the Catalog, numbers to the reference, steps to a how-to |
 | Reference | Tables, generated where possible, with a line of prose at most for each entry | Teaching and order |
-| Catalog | Generated tables, one example for a core type; a connector page adds only "What goes back" and "What to know" | Everything that explains |
+| Catalog | Generated tables, and one example for a core type or an edge type. A connector page adds what its generated header can't say, such as what it brings, its settings and what goes back | Everything that explains |
 
 - **One page, one job.** The `job` line names one job, with no "and" or "or" joining two. A page with two jobs is two pages.
 - **A ceiling is a limit, not a target.** When a change doesn't fit, move detail to the page that owns it, or split the page. **Never shorten text the change doesn't touch to make room.** A page past its ceiling is usually two pages, or holds detail that belongs in the reference.
 - **Ask of each section which part of the job it serves,** and cut or move one that serves none.
-- **Give a page more room only when it can't be split,** with its reason in `page-limits.json`.
+- **Give a page more room only when it can't be split,** with its reason in `src/lib/page-limits.json`, which holds each kind's ceilings.
 
 ## Writing a page
 
@@ -104,13 +100,12 @@ Marfa's `GLOSSARY.md`, synced as `src/generated/GLOSSARY.md`, decides every term
 - **Run a command for real, on a test instance, where a wrong step can lose data,** such as deleting, restoring, upgrading or changing a synced folder.
 - **Link the contract chapter a page draws on,** and an exact rule by its heading, which is its ID.
 - **Don't restate the API reference.** Explain how the pieces fit, the order and the reason, then link to the operation.
-- **Never edit `src/generated/` or `openapi.json`.** Fix the source in marfa and run the sync.
 
 ## Examples
 
 - **Show the smallest real example that makes the point,** with real names and values, and the response when it teaches something.
-- **Examples work from any computer with a key, or the browser.** Only claiming an instance and recovering the owner's password run on the server.
-- **Choose clients for the reader.** Use and Run show the CLI, with HTTP only where needed; a connector guide shows TypeScript and HTTP.
+- **Examples work from any computer with a key, or the browser,** except for a job that only the server's own computer can do, such as installing Marfa or recovering the owner's password.
+- **Choose clients for the reader.** Use and Run show the CLI; a connector guide shows TypeScript and HTTP.
 - **Show one task in several clients as code tabs,** in the order CLI, HTTP, TypeScript, Swift, with `tab-group="client"`, and no tab for a client that lacks it.
 - **A block holds only code a reader runs or copies.** A command and what it prints go in `<Terminal>`.
 - **Write raw HTTP in `http` blocks** titled `Request` and `Response`.
@@ -129,7 +124,7 @@ Marfa's `GLOSSARY.md`, synced as `src/generated/GLOSSARY.md`, decides every term
 | `Cards` | Where to go next, never an index |
 
 - **Write an object's fields as a Markdown table** (field, type, description).
-- **Agents read the Markdown copy,** which `source.config.ts` writes. It leaves out a component it doesn't handle, so add one there before a page relies on it.
+- **Agents read the Markdown copy,** which leaves out a component that neither the kit nor `source.config.ts` handles. Add one there before a page relies on it.
 
 ## Diagrams
 
@@ -141,19 +136,7 @@ Marfa's `GLOSSARY.md`, synced as `src/generated/GLOSSARY.md`, decides every term
 - **Fit 375 px** with no sideways scroll, and labels of a few words.
 - **Build controls only from `Controls`, `Choices` and `Menu`** in `src/components/visuals/interactive.tsx`. A choice changes the highlight and the text, never a size or the layout, and works by keyboard.
 
-## Keeping pages current
+## Changing a page
 
 - **Rewrite whole, never append.** Rewrite the sentence or section so it reads as if it had always been that way.
-- **Something new gets its page from whoever builds it. A change to something already documented opens a docs issue,** and the release agent rewrites pages from the issues: the root `AGENTS.md`, "Docs pass at each release".
-
-## What the tests enforce
-
-The tests hold the numbers and the details.
-
-- **Word ceilings, caps, kinds, budgets, job lines, title and description lengths:** `@withmarfa/docs-kit/page-limits` (the check) and `src/lib/page-limits.json` (the numbers).
-- **Frontmatter, em dashes, banned and avoided terms, statement numbers, connector counts, "coming soon", callout titles, tutorial steps, links and includes:** `src/lib/content-lint.test.ts`.
-- **Commands, options, markers and the allowlist:** `src/lib/command-check.test.ts`.
-- **The Glossary page against `GLOSSARY.md`:** `src/lib/glossary.test.ts`.
-- **Generated files included only where they belong:** `src/lib/docs-structure.test.ts`.
-- **Unique head titles:** `src/lib/head-titles.test.ts`. **Core type examples:** `src/lib/catalog.test.ts`.
-- **Addresses under their tab's segment:** `pnpm test`.
+- **Who may change a page, and when,** is in the root `AGENTS.md`, "Who changes a page".
