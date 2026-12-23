@@ -30,7 +30,7 @@ Every operation refuses a query parameter it doesn't recognize with `400 validat
 
 ### Errors
 
-An error answers `{ "error": { "code": "...", "message": "...", "details": {} } }`. Use `code` in your logic: each operation lists the codes it can return, and the `X-Error-Code` header repeats it. `message` is for people and can change. A version conflict also carries the item or edge as it stands now, in `current`, so you can merge and try again.
+An error answers `{ "error": { "code": "...", "message": "...", "details": {} } }`. Use `code` in your logic: each operation lists the codes it can return, and the `X-Error-Code` header repeats it. `message` is for people and can change. A refusal for faulty values lists each in `details.errors`, an array of entries with a `path` and a `message`. A `path` is a JSON pointer (RFC 6901) to the fault in the JSON Marfa judged, such as `/properties/title` or `/tags/1` in the request body; a fault in a query parameter, a header or a path parameter is its bare name, such as `limit`. Where a refusal also has `details.field`, it names the field the refusal is about. A version conflict also carries the item or edge as it stands now, in `current`, so you can merge and try again.
 
 The OAuth operations under `/oauth/` answer their own errors in the shape their RFCs define, `{ "error": "...", "error_description": "..." }`, with no `X-Error-Code`. A refusal every operation shares, such as `412` or `429`, keeps the shape above.
 
