@@ -1,0 +1,40 @@
+---
+title: Send deletes from Marfa to another service
+sidebar_label: Send deletes to a service
+description: Tell an item someone chose to delete from one that Marfa cleaned up or that went with another item, so you delete only the first kind elsewhere.
+job: A builder sends on only the deletes someone chose to make.
+---
+
+A connector or an app that carries deletes to another service must not carry all of them. **An `item.trashed` event says that an item moved to the bin, not that someone chose to delete it:**
+
+- **Marfa cleans up its feed.** A type's [feed window](/catalog/type-definition#retention-policy) moves old feed items to the bin.
+- **An item goes with another.** Its parent went to the bin, or [the item it was part of](/build/edges#moving-an-item-to-the-bin) did.
+
+## Check the item before you delete
+
+The item in an `item.trashed` or `item.purged` event can carry two marks. This check passes only an item that someone chose to delete:
+
+```ts title="deletes.ts"
+import type { components } from "@withmarfa/client";
+
+export function someoneDeleted(item: components["schemas"]["Item"]) {
+  return item.trashed_by_server === false && item.trashed_by_cascade !== true;
+}
+```
+
+| The item carries | What it means | What to do |
+| --- | --- | --- |
+| `trashed_by_server: true` | Marfa has no record of who moved it, as when the feed window did. | Leave the service's copy alone. |
+| `trashed_by_cascade: true` | It went to the bin with another item. | Leave the service's copy alone. |
+| `trashed_by_server: false`, without `trashed_by_cascade` | A sign-in, a key or an app moved it. | Delete the service's copy. |
+| No `trashed_by_server` | Marfa recorded the event before it had this mark, so who moved the item isn't known. | [Read the item](/reference/api/items/getItem). If it's still in the bin, run the check on what you read. If it was restored or is gone, leave the service's copy alone. |
+
+**Check both marks.** An item that went to the bin with one a person deleted carries `trashed_by_server: false` too.
+
+**Your connector's own deletes pass this check too.** Keep a record of each item it moves to the bin, and leave those items out.
+
+## Where the marks appear
+
+Both marks are on the whole item: when you read it, in a listing, on the [event stream](/build/events) and in a [webhook delivery](/build/receive-webhooks). [The bin's list](/reference/api/trash/listTrash) holds summaries without them. They go when the item leaves the bin.
+
+The rules are [`items/server-mark`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md#itemsserver-mark) and those after it, and [`items/cascade-mark`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md#itemscascade-mark), in the contract's items chapter.
