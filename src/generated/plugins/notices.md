@@ -1,5 +1,5 @@
 - **Family:** Notices (`notices`)
-- **Version:** 0.0.47
+- **Version:** 0.0.48
 - **Added in:** plugins release 0.0.26
 - **Mark:** `lucide:bell`
 - **Maker:** WithMarfa
