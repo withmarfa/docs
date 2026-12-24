@@ -1,0 +1,34 @@
+---
+title: Runs that read part of the vendor in the connector kit
+sidebar_label: Connector kit partial reads
+description: Look up how a connector tells the kit what a run didn't read, which edits then wait, and how a change made in Marfa can start a run that reads the vendor too.
+job: A connector author looks up how a run says what it didn't read, so that no edit replaces a change nobody has seen.
+---
+
+An edit sent over a row that the run didn't read can replace a newer change at the vendor. A connector built on the [connector kit](/reference/connector-kit) prevents that by saying what it didn't read. **The kit can't tell by itself:** a run that returns early without saying so sends every edit. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## Say what wasn't read
+
+| Member of `context` | What it does |
+| --- | --- |
+| `unread(type)` | Says that the run didn't read the type. |
+| `unread(type, keys)` | Says that the run didn't read the rows with these vendor IDs, such as one the vendor refused to show. |
+| `unsent()` | Answers the rows with a change to send, by type, so the run can read those by ID. |
+| `scheduled` | `true` on a scheduled run, and on one that the connector's `changed` check started in its place. `false` on a run that a change in Marfa or a webhook started. |
+
+**The kit sends no edit of an unread row,** its tags, favorite and connections included, unless the run hands the row over. The edit waits for a run that reads the row. These don't wait: a create, a move to the bin, a purge, and an archive or a restore with no other change.
+
+**Call `unsent()` whenever you call `unread(type)`,** and read those rows by ID. Their edits then go out in the same run.
+
+**Keep work that grows with the account for a run where `scheduled` is `true`,** such as asking about each row the vendor didn't list.
+
+## Read the vendor when a change in Marfa starts a run
+
+Between scheduled runs, a change in Marfa starts a run that reads only the items it sends, with their IDs in `context.hints`. A change made at the vendor shortly before waits for a later run.
+
+**A connector that declares `readsOnCarry: true` reads as on a scheduled run instead,** before it sends anything, so one run brings both sides in step. `context.hints` is `undefined` on that run. The run clears no condition and doesn't move the schedule.
+
+- **Declare it when reading what changed takes a small, fixed number of requests,** whatever the account holds, as with a sync token. A person's edits can start such a run every ten seconds.
+- **It does nothing beside [`inbound`](/reference/connector-kit-inbound),** because the deliveries name what to read.
+
+The Todoist connector uses both parts: it declares `readsOnCarry`, and it calls `unread` while a task it made has no answer.

@@ -1,6 +1,6 @@
 ---
 title: Connector kit guarded fetch
-description: Look up how a connector reaches its vendor through the kit's guarded fetch, what it refuses and limits, how to read a vendor's address from a setting, and the errors it throws.
+description: Look up how a connector reaches its vendor through the kit's guarded fetch, what it refuses and limits, and the errors it throws.
 job: A connector author looks up how the kit's guarded fetch sends a request to a vendor.
 ---
 
@@ -31,25 +31,13 @@ In the [plugins repository](https://github.com/withmarfa/plugins), `pnpm lint` r
 - **Private addresses.** It refuses a host that is, or resolves to, this machine or a private network: loopback, private, shared, link-local (cloud metadata among them), multicast and reserved ranges, in IPv4 and IPv6, and the IPv4 address an IPv6 address carries. It checks the first address and every redirect's.
 - **Schemes.** It sends `https` only, a redirect to `http` included, unless `allowHttp` is set. It refuses an address with a user name or password, and a redirect to anything that isn't a web address.
 - **Credentials after a redirect.** `Authorization`, `Cookie` and `Proxy-Authorization` go to the first address's origin only, and to no address once a redirect leaves it.
+- **A redirected body.** It refuses a redirect that would take the request's body to another origin.
 
 ## Private hosts
 
-`privateHosts` takes a `PrivateHosts`, the hosts the owner allows to be this machine or a private network. **Only `privateHostSet` and `providerAddress` make one,** so nothing a vendor or a feed sends can add a host to it. A host named there passes for the first address and for redirects that stay on it. Once a redirect leaves it, no later address is allowed, the first host included.
+`privateHosts` takes a `PrivateHosts`, the hosts the owner allows to be this machine or a private network. **Only `privateHostSet` and [`providerAddress`](/reference/connector-kit-vendor-address) make one,** so nothing a vendor or a feed sends can add a host to it. A host named there passes for the first address and for redirects that stay on it. Once a redirect leaves it, no later address is allowed, the first host included.
 
 `privateHostSet(value, setting)`, from `@withmarfa/connector/network`, reads a setting such as `rss_private_hosts`: host names or IP addresses, separated by whitespace, such as new lines, with no port, path or credentials. An entry that isn't a host name throws an error naming the setting. The connector host reads a setting named `<source>_private_hosts` too, and [opens this machine](/use/let-a-connector-reach-this-machine) to the connector when it names the machine.
-
-## A vendor's address in a setting
-
-`providerAddress(value, setting)` reads a setting that names the vendor's address, such as a self-hosted server's. It takes an `https` address, or `http` on `localhost`, `127.0.0.1` or `[::1]` for a stand-in, with no credentials, query or fragment. **For anything else it throws `SettingsRefused`, naming the setting,** and the process exits with code 4.
-
-Only the owner sets it, with a key that holds `connectors.manage`, so the kit allows its host even when it is private. It returns `url` and `reach`: spread `reach` into each request to it. Call it in `checkEnv` too, so a wrong address stops the connector at its start.
-
-```ts
-const vendor = providerAddress(env.example_url, "example_url");
-const response = await guardedFetch(new URL("items", vendor.url), { ...vendor.reach, signal });
-```
-
-Where the connector host's macOS sandbox keeps the connector off this machine, a request to an address there still fails, with `SandboxRefused`.
 
 ## Options
 
@@ -74,7 +62,7 @@ It sends `Accept: */*`, `User-Agent: node` and `Accept-Encoding: gzip, deflate, 
 | Error | From | When |
 | --- | --- | --- |
 | `RefusedAddress` | `@withmarfa/connector/network` | The address, or a redirect's, is this machine or a private network, and `privateHosts` doesn't allow it. `hop` counts the requests before it |
-| `FetchRefused` | `@withmarfa/connector/fetch` | A request it won't send. `reason` is `not_https`, `not_web`, `credentials`, `redirect` or `too_many_redirects` |
+| `FetchRefused` | `@withmarfa/connector/fetch` | A request it won't send. `reason` is `not_https`, `not_web`, `credentials`, `redirect`, `too_many_redirects` or `body` |
 | `BodyTooLarge` | `@withmarfa/connector/fetch` | The body is over `maxBytes`. A declared length rejects the fetch, and a body that grows past it errors where it is read |
 | `FetchTimedOut` | `@withmarfa/connector/fetch` | A time limit ran out. Its `name` is `TimeoutError`, and `phase` is `first_byte` or `total` |
 | `SandboxRefused` | `@withmarfa/connector/fetch` | The operating system refused a connection to a loopback address, as the connector host's macOS sandbox does |

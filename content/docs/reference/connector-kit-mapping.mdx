@@ -1,0 +1,48 @@
+---
+title: Mapping in the connector kit
+sidebar_label: Connector kit mapping
+description: Look up how the connector kit fills a field from the owner's mapping, keeps the vendor's ID, and decides where a status word lands and whether it goes back.
+job: A connector author looks up how the kit applies the owner's mapping to a row.
+---
+
+The [connector kit](/reference/connector-kit) reads the owner's mapping at the start of every run. Until one is saved, each kind follows its plugin's default. Where that sets nothing, the kind is on, on its own type, at the feed tier. [Map a connector's records](/use/map-a-connector) is how an owner saves one. Marfa stores a template as text and does not render it ([`plugins/mapping-template-text`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#pluginsmapping-template-text)). Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## How a field is filled
+
+Each field of the target is filled from a field of the kind (`from`), a fixed value (`fixed`), or a template (`template`).
+
+**Templates are [MiniJinja](https://github.com/mitsuhiko/minijinja).** A render sees the kind's fields only. It may do 100,000 units of work and may give at most 100,000 characters. **A template that fails, or passes either bound, leaves that field as the row holds it** and raises a condition naming the field. The rest of the row is written.
+
+**A fixed or templated field is never carried back.** A change made to it in Marfa is replaced by the mapped value on the next write.
+
+## The vendor's ID
+
+**The vendor's ID is always kept.** The kit writes it in the kind's `link_field`, such as `task_id`, even when the mapping's `fields` leave it out. If the mapping fills that field with something else, the ID is written there instead, and the problem `mapping-link:<kind>` says to map the value to another field. A target type that names no `link_field`, or another one, gets the ID as a plain property. A kind whose type names none, such as an RSS entry, isn't affected.
+
+## Status words
+
+**A vendor's status word lands on the word `status_overrides` names for it.** With no override, it lands on the same word where the target has that word in the same group, and otherwise on the target's first word in that group. **A word with no landing leaves the row's status as it is,** and the run raises a condition.
+
+**A status chosen in Marfa goes back to the vendor only when both types hold the same word in the same group,** on a kind that carries its status back. Other words in the group don't matter, but an override that lands the word elsewhere stops it. Every other word comes in only. For example, a ticket set to `not_started` reopens its completed task. A ticket set to `backlog`, a word the task lacks, sends nothing and stays at `backlog` until the status changes at the vendor.
+
+| Mapping | Example, a GitHub issue on `core.task` | Goes back |
+| --- | --- | --- |
+| The same word in the same group | `completed` lands on `completed` | Yes |
+| The first word of the group | `open` lands on `not_started` | No |
+| An override onto another word | `duplicate` set to land on `completed` | No |
+
+An override that repeats the same word changes nothing. An override on one word leaves the other words as they are.
+
+**A status chosen in Marfa that comes in only stays on the row.** A later write of other fields, from either side, leaves it. A change of the vendor's own status replaces it.
+
+**A status nobody changed is never sent,** even when a new mapping reads its word as another one. When the vendor takes a status and `onChange` reports none back, the word sent counts as the vendor's, so a later change back at the vendor reaches the row. An edit that never reached the vendor and was undone is sent when the person makes it again.
+
+## A coarser status
+
+`readBack` on a kind maps a status word to the one the vendor reads back for it. A vendor that holds only open and completed reads a canceled task back as completed, so its kind declares `{ canceled: "completed" }`.
+
+**The row keeps its word when the vendor says the word it reads back,** also while a change waits in Marfa. The run then reports no conflict and keeps no copy.
+
+## On the way back
+
+When a rewrite moves a row off a type the kind was mapped onto before, and onto the kind's own type, **the kit keeps each change made in Marfa that was not yet carried.** The next carry sends that change to the vendor, except a status word that only comes in. **A row is not moved when the type it would move to lacks its chosen status,** since the move would erase the choice. The run raises a condition that names the row, and the request waits. [Move a connector's records onto a changed mapping](/use/rewrite-connector-records) asks for the move.

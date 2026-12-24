@@ -1,0 +1,28 @@
+---
+title: Marfa's request limit in the connector kit
+sidebar_label: Connector kit request limit
+description: Look up how the connector kit waits when Marfa limits a connector's requests, when a run gives up, and what starts the next one.
+job: A connector author looks up what the kit does when Marfa limits the connector's requests.
+---
+
+Marfa [limits how many requests](/use/limits) each key sends in a window, and answers `429` past that. A connector built on the [connector kit](/reference/connector-kit) **waits and goes on with the same run,** so a first sync larger than one window still finishes. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means). For the limits of the service a connector reads, see [pacing requests](/reference/connector-kit-helpers#pacing-requests).
+
+## How the kit waits
+
+- **A `429` stops every request the connector sends to Marfa** until the time in `Retry-After`, or for 15 seconds when the answer names none. The kit then sends the refused request again.
+- **Only a `429` is sent again.** A `5xx`, a `408` or a lost answer can follow a write that landed.
+- **One request waits at most five minutes in all.** When Marfa asks for longer, or for longer than the run can keep its [hold on the connector](/build/connector-without-the-kit#take-the-hold), the request fails at once.
+
+**A file's `load` can be called again after a `429`,** so it must open a fresh stream each time.
+
+## When a run gives up
+
+A request that fails this way fails the run, even if the connector caught the error, and `checkpoint` throws for the rest of that run. One case doesn't: a failed `derive`, which makes a field such as a thumbnail, because the kit makes that field again later.
+
+A connector that runs on a schedule then asks Marfa again at least every five minutes, so it notices when the owner raises the limit. Once Marfa takes requests, the kit sends the run's report and runs again. If the owner asks for a run meanwhile, the kit asks Marfa at once.
+
+If a second run in a row ends this way and changed nothing in Marfa, the kit waits as after any other failed run.
+
+## `read-unfinished`
+
+After a scheduled run that failed, Marfa may lack items that the vendor holds. A run that a change in Marfa or a webhook starts then raises the condition `read-unfinished`, so its success isn't taken for a whole read. The next scheduled run that succeeds clears it.
