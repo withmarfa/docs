@@ -53,7 +53,7 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['environment variables', ['/run/settings', '/reference/instance-settings']],
   ['docker compose', ['/run/install', '/run/run-on-a-server']],
   ['back up to a bucket', ['/run/back-up-and-restore']],
-  ['s3 bucket', ['/run/settings', '/reference/instance-settings', '/run/run-on-a-server', '/run/install', '/run/back-up-and-restore']],
+  ['s3 bucket', ['/run/settings', '/reference/instance-settings', '/run/run-on-a-server', '/run/install', '/run/back-up-and-restore', '/run/back-up-to-an-object-store']],
   ['upgrade server', ['/run/upgrade']],
   ['folders autostart', ['/use/keep-folders-syncing']],
   ['watch key file', ['/use/keep-folders-syncing']],
