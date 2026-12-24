@@ -1,0 +1,41 @@
+---
+title: Deletes the vendor never answered in the connector kit
+sidebar_label: Connector kit unanswered deletes
+description: Look up how a connector tries a delete again when the vendor's answer was lost, without deleting an item that someone restored meanwhile.
+job: A connector author looks up how to send a delete again when the vendor never answered it.
+---
+
+When the answer to a delete is lost, someone may restore the item at the vendor before the next try. A connector built on the [connector kit](/reference/connector-kit) checks for that before it sends the delete again. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## On each try
+
+`sendDelete` keeps the delete in the outbound journal with the item's version at the vendor, then sends it. **On each try of a trash or a purge, read the item at the vendor first:**
+
+| The item at the vendor | What to do |
+| --- | --- |
+| Gone | The delete landed. Return `settleDelete`. |
+| There, at another version (`isBackSince` answers `true`) | Don't delete it. For a trash, return `settleDelete` with an entry whose `changed_at` is the live item's. For a purge, throw `Declined`. |
+| There, at the same version | Call `sendDelete` again. Send the version as a precondition where the vendor takes one. |
+
+- **After a trash that you settle this way,** the next read hands the kit the live item. A kind that declares [`revive`](/reference/connector-kit-kinds#options) then brings its row out of the bin.
+- **An edit at the vendor looks like a restore,** because a version can't tell them apart, so an edited item stays too.
+- **An error for which `isRefused` answers `true`** proves that nothing was deleted, so the next try takes the version it finds.
+
+## A delete that changes other items
+
+Deleting a collection can change every item in it, so one of theirs that still waits for its answer would look restored. Check `unansweredDeletes(context)` before you send such a delete, and throw `Unreachable` while one of theirs is in it.
+
+## The calls
+
+All are exported from `@withmarfa/connector`:
+
+| Call | What it does |
+| --- | --- |
+| `sendDelete` | Keeps the delete in the journal with the item's version, then sends it. |
+| `settleDelete` | Acknowledges what the journal holds for the trash or purge, and gives back the entry you pass. End every trash and purge with it. |
+| `isBackSince` | Whether an unanswered delete was sent at another version than the one you just read. |
+| `isDeleteIntent`, `isUnansweredDelete` | Whether a journal record is a delete, and whether the vendor never answered it. |
+| `unansweredDeletes` | The deletes in the journal with no answer. |
+| `journaledDelete` | The delete a journal record holds, with its version. |
+
+The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#outbound-journal) has the rules, under "Outbound journal". [Overtaken writes](/reference/connector-kit-overtaken-writes) covers a row that changes in Marfa before the vendor answers.
