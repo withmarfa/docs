@@ -1,0 +1,63 @@
+---
+title: Rows Marfa refuses in the connector kit
+sidebar_label: Connector kit refused rows
+description: Look up what the connector kit does with a row Marfa refuses for its values, how the row lands or stops waiting, and what a connector compares to find deletions.
+job: A connector author looks up what the kit does with a row that Marfa refuses.
+---
+
+Marfa can refuse a row that a connector writes, such as when an owner tightens a type or maps a kind onto a type with a stricter field. The [connector kit](/reference/connector-kit) then **sets that row aside and goes on with the rest.** The run's progress is saved as if the row had landed. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## Which refusals set a row aside
+
+- **`invalid_properties`:** Marfa doesn't take one of the row's values.
+- **`request_too_large`,** once the row is alone in its request.
+
+Any other refusal holds the progress, so the next run reads the row from the vendor again. [Connector kit state](/reference/connector-kit-state) says what that means for `state.set`.
+
+## How a row lands
+
+The kit keeps the entry as the connector gave it. It writes the entry again on each run, after the run has read the vendor, under the mapping as it is then. The condition `refused:<source_id>` names the row and gives Marfa's reason until Marfa takes it.
+
+- **A later entry for the row replaces the waiting one,** unless `changed_at` says the later one is older.
+- **A run that webhooks started** tries only the rows they named.
+- **A run whose connector threw** tries none.
+
+## What ends the wait
+
+The kit lets the row go when one of these happens:
+
+- The connector archives or purges it.
+- A person puts it in the bin or purges it in Marfa. After a purge, it still lands if the vendor changed it later.
+- Its kind is turned off.
+- The row it hangs from goes, such as the item a file is attached to.
+
+**An archive in Marfa doesn't end the wait.**
+
+## Edits made in Marfa meanwhile
+
+When the connector sends a change to the vendor, the kit writes the sent values into the waiting entry, so a later try doesn't undo them. The other fields go on waiting.
+
+**An older edit of the same field is held back.** If the vendor changed a field after the person's last edit of it, and Marfa refuses the vendor's value, sending the edit would replace the newer value at the vendor. The kit holds back that field only, and the item's other changes still go. The condition `conflict-held:<id>` names the item and the field and gives Marfa's reason. The owner settles it in one of two ways:
+
+- **To send their own value,** edit the field again in Marfa.
+- **To take the vendor's value,** correct what Marfa refuses, at the vendor or in the item's type.
+
+## Finding what the vendor deleted
+
+Marfa holds no item for a row that never landed, so these calls answer the waiting rows apart:
+
+| Call | Answers |
+| --- | --- |
+| `held(type, options)`, `linked(type, connection, target, options)` | `{ rows, waiting }`: `rows` is what Marfa holds, and `waiting` the refused rows. |
+| `linkedEach(type, connection, targets, options)` | A map from each target's ID to its `{ rows, waiting }`. |
+| `waiting(type)` | The refused rows of the type, with no request. It works on a run and on a scope. |
+
+Each waiting row has its `key`, as `archive` takes it, its `type`, `whole`, and the entry's own fields.
+
+**A connector that compares its rows with the vendor's whole list compares both,** and archives what the list lacks. It also archives a waiting row that the vendor says is deleted, even when nothing else is listed.
+
+## Limits
+
+At most 128 rows and 64 KiB of JSON wait at once, for the whole connector. Past that, a refused row holds the progress, and the condition `retry-journal-full`, or `retry-journal-full:<scope>` for a scope, says so until there is room. The rows already waiting are still tried on every run.
+
+**A row too large to keep** waits by name only, with `whole` set to `false`. It lands only once the connector sends it again.
