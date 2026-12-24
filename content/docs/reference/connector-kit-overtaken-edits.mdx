@@ -1,0 +1,31 @@
+---
+title: Compare the vendor's item before an edit in the connector kit
+sidebar_label: Connector kit overtaken edits
+description: Look up how a connector uses holdIfMoved to keep an edit from replacing a change at the vendor that no run has read.
+job: A connector author looks up how to settle an edit against the vendor's item just before it is sent.
+---
+
+The vendor's item can change after a run read it, and an edit sent then would replace that change. A connector that has the item in hand just before it writes prevents this with `holdIfMoved`, from the [connector kit](/reference/connector-kit). Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## Call holdIfMoved
+
+Call `context.holdIfMoved(change, entry)` in `onChange`, once you know the change is one to send and before you send anything. **Let what it throws through.**
+
+- **`entry`** is the vendor's item as it is now, mapped by the same function that `run` uses. A value the two map differently looks like a change at the vendor, and is written to the item.
+- **A third argument, `sends`,** names the fields that are sent, where that is only some of `change.changed`.
+
+## What it does
+
+It compares each field with what both sides last agreed on.
+
+| At the vendor | What happens |
+| --- | --- |
+| Nothing the edit would replace has changed | The call returns, and you send the edit. |
+| A field in the edit changed too | The kit settles it by [the usual rule](/reference/connector-kit-conflicts#which-change-wins), then calls `onChange` once more in the same run with what is left, or not at all if nothing is. |
+| The field changed again by that second call | Nothing is sent. The condition `unreachable:<id>` names the item, and the next run settles it. |
+
+A field named in `merges`, or left out by the owner's mapping, isn't compared. Neither is a create, a move to the bin or a purge.
+
+**A moment remains between the lookup and the write.** Where the vendor takes a precondition, such as an `etag`, send it as well.
+
+GitHub, Todoist, Google Tasks and Google Contacts do this, and Google Calendar does where the mapping leaves out `etag`. The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#settling-an-edit-the-vendor-has-overtaken) has every rule.
