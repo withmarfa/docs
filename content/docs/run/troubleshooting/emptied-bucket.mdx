@@ -1,0 +1,46 @@
+---
+title: Fix an object store that was emptied or replaced
+sidebar_label: Object store was replaced
+description: Get your instance copying files and backups again after its object store was emptied, or its address reached another one.
+job: An owner whose bucket was emptied or replaced gets the instance copying files and backups to it again.
+kind: how-to
+---
+
+`marfa attention` shows **The object store is not the one the server keeps copies in**. The server keeps a small file named `.marfa-store` in the bucket, which marks the bucket as its own. That file is gone or belongs to another store, so either the bucket was emptied or its address now reaches another bucket. **Your files on the server's own disk are untouched.**
+
+`marfa blobs stores` and the health check give the same reason, and the health check shows backups as `failing`.
+
+## What the server stops doing
+
+Until the marker is back, the server copies no file to the bucket and deletes nothing for good:
+
+| The server | Meanwhile |
+| --- | --- |
+| Copies files to the bucket | No |
+| Deletes for good the files nothing names | No |
+| Takes backups | Yes, into the bucket as it stands |
+| Deletes old backups and their parts | No |
+| Drops the bucket's copy of a file | No. It answers `503 blob_store_unavailable`. |
+
+## Choose how to fix it
+
+Look in the bucket with the store's own tools, then do the first of these that fits:
+
+1. **The settings reach the wrong bucket.** [Correct the bucket's settings](/run/back-up-to-an-object-store#set-the-bucket).
+2. **The contents moved, or you have a copy of them.** Put everything back under the same prefix, `.marfa-store` included.
+3. **The contents are gone.** Restart the server. It takes the bucket as a new store and copies every file on its disk to it. **Backups that were in the bucket don't come back.**
+
+**Check the first two before you restart.** If a file was only in the bucket, the server has no copy to send, and the file is lost unless you get the bucket's contents back.
+
+## Check that it worked
+
+After you correct the settings or put the contents back, run the check now instead of waiting for the next one:
+
+```bash
+marfa housekeeping run blob-integrity
+marfa attention
+```
+
+The entry goes once the server finds its marker. Then take a backup with `marfa backups run`.
+
+The rules are in the contract's [instance](https://github.com/withmarfa/marfa/blob/main/conformance/spec/instance.md#instanceobject-store-unmarked) chapter.
