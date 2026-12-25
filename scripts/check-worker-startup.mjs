@@ -3,7 +3,8 @@
 //   node scripts/check-worker-startup.mjs [entry]
 //
 // Cloudflare refuses a Worker that takes more than one second of CPU time to start, and every module the entry imports
-// statically is parsed and run then. Time varies between runs, so this counts bytes. A dynamic `import()` is not counted.
+// statically is parsed and run then. Time varies between runs, so this counts bytes. A dynamic `import()` is not counted,
+// even one awaited at a module's top level, which does run at startup.
 import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { parseSync } from 'vite'
@@ -41,7 +42,7 @@ if (total <= budget) {
     .slice(0, 5)
     .map(([file, size]) => `${relative(dirname(entry), file)} (${megabytes(size)})`)
   console.log(
-    `::error::${summary} The largest are ${largest.join(', ')}. Load what grew with a dynamic import(), or do its work at build time, as src/lib/openapi.ts does.`,
+    `::error::${summary} The largest are ${largest.join(', ')}. Load what grew with a dynamic import() inside a function that a request calls, or do its work at build time, as src/lib/openapi.ts does.`,
   )
   process.exitCode = 1
 }
