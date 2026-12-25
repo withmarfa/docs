@@ -36,6 +36,7 @@ const EXPECTED: [query: string, pages: string[]][] = [
   ['hmac', ['/build/receive-webhooks']],
 
   ['oauth device flow', ['/build/connect-an-app']],
+  ['refresh token', ['/build/keep-an-app-signed-in']],
   ['marfa login', ['/reference/cli', '/run/sign-in-as-the-owner', '/run/troubleshooting/credentials-and-access']],
   ['create type scaffold', ['/reference/cli', '/build/define-a-type']],
   ['MARFA_API_KEY', ['/reference/cli', '/use/manage-keys']],

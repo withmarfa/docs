@@ -1,0 +1,53 @@
+---
+title: Ask the owner to approve an app again
+sidebar_label: Ask for approval again
+description: Check that the instance still signs apps in at the same address and still knows your app, so the approval page can return to it.
+job: A builder checks a stored registration before the app asks for approval again.
+kind: how-to
+---
+
+An approval can stop on one of Marfa's own pages and never return to your app. That happens in two cases:
+
+- **Marfa no longer knows the app.** It removes an app that nobody approved, after an idle hour by default.
+- **The owner changed the address** that the instance signs people in at.
+
+So make two checks before each approval that uses a stored `client_id`.
+
+## Read the sign-in address again
+
+Read the discovery document at `/.well-known/oauth-authorization-server` again. If its `issuer` changed, confirm the new address with the owner, then read the document there. If nothing answers at the old address, try again later, or ask the owner for the address.
+
+## Ask whether Marfa still knows the app
+
+Send a revocation that names no real token, which ends nothing. `401 invalid_client` means register again, and `200` means Marfa knows the app:
+
+```http title="Request"
+POST /oauth/revoke
+Content-Type: application/x-www-form-urlencoded
+
+token=none&client_id=<client_id>
+```
+
+**A web page without an approval can't read this answer,** so it registers again.
+
+## Make both checks in TypeScript
+
+`stored` holds what the app kept from its last sign-in, and `registration` is the body it registers with:
+
+```ts title="approve-again.ts"
+const server = await readAuthorizationServer(stored.server.issuer);
+const signIn = createSignIn({ server });
+
+let clientId = stored.clientId;
+if (!(await signIn.isRegistered(clientId))) {
+  ({ client_id: clientId } = await signIn.register(registration));
+}
+await saveRegistration({ server, clientId });
+```
+
+- **`readAuthorizationServer` throws `SignInMismatchError`** when the address changed, with the new `issuer`. It throws `SignInInterruptedError` when nothing answers.
+- **In a web page without an approval, `isRegistered` throws `SignInInterruptedError`.** Leave the check out there and call `register`.
+
+Then [send the owner to approve](/build/connect-an-app#send-the-owner-to-approve).
+
+The rules are in the [keys and sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md#keys-and-oauthrevoke-unknown-client) chapter of the contract.

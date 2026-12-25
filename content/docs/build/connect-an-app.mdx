@@ -1,13 +1,43 @@
 ---
 title: Connect an app with OAuth
 sidebar_label: Connect an app with OAuth
-description: Register an app, get the owner's approval by the code flow, keep its access token fresh, and ask again for more.
+description: Register an app, get the owner's approval by the code flow and exchange the code for tokens, with the TypeScript SDK or over HTTP.
 job: A builder signs an app in with the owner's approval, by the code flow.
 ---
 
 An app connects with **OAuth**: the owner approves it once in their browser, and the app receives an access token that begins `marfa_at_`. It goes in the same `Authorization` header as a key and reaches only what the owner approved. **No app ever needs the owner's password.** A script uses a [key](/use/manage-keys) instead, sent as [a request shows](/reference/api#send-a-request).
 
 The instance is its own authorization server. Its discovery document at `/.well-known/oauth-authorization-server` names the endpoints under `/oauth/`, and **every client is public**: it holds no secret and proves itself with PKCE. The [Swift SDK](/reference/swift-sdk/sign-in) and MCP clients take every step themselves.
+
+## Sign in from TypeScript
+
+The [TypeScript SDK](/reference/typescript-sdk-sign-in) makes the requests and checks the answers. Your app opens the approval page, catches the address the browser comes back to, and stores the tokens:
+
+```ts title="sign-in.ts"
+import { createSignIn, readAuthorizationServer } from "@withmarfa/client";
+
+const redirectUri = "com.example.frame:/callback";
+const scope = "core.file.image:read offline_access";
+
+const server = await readAuthorizationServer("https://marfa.example.com");
+const signIn = createSignIn({ server });
+const { client_id: clientId } = await signIn.register({
+  client_name: "Photo frame",
+  software_id: "com.example.frame",
+  application_type: "native",
+  redirect_uris: [redirectUri],
+  grant_types: ["authorization_code", "refresh_token"],
+  scope,
+});
+
+const request = await signIn.authorizationRequest({ clientId, redirectUri, scope });
+const url = await openInBrowser(request.url); // yours: resolves to the whole address the browser came back to
+const tokens = await signIn.exchange(request, { url });
+```
+
+**Store `server`, `clientId` and the tokens together.** `tokens.access_token` is the `credential` of [a client](/reference/typescript-sdk#create-a-client). If the exchange happens in another process or after a restart, store `request` too. Keep it secret, and delete it before you call `exchange`: a code sent twice ends the tokens it gave.
+
+The next sections give the choices each step has, and the requests to send from another language.
 
 ## Register the app
 
@@ -52,23 +82,13 @@ The redirect address decides the kind. A **web** client, the default, takes `htt
 
 ## Send the owner to approve
 
-Make a fresh verifier and `state` for every attempt, and keep both until the exchange. Marfa takes only the `S256` challenge. This runs in a browser and in Node 22 or later, with `instance` set to your instance's address:
+Make a fresh verifier and `state` for every attempt, and keep both until the exchange. The verifier is 43 to 128 random letters, digits, `-`, `.`, `_` or `~`. The challenge is the verifier's SHA-256 hash, in base64url with no padding. Marfa takes only this `S256` challenge. Put them in the address of the approval page, on your instance:
 
-```ts title="authorize.ts"
-const base64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
-
-const verifier = random();
-const state = random();
-const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-const authorizeUrl = `${instance}/oauth/authorize?` + new URLSearchParams({
-  response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "core.file.image:read offline_access",
-  code_challenge: challenge, code_challenge_method: "S256", state,
-});
+```http title="Request"
+GET /oauth/authorize?response_type=code&client_id=<client_id>&redirect_uri=com.example.frame%3A%2Fcallback&scope=core.file.image%3Aread%20offline_access&code_challenge=<challenge>&code_challenge_method=S256&state=<state>
 ```
 
-Open `authorizeUrl` in the owner's browser. The owner approves the app, as [Connect your agent](/connect-your-agent#approve-what-it-may-reach) shows. Access the app doesn't already hold, even read access, needs a sign-in from the last fifteen minutes. So does an approval that shares a vendor with the app, or a redirect address the owner hasn't approved for it, such as one the app's client ID metadata document added since. In those cases the page may ask the owner to confirm it's them. Marfa sends the browser to your redirect address with `code`, `state` and `iss`; a denial carries `error=access_denied` and no code. **Before you exchange the code, check there is no `error`, that `state` is the one you sent, and that `iss` is the `issuer` of the discovery document.**
+Open that address in the owner's browser. The owner approves the app, as [Connect your agent](/connect-your-agent#approve-what-it-may-reach) shows. Access the app doesn't already hold, even read access, needs a sign-in from the last fifteen minutes. So does an approval that shares a vendor with the app, or a redirect address the owner hasn't approved for it, such as one the app's client ID metadata document added since. In those cases the page may ask the owner to confirm it's them. Marfa sends the browser to your redirect address with `code`, `state` and `iss`; a denial carries `error=access_denied` and no code. **Before you exchange the code, check there is no `error`, that `state` is the one you sent, and that `iss` is the `issuer` of the discovery document.** The TypeScript SDK's `exchange` checks all three.
 
 ## Exchange the code for tokens
 
@@ -83,46 +103,7 @@ grant_type=authorization_code&code=<code>&redirect_uri=com.example.frame%3A%2Fca
 
 Marfa answers `200` with an `access_token` that lasts `expires_in` seconds (3600), a `refresh_token` if the app asked for `offline_access`, and `scope`, which **can be less than you asked for**. A code works once: sending it again answers `400 invalid_grant` and, while the code is unexpired, ends the tokens it gave.
 
-Before the access token expires, post `grant_type=refresh_token`, the `refresh_token` and the `client_id` to the same endpoint. **Each exchange ends the refresh token you sent.** So callers of one token share one refresh and save the new refresh token at once, and processes sharing a stored token lock around reading, refreshing and saving it.
-
-```ts title="refresh.ts"
-class SignInAgain extends Error {}
-let inFlight: Promise<string> | undefined;
-
-export function accessToken(): Promise<string> {
-  if (Date.now() < tokens.expires_at - 60_000) return Promise.resolve(tokens.access_token);
-  return (inFlight ??= refresh().finally(() => (inFlight = undefined)));
-}
-
-async function refresh(): Promise<string> {
-  const response = await fetch(`${instance}/oauth/token`, {
-    method: "POST",
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId }),
-  }).catch(() => undefined);
-  if (response?.status === 400 || response?.status === 401) {
-    const { error } = await response.json().catch(() => ({}));
-    if (error === "invalid_grant" || error === "invalid_client") throw new SignInAgain(error);
-  }
-  if (response?.status !== 200) throw new Error("No refusal from Marfa: keep the tokens and refresh again later");
-  const next = await response.json();
-  tokens = { access_token: next.access_token, refresh_token: next.refresh_token, expires_at: Date.now() + next.expires_in * 1000 };
-  await saveTokens(tokens);
-  return tokens.access_token;
-}
-```
-
-To disconnect, post the refresh token as `token`, with the `client_id`, to `POST /oauth/revoke` as a form: it ends the app's tokens and the owner's approval. The owner can also cut an app off ([See and revoke access](/use/see-and-revoke-access)).
-
-## When a refresh fails
-
-Two answers from Marfa mean signing in again:
-
-- **`400 invalid_grant`:** the refresh token was used, expired or revoked, or the owner must sign in again. Start the approval again.
-- **`401 invalid_client`:** no client has this `client_id`. Register again, then start the approval.
-
-**After no answer, a timeout or a `5xx`, keep the tokens and retry the same refresh token later.** If the first try went through, the retry is a replay: Marfa answers `400 invalid_grant` and ends that sign-in: every token in its chain ([`keys-and-oauth/refresh-replay-chain`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md#keys-and-oauthrefresh-replay-chain)). Only then start the approval again. The audit log records each replay as `auth.refresh.replayed`.
-
-An answer that isn't Marfa's, such as a proxy's `407`, a `429` or `403` from a service in front of Marfa, or a captive portal, is not a refusal from Marfa: keep the tokens and retry later.
+**The access token lasts an hour.** [Keep an app signed in](/build/keep-an-app-signed-in) says how to refresh it without ending the sign-in, what to do when a refresh fails, and how to disconnect. **Before a later approval with the same `client_id`,** make the checks in [Ask the owner to approve an app again](/build/ask-for-approval-again).
 
 ## Connect a tool with no browser
 
