@@ -39,7 +39,7 @@ export function citedAddressProblems({ cited, redirects, pages, routes }: Facts)
 
     if (!routes.has(address) && !pages.has(page) && moved === undefined) {
       problems.push(
-        `${entry}: a released Marfa program prints this address, but no page, route or redirect answers it. Bring the page back, or send the address to the page that replaced it with an entry in ${REDIRECTS_FILE}. Keep it in ${CITED_FILE} either way, because released programs keep printing it.`,
+        `${entry}: a released Marfa program prints this address, but no page, route or redirect answers it. If its page is not merged yet, merge the page first. If the page moved or was removed, add an entry in ${REDIRECTS_FILE} that sends the address to the page that replaced it, or to the nearest page that covers it. Keep it in ${CITED_FILE} either way, because released programs keep printing it.`,
       );
       continue;
     }
@@ -69,7 +69,11 @@ export function citedAddressProblems({ cited, redirects, pages, routes }: Facts)
     if (pages.has(from)) {
       problems.push(`${REDIRECTS_FILE}: ${from} is a page again, so its redirect would hide it. Remove the redirect; keep ${from} in ${CITED_FILE}.`);
     }
-    if (!pages.has(to)) {
+    if (to === '/') {
+      problems.push(
+        `${REDIRECTS_FILE}: ${from} goes to /, the landing page, but the redirect adds .md for a Markdown copy, and the landing page's copy is /index.md. Send it to the page that replaced ${from}, or to the nearest page that covers it.`,
+      );
+    } else if (!pages.has(to)) {
       problems.push(
         `${REDIRECTS_FILE}: ${from} goes to ${to}, which is not a page. Send it to the page that replaced ${from}, written as that page's address with no query or #heading.`,
       );

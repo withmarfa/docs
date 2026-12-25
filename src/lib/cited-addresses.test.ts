@@ -64,7 +64,7 @@ describe('the check on the addresses', () => {
 
   it('fires on an address with no page, no route and no redirect', () => {
     expect(problems({ cited: [...good.cited, '/get-started/files'] })).toEqual([
-      '/get-started/files: a released Marfa program prints this address, but no page, route or redirect answers it. Bring the page back, or send the address to the page that replaced it with an entry in src/lib/address-redirects.json. Keep it in src/lib/cited-addresses.json either way, because released programs keep printing it.',
+      '/get-started/files: a released Marfa program prints this address, but no page, route or redirect answers it. If its page is not merged yet, merge the page first. If the page moved or was removed, add an entry in src/lib/address-redirects.json that sends the address to the page that replaced it, or to the nearest page that covers it. Keep it in src/lib/cited-addresses.json either way, because released programs keep printing it.',
     ]);
   });
 
@@ -72,7 +72,7 @@ describe('the check on the addresses', () => {
     const renamed = new Map(good.pages);
     renamed.delete('/build/files');
     expect(problems({ pages: renamed })).toEqual([
-      '/build/files: a released Marfa program prints this address, but no page, route or redirect answers it. Bring the page back, or send the address to the page that replaced it with an entry in src/lib/address-redirects.json. Keep it in src/lib/cited-addresses.json either way, because released programs keep printing it.',
+      '/build/files: a released Marfa program prints this address, but no page, route or redirect answers it. If its page is not merged yet, merge the page first. If the page moved or was removed, add an entry in src/lib/address-redirects.json that sends the address to the page that replaced it, or to the nearest page that covers it. Keep it in src/lib/cited-addresses.json either way, because released programs keep printing it.',
     ]);
   });
 
@@ -82,6 +82,13 @@ describe('the check on the addresses', () => {
     ]);
     expect(problems({ redirects: { ...good.redirects, '/guides/settings': '/llms.txt' } })).toHaveLength(1);
     expect(problems({ redirects: { ...good.redirects, '/guides/settings': '/run/settings#start' } })).toHaveLength(1);
+  });
+
+  it('fires when a redirect goes to the landing page', () => {
+    const landing = new Map(good.pages).set('/', []);
+    expect(problems({ pages: landing, redirects: { ...good.redirects, '/guides/settings': '/' } })).toEqual([
+      'src/lib/address-redirects.json: /guides/settings goes to /, the landing page, but the redirect adds .md for a Markdown copy, and the landing page\'s copy is /index.md. Send it to the page that replaced /guides/settings, or to the nearest page that covers it.',
+    ]);
   });
 
   it('fires when the old address of a redirect is a page again', () => {
