@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createOpenAPI, type OpenAPIPageData, type OpenAPIPageProps_Spec } from 'fumadocs-openapi/server';
 import type { Plugin } from 'vite';
+import { buildApiMap } from './api-map.ts';
 
 // Imports nothing from `@/`, because `vite.config.ts` loads it outside Vite.
 
@@ -71,28 +72,36 @@ export async function buildApiReference(description: string): Promise<{ referenc
 
 const REFERENCE = 'virtual:api-reference';
 const PAYLOAD = 'virtual:api-reference/payload';
+const MAP = 'virtual:api-reference/map';
+
+const asModule = (value: unknown) => `export default /*#__PURE__*/ JSON.parse(${JSON.stringify(JSON.stringify(value))});`;
 
 // Builds the API reference in Node, because Cloudflare limits the CPU time a Worker's startup may use.
 export function apiReference(): Plugin {
   let file: string;
+  let areas: string;
   let built: { description: string; result: ReturnType<typeof buildApiReference> } | undefined;
 
   return {
     name: 'marfa-docs:api-reference',
     configResolved(config) {
       file = resolve(config.root, 'openapi.json');
+      areas = resolve(config.root, 'src/lib/api-map-areas.json');
     },
     resolveId(id) {
-      if (id === REFERENCE || id === PAYLOAD) return `\0${id}`;
+      if ([REFERENCE, PAYLOAD, MAP].includes(id)) return `\0${id}`;
     },
     async load(id) {
-      if (id !== `\0${REFERENCE}` && id !== `\0${PAYLOAD}`) return;
+      if (![REFERENCE, PAYLOAD, MAP].includes(id.slice(1))) return;
       this.addWatchFile(file);
       const description = readFileSync(file, 'utf8');
+      if (id === `\0${MAP}`) {
+        this.addWatchFile(areas);
+        return asModule(buildApiMap(JSON.parse(description), JSON.parse(readFileSync(areas, 'utf8'))));
+      }
       if (built?.description !== description) built = { description, result: buildApiReference(description) };
       const { reference, payload } = await built.result;
-      const json = JSON.stringify(id === `\0${PAYLOAD}` ? payload : reference);
-      return `export default /*#__PURE__*/ JSON.parse(${JSON.stringify(json)});`;
+      return asModule(id === `\0${PAYLOAD}` ? payload : reference);
     },
   };
 }
