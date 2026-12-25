@@ -128,7 +128,7 @@ describe('who is limited', () => {
 
   it.each([
     '/api/docs/topics',
-    '/files.md',
+    '/build/files.md',
     '/llms.txt',
     '/llms-full.txt',
     '/docs-map.md',
