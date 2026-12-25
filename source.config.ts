@@ -32,6 +32,7 @@ const llms = llmsCopy({
 export const docs = defineDocs({
   dir: 'content/docs',
   docs: {
+    async: true,
     schema: pageSchema.extend({
       identifier: z.string().optional(),
       headTitle: z.string().optional(),

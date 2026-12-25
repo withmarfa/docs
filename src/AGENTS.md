@@ -24,6 +24,7 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 - **Every answer for a page address carries `Vary: Accept`,** and one that prefers Markdown gets the page's Markdown copy.
 - `/robots.txt` is a route, not a file in `public/`, because the status page shares that folder. It allows every crawler, AI crawlers included.
 - The prerender filter in `vite.config.ts` drops `/version.json`, `/mcp` and `/api/`, because a prerendered Worker route answers from a frozen file.
+- **Keep the docs Worker's startup small,** because Cloudflare refuses a Worker that takes more than one second of CPU time to start. `src/lib/openapi.ts` makes the API reference's pages from `openapi.json` at build time, and `async: true` in `source.config.ts` loads each written page on demand. `scripts/check-worker-startup.mjs` fails CI when the modules the Worker imports statically exceed its byte budget. Load what grew on demand, or move its work to build time, before you raise the budget.
 - **`pnpm dev` can't show the static files or `run_worker_first`,** because it prerenders nothing. Check a change to either with `pnpm build` and `pnpm exec vite preview`, which runs the built Worker as it deploys.
 
 ## Analytics

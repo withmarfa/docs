@@ -1,10 +1,20 @@
-import { createOpenAPI } from 'fumadocs-openapi/server';
-import rawSpec from '../../openapi.json';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createOpenAPI, type OpenAPIPageData, type OpenAPIPageProps_Spec } from 'fumadocs-openapi/server';
+import type { Plugin } from 'vite';
 
-type TagLike = { name: string; description?: string };
+// Imports nothing from `@/`, because `vite.config.ts` loads it outside Vite.
+
 type SpecLike = {
-  tags?: TagLike[];
+  tags?: { name: string; description?: string; 'x-operation-order'?: string[] }[];
   paths?: Record<string, Record<string, { tags?: string[] }>>;
+};
+
+export type ApiPageData = Omit<OpenAPIPageData, 'getOpenAPIPageProps' | 'getSchema'>;
+export type ApiPageProps = OpenAPIPageProps_Spec;
+export type ApiReference = {
+  pages: { type: 'page'; path: string; data: ApiPageData; props: Omit<ApiPageProps, 'payload'> }[];
+  tags: { name: string; order: string[] }[];
 };
 
 const HTTP_METHODS = new Set([
@@ -19,8 +29,7 @@ const HTTP_METHODS = new Set([
 ]);
 
 // `groupBy: 'tag'` builds a folder per declared tag, so an operation with an undeclared tag would silently get no page. This supplies the name only.
-function withUsedTagsDeclared<T>(spec: T): T {
-  const doc = spec as SpecLike;
+function withUsedTagsDeclared(doc: SpecLike): SpecLike {
   const declared = new Set((doc.tags ?? []).map((tag) => tag.name));
   const missing: string[] = [];
 
@@ -35,17 +44,55 @@ function withUsedTagsDeclared<T>(spec: T): T {
     }
   }
 
-  if (missing.length === 0) return spec;
-  return {
-    ...doc,
-    tags: [...(doc.tags ?? []), ...missing.map((name) => ({ name }))],
-  } as T;
+  if (missing.length === 0) return doc;
+  return { ...doc, tags: [...(doc.tags ?? []), ...missing.map((name) => ({ name }))] };
 }
 
-// The spec is bundled, not read from disk, so it renders on the Worker without filesystem access.
-const spec = withUsedTagsDeclared(rawSpec);
+export async function buildApiReference(description: string): Promise<{ reference: ApiReference; payload: ApiPageProps['payload'] }> {
+  const spec = withUsedTagsDeclared(JSON.parse(description));
+  const { files } = await createOpenAPI({ input: { 'marfa.json': spec as never } }).staticSource({
+    baseDir: 'reference/api',
+    groupBy: 'tag',
+  });
 
-export const openapi = createOpenAPI({
-  input: { 'marfa.json': spec as never },
-});
+  let shared: ApiPageProps['payload'] | undefined;
+  const pages = files.flatMap((file) => {
+    if (file.type !== 'page') return [];
+    const { getOpenAPIPageProps, getSchema: _, ...data } = file.data;
+    const { payload, ...props } = getOpenAPIPageProps();
+    shared = payload;
+    return [{ ...file, data, props }];
+  });
+  if (!shared) throw new Error('openapi.json describes no operation, so the API reference would have no page.');
 
+  const tags = (spec.tags ?? []).map((tag) => ({ name: tag.name, order: tag['x-operation-order'] ?? [] }));
+  return { reference: { pages, tags }, payload: shared };
+}
+
+const REFERENCE = 'virtual:api-reference';
+const PAYLOAD = 'virtual:api-reference/payload';
+
+// Builds the API reference in Node, because Cloudflare limits the CPU time a Worker's startup may use.
+export function apiReference(): Plugin {
+  let file: string;
+  let built: { description: string; result: ReturnType<typeof buildApiReference> } | undefined;
+
+  return {
+    name: 'marfa-docs:api-reference',
+    configResolved(config) {
+      file = resolve(config.root, 'openapi.json');
+    },
+    resolveId(id) {
+      if (id === REFERENCE || id === PAYLOAD) return `\0${id}`;
+    },
+    async load(id) {
+      if (id !== `\0${REFERENCE}` && id !== `\0${PAYLOAD}`) return;
+      this.addWatchFile(file);
+      const description = readFileSync(file, 'utf8');
+      if (built?.description !== description) built = { description, result: buildApiReference(description) };
+      const { reference, payload } = await built.result;
+      const json = JSON.stringify(id === `\0${PAYLOAD}` ? payload : reference);
+      return `export default /*#__PURE__*/ JSON.parse(${JSON.stringify(json)});`;
+    },
+  };
+}

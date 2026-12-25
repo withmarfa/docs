@@ -1,34 +1,44 @@
-import { loader } from 'fumadocs-core/source';
+import { loader, type MetaData, type Source } from 'fumadocs-core/source';
 import { docs } from 'collections/server';
 import { lucideIconsPlugin } from 'fumadocs-core/source/lucide-icons';
+import { openapiPlugin } from 'fumadocs-openapi/server';
+import reference from 'virtual:api-reference';
+import { tagSlug } from './api-map';
+import type { ApiPageData, ApiPageProps } from './openapi';
 import { docsRoute } from './shared';
-import { openapi } from './openapi';
-import rawSpec from '../../openapi.json';
 import { createSourceHelpers, sidebarLabelPlugin } from '@withmarfa/docs-kit/server';
 import { unlinkMissingPages } from './changelog';
+
+type OperationPageData = ApiPageData & { getOpenAPIPageProps: () => Promise<ApiPageProps> };
+
+const operations: Source<{ pageData: OperationPageData; metaData: MetaData }> = {
+  files: reference.pages.map(({ props, ...page }) => ({
+    ...page,
+    data: {
+      ...page.data,
+      // Imported when a page is rendered, because the Worker's startup parses every static import.
+      getOpenAPIPageProps: async () => ({ payload: (await import('virtual:api-reference/payload')).default, ...props }),
+    },
+  })),
+};
 
 export const source = loader(
   {
     docs: docs.toFumadocsSource(),
-    openapi: await openapi.staticSource({ baseDir: 'reference/api', groupBy: 'tag' }),
+    openapi: operations,
   },
   {
     baseUrl: docsRoute,
-    plugins: [openapi.loaderPlugin(), lucideIconsPlugin(), sidebarLabelPlugin()],
+    // `createOpenAPI().loaderPlugin()` is the same plugin, but brings the package's document code into the Worker's startup.
+    plugins: [openapiPlugin(), lucideIconsPlugin(), sidebarLabelPlugin()],
   },
-);
-
-const operationTags = new Map(
-  Object.values(rawSpec.paths as Record<string, Record<string, { operationId?: string; tags?: string[] }>>).flatMap(
-    (item) => Object.values(item).flatMap((op) => (op.operationId && op.tags?.[0] ? [[op.operationId, op.tags[0]] as const] : [])),
-  ),
 );
 
 // An operation page has no frontmatter to hold `headTitle`, and operations under different tags may share a summary, so the title adds the tag.
 export function operationHeadTitle(page: (typeof source)['$inferPage']): string | undefined {
   if (page.type !== 'openapi') return undefined;
   const title = page.data.title ?? '';
-  const tag = operationTags.get(page.slugs.at(-1) ?? '');
+  const tag = reference.tags.find(({ name }) => tagSlug(name) === page.slugs.at(-2))?.name;
   const shared = source.getPages().some((other) => other.url !== page.url && other.data.title === title);
   return shared && tag ? `${title} (${tag})` : undefined;
 }

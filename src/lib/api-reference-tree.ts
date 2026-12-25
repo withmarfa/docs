@@ -8,18 +8,16 @@ import {
 } from 'react';
 import { ApiMethod, parseApiMethod } from '@/components/api-method';
 import { tagSlug } from './api-map';
-import spec from '../../openapi.json';
+import reference from 'virtual:api-reference';
 
 // The Reference tab folder's title from `meta.json`, lowercased; the API's tag folders are its only folders.
 const REFERENCE_TITLE = 'reference';
 
 // Folders match tags by the slug fumadocs-openapi makes from the tag name, not the display name the loader derives ("Api keys" for "API keys").
-type Tag = { name: string; 'x-operation-order'?: string[] };
-
 const TAGS = new Map(
-  (spec.tags as Tag[]).map((tag, index) => [
-    tagSlug(tag.name),
-    { name: tag.name, index, order: new Map((tag['x-operation-order'] ?? []).map((id, position) => [id, position])) },
+  reference.tags.map(({ name, order }, index) => [
+    tagSlug(name),
+    { name, index, order: new Map(order.map((id, position) => [id, position])) },
   ]),
 );
 
