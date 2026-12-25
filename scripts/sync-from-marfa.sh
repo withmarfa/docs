@@ -9,6 +9,7 @@
 #                 permissions.md, event-types.md, contract-index.json
 #   src/generated/catalog/    the Catalog tab's files (replaced whole)
 #   src/generated/connectors/ relinked by `sync-from-plugins.sh --relink` when the list is held
+#   src/lib/cited-addresses.json  adds the docs addresses the shipped Rust under core/ prints; never removes one
 #
 # Everything is checked before anything is written, and the spec is copied into
 # place only once it has parsed.
@@ -20,6 +21,7 @@ DOCS_ROOT="$(dirname "$SCRIPT_DIR")"
 MARFA_ROOT="${MARFA_ROOT:-$DOCS_ROOT/../marfa}"
 SPEC="$DOCS_ROOT/openapi.json"
 GENERATED="$DOCS_ROOT/src/generated"
+CITED_FILE="$DOCS_ROOT/src/lib/cited-addresses.json"
 
 if [ ! -d "$MARFA_ROOT" ]; then
   echo "Monorepo not found at $MARFA_ROOT. Set MARFA_ROOT to its path." >&2
@@ -63,7 +65,8 @@ PERMISSIONS="$(mktemp "${TMPDIR:-/tmp}/marfa-permissions.XXXXXX")"
 EVENT_TYPES="$(mktemp "${TMPDIR:-/tmp}/marfa-event-types.XXXXXX")"
 INDEX="$(mktemp "${TMPDIR:-/tmp}/marfa-contract-index.XXXXXX")"
 CATALOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/marfa-catalog.XXXXXX")"
-cleanup() { rm -rf "$CANDIDATE" "$OVERVIEW" "$COMMANDS_DIR" "$COMMAND_TREE" "$ERRORS" "$HOUSEKEEPING" "$SETTINGS" "$STORED_SETTINGS" "$PERMISSIONS" "$EVENT_TYPES" "$INDEX" "$CATALOG_DIR"; }
+CITED="$(mktemp "${TMPDIR:-/tmp}/marfa-cited.XXXXXX")"
+cleanup() { rm -rf "$CANDIDATE" "$OVERVIEW" "$COMMANDS_DIR" "$COMMAND_TREE" "$ERRORS" "$HOUSEKEEPING" "$SETTINGS" "$STORED_SETTINGS" "$PERMISSIONS" "$EVENT_TYPES" "$INDEX" "$CATALOG_DIR" "$CITED"; }
 trap cleanup EXIT
 
 # Headings move down one level: the overview page includes this under its own level-2 heading.
@@ -1092,6 +1095,57 @@ then
 fi
 chmod 755 "$CATALOG_DIR"
 
+# A released program keeps printing what it printed, so the list of addresses only grows. Test
+# files, an inline test module and a plain `//` comment ship nothing, so they are not read, and
+# a template such as `https://docs.marfa.so/{page}` is not an address.
+if ! python3 - "$MARFA_ROOT" "$CITED_FILE" "$CITED" <<'PY'
+import json, re, subprocess, sys
+
+root, list_path, out_path = sys.argv[1:4]
+TEST_FILE = re.compile(r"(^|/)(tests|benches|examples)/|(^|/)(tests?|[^/]*_tests?|test_[^/]*)\.rs$")
+TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*(#\[[^\]]*\]\s*)*(pub(\([^)]*\))?\s+)?mod\s")
+PLAIN_COMMENT = re.compile(r"^[ \t]*//(?![/!]).*$", re.MULTILINE)
+ADDRESS = re.compile(r"https://docs\.marfa\.so(/[A-Za-z0-9_~./-]*)?(#[A-Za-z0-9_-]+)?([{<$*%])?")
+
+
+def refuse(reason):
+    sys.exit(f"{reason} Nothing has changed.")
+
+
+try:
+    held = json.load(open(list_path, encoding="utf-8"))
+except (OSError, ValueError):
+    held = None
+if not isinstance(held, list) or not all(isinstance(entry, str) and entry.startswith("/") for entry in held):
+    refuse(f"{list_path} is missing or is not a JSON list of paths.")
+
+listed = subprocess.run(["git", "-C", root, "ls-files", "-z", "--", "core/*.rs"], capture_output=True)
+files = [name for name in listed.stdout.decode().split("\0") if name and not TEST_FILE.search(name)]
+if listed.returncode or not files:
+    refuse(f"{root} has no Rust source under core/.")
+
+found = set()
+for name in files:
+    try:
+        text = open(f"{root}/{name}", encoding="utf-8", errors="replace").read()
+    except OSError as error:
+        refuse(f"{root}/{name} cannot be read ({error.strerror}).")
+    cut = TEST_MODULE.search(text)
+    text = PLAIN_COMMENT.sub("", text[: cut.start()] if cut else text)
+    for match in ADDRESS.finditer(text):
+        path, heading, template = match.groups()
+        path = (path or "").rstrip("./")
+        if path and not template:
+            found.add(path + (heading or ""))
+
+with open(out_path, "w", encoding="utf-8") as out:
+    json.dump(sorted(set(held) | found), out, indent=2)
+    out.write("\n")
+PY
+then
+  exit 1
+fi
+
 cp "$MARFA_ROOT/openapi.json" "$CANDIDATE"
 mv "$CANDIDATE" "$SPEC"
 
@@ -1109,6 +1163,7 @@ mv "$EVENT_TYPES" "$GENERATED/event-types.md"
 mv "$INDEX" "$GENERATED/contract-index.json"
 rm -rf "$GENERATED/catalog"
 mv "$CATALOG_DIR" "$GENERATED/catalog"
+mv "$CITED" "$CITED_FILE"
 trap - EXIT
 cp "$MARFA_ROOT/GLOSSARY.md" "$GENERATED/GLOSSARY.md"
 printf '{"version":"%s"}\n' "$RELEASE" > "$GENERATED/marfa-release.json"
@@ -1134,4 +1189,4 @@ if [ -s "$GENERATED/connectors/connectors.json" ]; then
   bash "$SCRIPT_DIR/sync-from-plugins.sh" --relink > /dev/null
 fi
 
-echo "openapi.json, the API overview, GLOSSARY.md, the CLI's global options and exit codes in src/generated/cli, its command tree, the error codes, the housekeeping jobs, the start-only and stored settings, the permission and event type catalogues, the Catalog in src/generated/catalog, the contract index, the release ($RELEASE), its CLI download and its server image commands synced from $MARFA_ROOT"
+echo "openapi.json, the API overview, GLOSSARY.md, the CLI's global options and exit codes in src/generated/cli, its command tree, the error codes, the housekeeping jobs, the start-only and stored settings, the permission and event type catalogues, the Catalog in src/generated/catalog, the contract index, the docs addresses its programs print, the release ($RELEASE), its CLI download and its server image commands synced from $MARFA_ROOT"

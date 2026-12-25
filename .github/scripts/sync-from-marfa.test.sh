@@ -562,6 +562,34 @@ Intro.
 | record | item |
 EOF
 
+# What the good fixture's Rust prints: the addresses a person is told to open, in documentation
+# comments and in strings, and what is not one.
+slurp shipped_rust <<'EOF'
+//! Help ends with https://docs.marfa.so/build/files for the file rules.
+/// Read https://docs.marfa.so/reference/cli#global-options.
+const HINT: &str = "Read https://docs.marfa.so/llms.txt";
+const AGAIN: &str = "https://docs.marfa.so/llms.txt, or https://docs.marfa.so/run/settings/";
+const QUERY: &str = "https://docs.marfa.so/api/docs/search?q=files";
+// A plain comment prints nothing: https://docs.marfa.so/in/a/comment
+const ROOT: &str = "https://docs.marfa.so";
+const ROOT_SLASH: &str = "https://docs.marfa.so/";
+const TEMPLATE: &str = "https://docs.marfa.so/{page}";
+const FORMATTED: &str = "https://docs.marfa.so/run/{}";
+const PRINTF: &str = "https://docs.marfa.so/%s";
+const OTHER_HOST: &str = "https://docs.marfa.so.example.com/not/ours";
+#[cfg(test)]
+use std::fmt;
+const AFTER_A_TEST_USE: &str = "https://docs.marfa.so/after/a/test/use";
+
+#[cfg(test)]
+#[allow(dead_code)]
+mod tests {
+    const TEST_ONLY: &str = "https://docs.marfa.so/only/in/tests";
+}
+
+const AFTER_THE_TESTS: &str = "https://docs.marfa.so/after/the/tests";
+EOF
+
 # fixture <name> <spec file>: <name>/docs holds the script and stale copies of everything it writes
 # (a refusal must leave them as they were); <name>/marfa is a monorepo checkout at release v1.2.3.
 fixture() {
@@ -586,6 +614,8 @@ fixture() {
   mkdir -p "${dir}/docs/src/generated/catalog"
   printf 'stale core.note\n' > "${dir}/docs/src/generated/catalog/core.note.md"
   printf 'stale old type\n' > "${dir}/docs/src/generated/catalog/core.old.md"
+  mkdir -p "${dir}/docs/src/lib"
+  printf '[\n  "/run/upgrade",\n  "/old/printed",\n  "/run/settings"\n]\n' > "${dir}/docs/src/lib/cited-addresses.json"
 
   cp "$2" "${dir}/marfa/openapi.json"
   printf '%s\n' "${glossary}" > "${dir}/marfa/GLOSSARY.md"
@@ -603,6 +633,14 @@ fixture() {
   printf '%s\n' "${housekeeping_chapter}" > "${dir}/marfa/conformance/spec/housekeeping.md"
   printf '%s\n' "${standard}" > "${dir}/marfa/conformance/spec/README.md"
   : > "${dir}/marfa/pnpm-workspace.yaml"
+  mkdir -p "${dir}/marfa/core/marfa-cli/src" "${dir}/marfa/core/marfa-cli/tests" "${dir}/marfa/core/marfa-server/src" "${dir}/marfa/tools"
+  printf '%s\n' "${shipped_rust}" > "${dir}/marfa/core/marfa-cli/src/docs.rs"
+  printf '%s\n' '//! See https://docs.marfa.so/in/a/test/directory' > "${dir}/marfa/core/marfa-cli/tests/docs.rs"
+  printf '%s\n' '//! See https://docs.marfa.so/in/tests/rs' > "${dir}/marfa/core/marfa-server/src/tests.rs"
+  printf '%s\n' '//! See https://docs.marfa.so/in/a/test/file' > "${dir}/marfa/core/marfa-server/src/handlers_test.rs"
+  printf '%s\n' '//! See https://docs.marfa.so/in/a/test/helper' > "${dir}/marfa/core/marfa-server/src/test_support.rs"
+  printf '%s\n' 'See https://docs.marfa.so/in/a/text/file' > "${dir}/marfa/core/marfa-cli/NOTES.txt"
+  printf '%s\n' '//! See https://docs.marfa.so/outside/core' > "${dir}/marfa/tools/helper.rs"
   git -C "${dir}/marfa" init -q
   git -C "${dir}/marfa" add -A
   git -C "${dir}/marfa" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m fixture
@@ -735,7 +773,7 @@ sync good
 echo "a good description"
 check "the script succeeds" 0 "${status}"
 check "it names what it synced and the release" \
-  "openapi.json, the API overview, GLOSSARY.md, the CLI's global options and exit codes in src/generated/cli, its command tree, the error codes, the housekeeping jobs, the start-only and stored settings, the permission and event type catalogues, the Catalog in src/generated/catalog, the contract index, the release (v1.2.3), its CLI download and its server image commands synced from ${work}/good/marfa" "${out}"
+  "openapi.json, the API overview, GLOSSARY.md, the CLI's global options and exit codes in src/generated/cli, its command tree, the error codes, the housekeeping jobs, the start-only and stored settings, the permission and event type catalogues, the Catalog in src/generated/catalog, the contract index, the docs addresses its programs print, the release (v1.2.3), its CLI download and its server image commands synced from ${work}/good/marfa" "${out}"
 check "the overview is the description with each heading one level lower" \
   "${expected}" "$(cat "${work}/good/docs/src/generated/api-overview.md")"
 check "the overview ends with one newline" "" "$(tail -c 1 "${work}/good/docs/src/generated/api-overview.md" | tr -d '\n')"
@@ -821,6 +859,90 @@ for file in "${catalog_dir}"/*.md; do
 done
 
 # The split must not depend on the folder existing or on the reference's line endings.
+# refused <fixture> <label> <message>: the caller has spoiled the fixture. @marfa@ and @docs@ stand
+# for its two checkouts.
+refused() {
+  local before; before="$(everything "$1")"
+  sync "$1"
+  local message="${3//@marfa@/${work}/${1}/marfa}"
+  message="${message//@docs@/${work}/${1}/docs}"
+  check "${2}: exits 1" 1 "${status}"
+  check "${2}: says so in one line" "${message}" "${out}"
+  check "${2}: shows no traceback" 0 "$(printf '%s' "${out}" | grep -c 'Traceback\|File "' || true)"
+  check "${2}: changes nothing" "${before}" "$(everything "$1")"
+}
+
+echo "the docs addresses that shipped Rust prints"
+printed="${work}/good/docs/src/lib/cited-addresses.json"
+check "each address is added once, in order, and what the list held stays, shipped or not" \
+'[
+  "/after/a/test/use",
+  "/api/docs/search",
+  "/build/files",
+  "/llms.txt",
+  "/old/printed",
+  "/reference/cli#global-options",
+  "/run/settings",
+  "/run/upgrade"
+]' "$(cat "${printed}")"
+check "the list ends with one newline" "" "$(tail -c 1 "${printed}" | tr -d '\n')"
+cp "${printed}" "${work}/printed-first.json"
+sync good
+check "a second sync adds nothing" "$(cat "${work}/printed-first.json")" "$(cat "${printed}")"
+
+fixture printed "${work}/good.json"
+sync printed
+printf '%s\n' '//! Help ends with https://docs.marfa.so/run/install#steps.' > "${work}/printed/marfa/core/marfa-cli/src/more.rs"
+printf '%s\n' '// Nothing is printed here any longer.' > "${work}/printed/marfa/core/marfa-cli/src/docs.rs"
+git -C "${work}/printed/marfa" add -A
+git -C "${work}/printed/marfa" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m more
+printf '%s\n' '//! Help ends with https://docs.marfa.so/in/an/untracked/file.' > "${work}/printed/marfa/core/marfa-cli/src/untracked.rs"
+sync printed
+check "a later sync succeeds" 0 "${status}"
+check "it adds what a commit prints, and keeps what no source prints now" \
+'[
+  "/after/a/test/use",
+  "/api/docs/search",
+  "/build/files",
+  "/llms.txt",
+  "/old/printed",
+  "/reference/cli#global-options",
+  "/run/install#steps",
+  "/run/settings",
+  "/run/upgrade"
+]' "$(cat "${work}/printed/docs/src/lib/cited-addresses.json")"
+check "a file the checkout does not track is not read" 0 "$(grep -c 'untracked' "${work}/printed/docs/src/lib/cited-addresses.json" || true)"
+
+echo "a list or a checkout the script refuses for the addresses"
+list_message='@docs@/src/lib/cited-addresses.json is missing or is not a JSON list of paths. Nothing has changed.'
+l=0
+refuse_list() { # refuse_list <label> <list text, or "absent">
+  l=$((l+1))
+  local name="list-${l}"
+  fixture "${name}" "${work}/good.json"
+  if [ "$2" = absent ]; then rm "${work}/${name}/docs/src/lib/cited-addresses.json"
+  else printf '%s' "$2" > "${work}/${name}/docs/src/lib/cited-addresses.json"; fi
+  refused "${name}" "$1" "${list_message}"
+}
+refuse_list "no list" absent
+refuse_list "an empty list file" ''
+refuse_list "a list that is not JSON" '["/run/settings",'
+refuse_list "an object for the list" '{"/run/settings": true}'
+refuse_list "a string for the list" '"/run/settings"'
+refuse_list "an entry that is not text" '["/run/settings", 1]'
+refuse_list "an entry that is not a path" '["run/settings"]'
+
+fixture no-rust "${work}/good.json"
+git -C "${work}/no-rust/marfa" ls-files -z -- 'core/*.rs' | xargs -0 git -C "${work}/no-rust/marfa" rm -q -f --
+refused no-rust "no Rust source" "@marfa@ has no Rust source under core/. Nothing has changed."
+fixture only-tests "${work}/good.json"
+rm "${work}/only-tests/marfa/core/marfa-cli/src/docs.rs"
+git -C "${work}/only-tests/marfa" rm -q --cached core/marfa-cli/src/docs.rs tools/helper.rs
+refused only-tests "Rust source that is all tests" "@marfa@ has no Rust source under core/. Nothing has changed."
+fixture unreadable "${work}/good.json"
+rm "${work}/unreadable/marfa/core/marfa-cli/src/docs.rs"
+refused unreadable "a tracked Rust file that is gone" "@marfa@/core/marfa-cli/src/docs.rs cannot be read (No such file or directory). Nothing has changed."
+
 echo "a command reference in other conditions"
 fixture first "${work}/good.json"
 rm -r "${work}/first/docs/src/generated/cli"
