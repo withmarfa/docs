@@ -63,6 +63,12 @@ describe('the refusal', () => {
     expect(keys).toHaveLength(2);
   });
 
+  // Trimming with a regex such as `/\/+$/` takes time that grows with the square of the run.
+  it('reads a long run of slashes in linear time', { timeout: 2000 }, async () => {
+    const res = await rateLimit({})(request(`/${'/'.repeat(100_000)}x`), app);
+    expect(res.status).toBe(200);
+  });
+
   it('answers the site search box over its limit with the same JSON 429, which its dialog shows as no results', async () => {
     const { limiter } = fakeLimiter(0);
     const res = await createWorkerHandler({ app, limiters: { siteSearch: limiter } })(request('/api/search?query=files'));
@@ -128,7 +134,7 @@ describe('who is limited', () => {
 
   it.each([
     '/api/docs/topics',
-    '/files.md',
+    '/build/files.md',
     '/llms.txt',
     '/llms-full.txt',
     '/docs-map.md',

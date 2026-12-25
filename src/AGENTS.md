@@ -18,7 +18,7 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 ## Worker entry
 
 - **A new request-level behavior is a stage** in `src/lib/worker.ts`, with a case in `src/lib/worker.test.ts`. One that every docs site needs is a stage in the kit. A stage with its own logic sits in its own module and takes what it needs from `createWorkerHandler`'s options, so a test can run it with fakes.
-- **The order matters:** counting, rate limit, search warm-up, trailing slash, Markdown negotiation, static files. Counting is outermost so that it sees the final response.
+- **The order matters:** counting, rate limit, printed-address redirect, search warm-up, trailing slash, Markdown negotiation, static files. Counting is outermost so that it sees the final response.
 - **`run_worker_first` in `wrangler.jsonc` must cover page addresses.** Prerendered pages are static files, and a static file otherwise answers before the Worker reads the `Accept` header.
 - **One address per page, without a trailing slash.** `html_handling: "drop-trailing-slash"` and the kit's `trailingSlash` stage keep it so. Never write an internal link with a trailing slash.
 - **Every answer for a page address carries `Vary: Accept`,** and one that prefers Markdown gets the page's Markdown copy.
@@ -26,6 +26,12 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 - The prerender filter in `vite.config.ts` drops `/version.json`, `/mcp` and `/api/`, because a prerendered Worker route answers from a frozen file.
 - **Keep the docs Worker's startup small,** because Cloudflare refuses a Worker that takes more than one second of CPU time to start. `src/lib/openapi.ts` makes the API reference's pages from `openapi.json` at build time, and `async: true` in `source.config.ts` loads each written page on demand. `scripts/check-worker-startup.mjs` fails CI when the modules the Worker imports statically exceed its byte budget. Load what grew on demand, or move its work to build time, before you raise the budget.
 - **`pnpm dev` can't show the static files or `run_worker_first`,** because it prerenders nothing. Check a change to either with `pnpm build` and `pnpm exec vite preview`, which runs the built Worker as it deploys.
+
+## Printed addresses
+
+- **`src/lib/cited-addresses.json` lists the docs addresses that released Marfa programs print.** A released program keeps printing what it printed, so the list only grows. `scripts/sync-from-marfa.sh` adds what the Rust under `core/` names at the latest release tag, such as in the command line's help and errors, when a page has that address. It can't tell a printed address from one in a comment, which does no harm, and it says which addresses no page has. An address that another WithMarfa program prints, such as the website, is listed by hand, only when shipped code or configuration prints it, not a comment. The list is for what a running program prints, so the addresses in a plugin's skills and README files are not in it: when a page moves, change those links there.
+- **`src/lib/address-redirects.json` sends a listed address whose page is gone to the page that replaced it.** `addressRedirects` in `src/lib/address-redirects.ts` is the Worker stage that answers it with a `301`, in one hop, and keeps the query. A `.md` copy of the old address goes to the `.md` copy of the new one. Only a listed address gets an entry: the other pages get no redirect (`content/AGENTS.md`).
+- **`cited-addresses.test.ts` fails, and says what to do,** when a listed address has no page, route or redirect, a redirect's target isn't a page or is the landing page, a redirect's old address is a page again, or a listed `#heading` is missing from the page. Change a heading's id with `[#id]`, so a printed link to it survives.
 
 ## Analytics
 

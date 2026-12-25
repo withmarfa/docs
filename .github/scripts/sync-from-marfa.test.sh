@@ -562,6 +562,35 @@ Intro.
 | record | item |
 EOF
 
+# What the good fixture's Rust names. The fixture's site has a page for four of the addresses.
+slurp shipped_rust <<'EOF'
+//! Help ends with https://docs.marfa.so/build/files for the file rules.
+#[cfg(test)]
+mod scripted;
+const HINT: &str = "Read https://docs.marfa.so/quickstart, or https://docs.marfa.so/run/settings/.";
+const HEADING: &str = "https://docs.marfa.so/reference/cli#global-options";
+const ROOT: &str = "https://docs.marfa.so/";
+const TEMPLATE: &str = "https://docs.marfa.so/{page}, https://docs.marfa.so/run/settings{page}, https://docs.marfa.so/run/<page>";
+const OTHER_HOST: &str = "https://docs.marfa.so.example.com/run/install";
+const MOVED: &str = "https://docs.marfa.so/run/moved";
+
+#[cfg(test)]
+#[allow(dead_code)]
+mod tests {
+    const MADE_UP: &str = "https://docs.marfa.so/made/up";
+}
+EOF
+slurp printed_first <<'EOF'
+[
+  "/build/files",
+  "/old/printed",
+  "/quickstart",
+  "/reference/cli#global-options",
+  "/run/settings",
+  "/run/upgrade"
+]
+EOF
+
 # fixture <name> <spec file>: <name>/docs holds the script and stale copies of everything it writes
 # (a refusal must leave them as they were); <name>/marfa is a monorepo checkout at release v1.2.3.
 fixture() {
@@ -586,6 +615,10 @@ fixture() {
   mkdir -p "${dir}/docs/src/generated/catalog"
   printf 'stale core.note\n' > "${dir}/docs/src/generated/catalog/core.note.md"
   printf 'stale old type\n' > "${dir}/docs/src/generated/catalog/core.old.md"
+  mkdir -p "${dir}/docs/src/lib"
+  printf '[\n  "/run/upgrade",\n  "/old/printed",\n  "/run/settings"\n]\n' > "${dir}/docs/src/lib/cited-addresses.json"
+  mkdir -p "${dir}/docs/content/docs/(home)" "${dir}/docs/content/docs/build/files" "${dir}/docs/content/docs/run" "${dir}/docs/content/docs/reference"
+  touch "${dir}/docs/content/docs/"{"(home)/quickstart",build/files/index,run/settings,run/install,reference/cli}.mdx
 
   cp "$2" "${dir}/marfa/openapi.json"
   printf '%s\n' "${glossary}" > "${dir}/marfa/GLOSSARY.md"
@@ -603,6 +636,9 @@ fixture() {
   printf '%s\n' "${housekeeping_chapter}" > "${dir}/marfa/conformance/spec/housekeeping.md"
   printf '%s\n' "${standard}" > "${dir}/marfa/conformance/spec/README.md"
   : > "${dir}/marfa/pnpm-workspace.yaml"
+  mkdir -p "${dir}/marfa/core/marfa-cli/src" "${dir}/marfa/core/marfa-cli/tests"
+  printf '%s\n' "${shipped_rust}" > "${dir}/marfa/core/marfa-cli/src/docs.rs"
+  printf '%s\n' '//! https://docs.marfa.so/run/install' > "${dir}/marfa/core/marfa-cli/tests/docs.rs"
   git -C "${dir}/marfa" init -q
   git -C "${dir}/marfa" add -A
   git -C "${dir}/marfa" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m fixture
@@ -734,8 +770,9 @@ fixture good "${work}/good.json"
 sync good
 echo "a good description"
 check "the script succeeds" 0 "${status}"
-check "it names what it synced and the release" \
-  "openapi.json, the API overview, GLOSSARY.md, the CLI's global options and exit codes in src/generated/cli, its command tree, the error codes, the housekeeping jobs, the start-only and stored settings, the permission and event type catalogues, the Catalog in src/generated/catalog, the contract index, the release (v1.2.3), its CLI download and its server image commands synced from ${work}/good/marfa" "${out}"
+check "it says which address no page has, then names what it synced and the release" \
+  "No page has https://docs.marfa.so/run/moved, which core/marfa-cli/src/docs.rs names at v1.2.3. If a program prints it, add it to src/lib/cited-addresses.json.
+openapi.json, the API overview, GLOSSARY.md, the CLI's global options and exit codes in src/generated/cli, its command tree, the error codes, the housekeeping jobs, the start-only and stored settings, the permission and event type catalogues, the Catalog in src/generated/catalog, the contract index, the docs addresses its programs print, the release (v1.2.3), its CLI download and its server image commands synced from ${work}/good/marfa" "${out}"
 check "the overview is the description with each heading one level lower" \
   "${expected}" "$(cat "${work}/good/docs/src/generated/api-overview.md")"
 check "the overview ends with one newline" "" "$(tail -c 1 "${work}/good/docs/src/generated/api-overview.md" | tr -d '\n')"
@@ -819,6 +856,43 @@ for file in "${catalog_dir}"/*.md; do
   check "$(basename "${file}") ends with exactly one newline and starts with text" True \
     "$(python3 -c 'import sys; t = open(sys.argv[1]).read(); print(t.endswith("\n") and not t.endswith("\n\n") and not t[0].isspace())' "${file}")"
 done
+
+echo "the docs addresses that shipped Rust names"
+printed="${work}/good/docs/src/lib/cited-addresses.json"
+check "each address with a page is added once, in order, and what the list held stays" "${printed_first}" "$(cat "${printed}")"
+check "the list ends with one newline" "" "$(tail -c 1 "${printed}" | tr -d '\n')"
+sync good
+check "a second sync adds nothing" "${printed_first}" "$(cat "${printed}")"
+
+fixture later "${work}/good.json"
+ahead="${work}/later/marfa"
+printed="${work}/later/docs/src/lib/cited-addresses.json"
+printf '%s\n' '//! https://docs.marfa.so/run/install#steps' > "${ahead}/core/marfa-cli/src/more.rs"
+git -C "${ahead}" add -A
+git -C "${ahead}" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m more
+sync later
+check "a checkout ahead of its release: only what the release names is added" "${printed_first}" "$(cat "${printed}")"
+git -C "${ahead}" tag v1.2.4
+sync later
+check "the next release: what it names is added" \
+  '>   "/run/install#steps",' "$(diff <(printf '%s\n' "${printed_first}") "${printed}" | grep '^[<>]' || true)"
+
+echo "a list the script refuses"
+l=0
+refuse_list() { # refuse_list <label> <list text>
+  l=$((l+1))
+  local dir="${work}/list-${l}"
+  fixture "list-${l}" "${work}/good.json"
+  printf '%s' "$2" > "${dir}/docs/src/lib/cited-addresses.json"
+  local before; before="$(everything "list-${l}")"
+  sync "list-${l}"
+  check "${1}: exits 1" 1 "${status}"
+  check "${1}: says so" "${dir}/docs/src/lib/cited-addresses.json is missing or is not a JSON list of paths. Nothing has changed." "${out}"
+  check "${1}: changes nothing" "${before}" "$(everything "list-${l}")"
+}
+refuse_list "a list that is not JSON" '["/run/settings",'
+refuse_list "an object for the list" '{"/run/settings": true}'
+refuse_list "an entry that is not a path" '["run/settings"]'
 
 # The split must not depend on the folder existing or on the reference's line endings.
 echo "a command reference in other conditions"

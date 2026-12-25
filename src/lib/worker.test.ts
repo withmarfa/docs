@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ADDRESS_REDIRECTS } from './address-redirects';
 import { getLLMText, markdownResponse, source } from './source';
 import { createWorkerHandler, type Next } from './worker';
 
@@ -249,4 +250,90 @@ describe('the search index', () => {
     expect(handed).toHaveLength(1);
     await expect(handed[0]).resolves.toBeUndefined();
   }, 30_000);
+});
+
+describe('an address that a released program prints and no page answers', () => {
+  const asked: string[] = [];
+  // A file stands at `/old/page` too, as a build could leave one: the redirect must still win.
+  const moved = createWorkerHandler({
+    assets: {
+      fetch: (request) => {
+        asked.push(new URL(request.url).pathname);
+        return files(new Request(request.url.replace('/old/page', '/quickstart')));
+      },
+    },
+    app,
+    redirects: { '/old/page': '/quickstart' },
+  });
+  const read = (path: string, accept?: string, method = 'GET') =>
+    moved(new Request(`${HOST}${path}`, { method, headers: accept ? { Accept: accept } : {} }));
+
+  it.each([
+    ['/old/page', '/quickstart'],
+    ['/old/page/', '/quickstart'],
+    ['/old/page//', '/quickstart'],
+    ['/old/page.md', '/quickstart.md'],
+    ['/old/page.md/', '/quickstart.md'],
+    ['/old/page?from=cli&x=1', '/quickstart?from=cli&x=1'],
+    ['/old/page.md?x=1', '/quickstart.md?x=1'],
+    ['/old/page/?x=1', '/quickstart?x=1'],
+  ])('sends %s to %s in one permanent redirect, whatever Accept says', async (from, to) => {
+    for (const accept of ['text/html', 'text/markdown', '*/*', undefined]) {
+      seen.length = 0;
+      asked.length = 0;
+      const res = await read(from, accept);
+      expect(res.status).toBe(301);
+      expect(res.headers.get('Location')).toBe(`${HOST}${to}`);
+      expect(res.headers.get('Vary')).toBe('Accept');
+      expect(seen).toHaveLength(0);
+      expect(asked).toHaveLength(0);
+    }
+  });
+
+  it('answers HEAD with the same redirect', async () => {
+    const res = await read('/old/page', undefined, 'HEAD');
+    expect(res.status).toBe(301);
+    expect(res.headers.get('Location')).toBe(`${HOST}/quickstart`);
+  });
+
+  it('keeps the host it was asked on', async () => {
+    const res = await moved(new Request('https://docs.other.example/old/page?x=1'));
+    expect(res.headers.get('Location')).toBe('https://docs.other.example/quickstart?x=1');
+  });
+
+  it('passes a write through, as the slash redirect does', async () => {
+    seen.length = 0;
+    await moved(new Request(`${HOST}/old/page`, { method: 'POST' }));
+    expect(seen.map((request) => new URL(request.url).pathname)).toEqual(['/old/page']);
+  });
+
+  it.each(['/old', '/old/pages', '/old/page/more', '/old/page.md.md', '/Old/Page', '/old/page.txt', '/constructor', '/__proto__'])(
+    'leaves %s to the other stages',
+    async (path) => {
+      const res = await read(path, 'text/html');
+      expect(res.status).not.toBe(301);
+      expect(res.headers.get('Location')).toBeNull();
+    },
+  );
+
+  // Trimming with a regex such as `/\/+$/` takes time that grows with the square of the run.
+  it('reads a long run of slashes in linear time', { timeout: 2000 }, async () => {
+    const res = await read(`/${'/'.repeat(100_000)}x`, 'text/html');
+    expect(res.status).toBe(404);
+  });
+
+  it('leaves a page and its .md copy alone', async () => {
+    expect((await read('/quickstart', 'text/html')).status).toBe(200);
+    seen.length = 0;
+    await read('/quickstart.md', 'text/markdown');
+    expect(seen.map((request) => new URL(request.url).pathname)).toEqual(['/quickstart.md']);
+  });
+
+  it.each(Object.entries(ADDRESS_REDIRECTS))('is built in for %s, which goes to %s', async (from, to) => {
+    for (const path of [from, `${from}.md`, `${from}/`]) {
+      const res = await get(path, 'text/html');
+      expect(res.status, path).toBe(301);
+      expect(res.headers.get('Location'), path).toBe(`${HOST}${to}${path.endsWith('.md') ? '.md' : ''}`);
+    }
+  });
 });
