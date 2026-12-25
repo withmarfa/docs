@@ -1,9 +1,8 @@
 import Link from 'fumadocs-core/link';
 import { ChevronRight } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import spec from '../../openapi.json';
-import areas from '@/lib/api-map-areas.json';
-import { buildApiMap, type MapArea, type Spec } from '@/lib/api-map';
+import map from 'virtual:api-reference/map';
+import type { MapArea } from '@/lib/api-map';
 import { ApiMethod, parseApiMethod } from './api-method';
 
 function Description({ text }: { text: string }) {
@@ -122,5 +121,5 @@ export function ApiMapView({ map }: { map: MapArea[] }) {
 }
 
 export function ApiMap() {
-  return <ApiMapView map={buildApiMap(spec as Spec, areas)} />;
+  return <ApiMapView map={map} />;
 }
