@@ -858,7 +858,6 @@ for file in "${catalog_dir}"/*.md; do
     "$(python3 -c 'import sys; t = open(sys.argv[1]).read(); print(t.endswith("\n") and not t.endswith("\n\n") and not t[0].isspace())' "${file}")"
 done
 
-# The split must not depend on the folder existing or on the reference's line endings.
 # refused <fixture> <label> <message>: the caller has spoiled the fixture. @marfa@ and @docs@ stand
 # for its two checkouts.
 refused() {
@@ -943,6 +942,7 @@ fixture unreadable "${work}/good.json"
 rm "${work}/unreadable/marfa/core/marfa-cli/src/docs.rs"
 refused unreadable "a tracked Rust file that is gone" "@marfa@/core/marfa-cli/src/docs.rs cannot be read (No such file or directory). Nothing has changed."
 
+# The split must not depend on the folder existing or on the reference's line endings.
 echo "a command reference in other conditions"
 fixture first "${work}/good.json"
 rm -r "${work}/first/docs/src/generated/cli"
