@@ -32,7 +32,4 @@ export default defineConfig({
     }),
     react(),
   ],
-  resolve: {
-    dedupe: ['react', 'react-dom'],
-  },
 });

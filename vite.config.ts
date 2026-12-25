@@ -29,14 +29,8 @@ export default defineConfig({
   ],
   resolve: {
     tsconfigPaths: true,
-    // fumadocs-openapi's UI otherwise pulls a second React under workerd SSR, nulling the dispatcher.
-    dedupe: ['react', 'react-dom'],
     alias: {
       tslib: 'tslib/tslib.es6.js',
     },
-  },
-  ssr: {
-    // Shares the app's React.
-    noExternal: ['fumadocs-openapi'],
   },
 });
