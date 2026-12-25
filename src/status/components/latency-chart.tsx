@@ -1,5 +1,16 @@
+import { formatSpan } from '../lib/format';
+
 // Hand-drawn SVG, not a charting library: a dependency conflicts with the lockfile of every concurrent worktree.
-export function LatencyChart({ series, seconds }: { series: number[]; seconds: number }) {
+// `stale` is the checker having stopped: the series then ends at its last check, not now.
+export function LatencyChart({
+  series,
+  seconds,
+  stale,
+}: {
+  series: number[];
+  seconds: number;
+  stale: boolean;
+}) {
   if (series.length < 2) return null;
 
   const width = 600;
@@ -16,8 +27,7 @@ export function LatencyChart({ series, seconds }: { series: number[]; seconds: n
   const points = series.map((ping, index) => `${x(index).toFixed(1)},${y(ping).toFixed(1)}`);
   const area = `0,${height} ${points.join(' ')} ${width},${height}`;
 
-  const hours = Math.max(1, Math.round(seconds / 3600));
-  const half = Math.round(hours / 2);
+  const before = stale ? 'before' : 'ago';
 
   return (
     <div className="mt-4">
@@ -34,7 +44,11 @@ export function LatencyChart({ series, seconds }: { series: number[]; seconds: n
         preserveAspectRatio="none"
         className="mt-1.5 h-14 w-full"
         role="img"
-        aria-label={`Response time over the last ${hours} hours, between ${min} and ${max} milliseconds`}
+        aria-label={`Response time over the ${
+          stale
+            ? `${formatSpan(seconds, 'long')} before the last check`
+            : `last ${formatSpan(seconds, 'long')}`
+        }, between ${min} and ${max} milliseconds`}
       >
         {[0.25, 0.5, 0.75].map((at) => (
           <line
@@ -48,11 +62,18 @@ export function LatencyChart({ series, seconds }: { series: number[]; seconds: n
             vectorEffect="non-scaling-stroke"
           />
         ))}
-        <polygon points={area} className="fill-emerald-500/10" />
+        <polygon
+          points={area}
+          className={stale ? 'fill-zinc-500/10' : 'fill-emerald-500/10'}
+        />
         <polyline
           points={points.join(' ')}
           fill="none"
-          className="stroke-emerald-600 dark:stroke-emerald-400"
+          className={
+            stale
+              ? 'stroke-zinc-500 dark:stroke-zinc-400'
+              : 'stroke-emerald-600 dark:stroke-emerald-400'
+          }
           strokeWidth={1.25}
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
@@ -60,9 +81,13 @@ export function LatencyChart({ series, seconds }: { series: number[]; seconds: n
       </svg>
 
       <div className="mt-1.5 flex items-baseline justify-between text-xs text-fd-muted-foreground">
-        <span>{hours}h ago</span>
-        <span>{half}h ago</span>
-        <span>Now</span>
+        <span>
+          {formatSpan(seconds, 'short')} {before}
+        </span>
+        <span>
+          {formatSpan(seconds / 2, 'short')} {before}
+        </span>
+        <span>{stale ? 'Last check' : 'Now'}</span>
       </div>
     </div>
   );

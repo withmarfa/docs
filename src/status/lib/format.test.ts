@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAbsolute, formatAge, formatDuration, formatUptime } from './format';
+import { formatAbsolute, formatAge, formatDuration, formatSpan, formatUptime } from './format';
 
 describe('formatting that has to match between server and client', () => {
   it('formats an absolute time in UTC, regardless of the running locale', () => {
@@ -28,8 +28,23 @@ describe('formatting that has to match between server and client', () => {
     [360, '6 minutes'],
     [7200, '2 hours'],
     [7500, '2 hours 5 minutes'],
+    [86_400, '1 day'],
+    [90_000, '1 day 1 hour'],
+    [97 * 86_400, '97 days'],
   ])('describes a duration of %i seconds as "%s"', (seconds, expected) => {
     expect(formatDuration(seconds)).toBe(expected);
+  });
+
+  it.each([
+    [20, '1m', '1 minute'],
+    [22 * 60, '22m', '22 minutes'],
+    [89 * 60, '89m', '89 minutes'],
+    [90 * 60, '2h', '2 hours'],
+    [3 * 3600, '3h', '3 hours'],
+    [86_400, '24h', '24 hours'],
+  ])('names a chart span of %i seconds as "%s" and "%s"', (seconds, short, long) => {
+    expect(formatSpan(seconds, 'short')).toBe(short);
+    expect(formatSpan(seconds, 'long')).toBe(long);
   });
 
   // Rounding an outage away contradicts the incident list printed under it.

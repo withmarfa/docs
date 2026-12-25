@@ -1,26 +1,54 @@
 import type { Incident, MonitorView } from '../lib/state';
+import type { Gap } from '../lib/types';
 import { formatAbsolute, formatDuration } from '../lib/format';
 import { describeCause, groupIncidents } from '../lib/events';
 import { LatencyChart } from './latency-chart';
 import { UptimeBar } from './uptime-bar';
 
-export function StatusDot({ up }: { up: boolean }) {
-  return (
-    <span
-      className={`inline-flex size-2.5 shrink-0 rounded-full ${
-        up ? 'bg-emerald-500' : 'bg-red-500'
-      }`}
-      aria-hidden
-    />
-  );
+// Only a status that is known now is green or red; anything else is not a claim about the present.
+export type DotTone = 'up' | 'down' | 'stopped' | 'neutral';
+
+const DOT: Record<DotTone, string> = {
+  up: 'bg-emerald-500',
+  down: 'bg-red-500',
+  stopped: 'bg-amber-500',
+  neutral: 'bg-zinc-400 dark:bg-zinc-500',
+};
+
+export function StatusDot({ tone }: { tone: DotTone }) {
+  return <span className={`inline-flex size-2.5 shrink-0 rounded-full ${DOT[tone]}`} aria-hidden />;
 }
 
-export function MonitorRow({ monitor, now }: { monitor: MonitorView; now: number }) {
+const MUTED = 'text-fd-muted-foreground';
+
+// `stale` is the checker having stopped: a status is then what the last check found, never the present.
+function rowStatus(
+  monitor: MonitorView,
+  stale: boolean,
+): { tone: DotTone; label: string; className: string } {
+  if (monitor.status === 'unchecked') {
+    return { tone: 'neutral', label: 'Not checked yet', className: MUTED };
+  }
+  if (stale) {
+    return {
+      tone: 'neutral',
+      label: monitor.status === 'up' ? 'Operational at the last check' : 'Down at the last check',
+      className: MUTED,
+    };
+  }
+  return monitor.status === 'up'
+    ? { tone: 'up', label: 'Operational', className: 'text-emerald-700 dark:text-emerald-400' }
+    : { tone: 'down', label: 'Down', className: 'text-red-700 dark:text-red-400' };
+}
+
+export function MonitorRow({ monitor, stale }: { monitor: MonitorView; stale: boolean }) {
+  const status = rowStatus(monitor, stale);
+
   return (
     <li className="rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="flex items-center gap-2 text-base font-medium text-fd-foreground">
-          <StatusDot up={monitor.up} />
+          <StatusDot tone={status.tone} />
           {monitor.link ? (
             <a
               href={monitor.link}
@@ -33,33 +61,27 @@ export function MonitorRow({ monitor, now }: { monitor: MonitorView; now: number
             monitor.name
           )}
         </h2>
-        <p
-          className={`text-sm font-medium ${
-            monitor.up
-              ? 'text-emerald-700 dark:text-emerald-400'
-              : 'text-red-700 dark:text-red-400'
-          }`}
-        >
-          {monitor.up ? 'Operational' : 'Down'}
-        </p>
+        <p className={`text-sm font-medium ${status.className}`}>{status.label}</p>
       </div>
 
       {monitor.tooltip ? (
         <p className="mt-1 text-xs text-fd-muted-foreground">{monitor.tooltip}</p>
       ) : null}
 
-      {monitor.up ? null : (
-        <p className="mt-2 text-sm text-red-700 dark:text-red-400">
-          {monitor.error ?? 'Not responding'}
-          {monitor.downSince
-            ? `, since ${formatAbsolute(monitor.downSince)} and lasting ${formatDuration(
-                now - monitor.downSince,
-              )} so far`
-            : null}
+      {monitor.status === 'unchecked' ? (
+        <p className={`mt-2 text-sm ${MUTED}`}>
+          No check has run for this service yet, so its status is not known.
         </p>
-      )}
+      ) : null}
 
-      <LatencyChart series={monitor.series} seconds={monitor.seriesSeconds} />
+      {monitor.status === 'down' ? (
+        <p className={`mt-2 text-sm ${stale ? MUTED : 'text-red-700 dark:text-red-400'}`}>
+          {monitor.error ?? 'Not responding'}
+          {monitor.downSince ? `, since ${formatAbsolute(monitor.downSince)}` : null}
+        </p>
+      ) : null}
+
+      <LatencyChart series={monitor.series} seconds={monitor.seriesSeconds} stale={stale} />
 
       <UptimeBar
         days={monitor.days}
@@ -78,13 +100,23 @@ export function MonitorRow({ monitor, now }: { monitor: MonitorView; now: number
   );
 }
 
-export function IncidentTable({ incidents }: { incidents: Incident[] }) {
+export function IncidentTable({
+  incidents,
+  stale,
+  unwatched,
+}: {
+  incidents: Incident[];
+  stale: boolean;
+  // Some of the 90 days had no checks, so an empty list is not the same as nothing going wrong.
+  unwatched: boolean;
+}) {
   const events = groupIncidents(incidents);
 
   if (events.length === 0) {
     return (
       <p className="mt-4 text-sm text-fd-muted-foreground">
-        No incidents recorded in the last 90 days.
+        No incidents recorded in the last 90 days
+        {unwatched ? ', but checks had stopped for part of that time.' : '.'}
       </p>
     );
   }
@@ -119,10 +151,21 @@ export function IncidentTable({ incidents }: { incidents: Incident[] }) {
               </td>
               <td className="py-2.5 pr-4 whitespace-nowrap text-fd-muted-foreground">
                 {event.end === null ? (
-                  <span className="text-red-700 dark:text-red-400">Ongoing</span>
+                  stale ? (
+                    'Open at the last check'
+                  ) : (
+                    <span className="text-red-700 dark:text-red-400">Ongoing</span>
+                  )
+                ) : event.durationSeconds === 0 ? (
+                  'Not known'
                 ) : (
                   formatDuration(event.durationSeconds)
                 )}
+                {event.gapSeconds > 0 ? (
+                  <span className="block text-xs">
+                    Checks stopped for {formatDuration(event.gapSeconds)} of this
+                  </span>
+                ) : null}
               </td>
               <td className="py-2.5 text-fd-muted-foreground">
                 {describeCause(event.error)}
@@ -132,5 +175,27 @@ export function IncidentTable({ incidents }: { incidents: Incident[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function GapList({ gaps }: { gaps: Gap[] }) {
+  if (gaps.length === 0) return null;
+
+  return (
+    <section className="mt-12">
+      <h2 className="text-base font-medium text-fd-foreground">When checks stopped</h2>
+      <p className="mt-1 text-xs text-fd-muted-foreground">
+        Nothing was checked during these times, so they count toward neither uptime nor
+        the incident history.
+      </p>
+      <ul className="mt-4 space-y-1.5 text-sm text-fd-muted-foreground">
+        {gaps.map((gap) => (
+          <li key={gap.start}>
+            {formatAbsolute(gap.start)} to {formatAbsolute(gap.end)}
+            <span className="whitespace-nowrap"> ({formatDuration(gap.end - gap.start)})</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

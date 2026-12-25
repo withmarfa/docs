@@ -49,6 +49,9 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 
 - `src/status/` reads the store that a separate checker writes, and never writes to it. It isn't prerendered, because it answers from the store at request time.
 - **The status build has no `@/` alias.** Code under `src/status/`, and any shared module of this repository that it imports, uses relative imports.
+- **The page never shows what it did not check as fine.** Checks have stopped when `lastUpdate` is older than `STALE_AFTER_SECONDS` or more than `WRITE_INTERVAL_SECONDS` ahead of the clock (`src/status/lib/state.ts`), which equal the figures in `.github/scripts/check-store-freshness.sh`, and a test keeps them equal. A `lastUpdate` that is not a positive number reads as no checks recorded. Then the header, the rows, the feed and `/api/data` (`stale: true`) say so, and no dot, status or chart line is green or red. The daily bar keeps the colors of the days that were watched.
+- **Time nobody was checking counts for nothing.** The checker writes `meta.gaps`. A day wholly inside a gap is unknown, uptime and observed days leave a gap out, and an incident's duration is the time watched. A day an outage began on is never green, even when none of it was watched. The time from `lastUpdate` to now is treated as a gap.
+- **A monitor in `PUBLIC_MONITORS` with no check yet is unchecked,** not operational. `/api/data` leaves it out, so the docs header's dot (`src/components/status-indicator.tsx`) shows only when `stale` is `false` and every public monitor is present.
 
 ## Focus
 
@@ -74,4 +77,5 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 - **Analytics grown.** Flag a value import of `posthog-js` outside the kit's `Analytics`, an option that turns on capture, replay, flags or storage, or an agent-read event that gains an IP address, a cookie, a header, a query, a page's text or a value that came from a client and matched no closed list, or that is sent without `$process_person_profile: false`, awaited by the response, or from a build or test without a key.
 - **Limit weakened.** Flag a change that makes the `429` on `/mcp`, `/api/docs/search` or `/api/search` differ from the shapes above, keys a limit on anything but the client's address, stores or sends that address, moves the stage behind work the limit should save, leaves a counted address with no bound on its events, or sends an event for a `429`.
 - **Alias in the status build.** Flag an `@/` import that code under `src/status/` can reach.
+- **Unchecked shown as fine.** Flag a status page, feed or `/api/data` change that paints a stale page, a gap or a monitor with no check as operational, up or green, or counts unwatched time in uptime.
 - **Focus ring bypassed.** Flag a `:focus` or `:focus-visible` rule, other than the inset list in `src/styles/app.css`, `outline: none`, or a `focus-visible:` ring or outline utility on a component, or a ring that shows after a pointer click.

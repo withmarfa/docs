@@ -12,7 +12,7 @@ export const Route = createRootRoute({
       { title: 'Marfa Status' },
       {
         name: 'description',
-        content: 'Current availability of the Marfa API, file storage and documentation.',
+        content: 'Current availability of Marfa Cloud and the Marfa documentation.',
       },
     ],
     links: [

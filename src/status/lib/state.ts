@@ -1,5 +1,6 @@
-import type { CompactedState, IncidentRecord, LatencyRecord, PageMeta } from './types';
+import type { CompactedState, Gap, IncidentRecord, LatencyRecord, PageMeta } from './types';
 import { resolveLocation } from './colo';
+import { PUBLIC_MONITOR_NAMES } from '../../lib/shared';
 
 // The binding lives in `store.ts`, so this module is tested without a Workers runtime.
 
@@ -9,6 +10,18 @@ export { PUBLIC_MONITORS } from '../../lib/shared';
 
 // Retention in the checker, and so the widest window we can report.
 export const HISTORY_WINDOW_SECONDS = 90 * 24 * 60 * 60;
+
+// The checker writes every 180 seconds, and three missed writes mean it has stopped. `.github/scripts/check-store-freshness.sh` uses the same figures, and a test keeps them equal.
+export const WRITE_INTERVAL_SECONDS = 180;
+export const STALE_AFTER_SECONDS = 3 * WRITE_INTERVAL_SECONDS;
+
+// An empty store has no last check to be old. A stamp more than one write interval ahead of the clock is a broken clock, not a fresh check; a few seconds ahead is two clocks disagreeing.
+export function isStale(lastUpdate: number, now: number): boolean {
+  return (
+    lastUpdate > 0 &&
+    (now - lastUpdate > STALE_AFTER_SECONDS || lastUpdate - now > WRITE_INTERVAL_SECONDS)
+  );
+}
 
 // The checker re-seeds a zero-length placeholder incident at the retention window's far edge on every tick. Not an outage.
 const SENTINEL_ERROR = 'dummy';
@@ -39,8 +52,13 @@ export function parseState(raw: string | null): CompactedState {
   if (!raw) return EMPTY_STATE;
   try {
     const parsed = JSON.parse(raw) as Partial<CompactedState>;
+    const { lastUpdate } = parsed;
     return {
-      lastUpdate: parsed.lastUpdate ?? 0,
+      // Anything but a positive number is no check recorded: a string or a negative would compare as fresh.
+      lastUpdate:
+        typeof lastUpdate === 'number' && Number.isFinite(lastUpdate) && lastUpdate > 0
+          ? lastUpdate
+          : 0,
       overallUp: parsed.overallUp ?? 0,
       overallDown: parsed.overallDown ?? 0,
       incident: parsed.incident ?? {},
@@ -49,6 +67,46 @@ export function parseState(raw: string | null): CompactedState {
   } catch {
     return EMPTY_STATE;
   }
+}
+
+// Entry by entry, so one bad entry does not hide the rest.
+export function parseGaps(raw: unknown): Gap[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: Gap[] = [];
+  for (const entry of raw) {
+    const start: unknown = entry?.start;
+    const end: unknown = entry?.end;
+    if (
+      typeof start === 'number' &&
+      typeof end === 'number' &&
+      Number.isFinite(start) &&
+      Number.isFinite(end) &&
+      start >= 0 &&
+      end > start
+    ) {
+      valid.push({ start, end });
+    }
+  }
+  return valid;
+}
+
+// Overlapping spans become one, so adding the seconds inside each never counts a second twice.
+function mergeGaps(gaps: Gap[]): Gap[] {
+  const merged: Gap[] = [];
+  for (const gap of [...gaps].sort((a, b) => a.start - b.start)) {
+    const last = merged[merged.length - 1];
+    if (last && gap.start <= last.end) last.end = Math.max(last.end, gap.end);
+    else merged.push({ ...gap });
+  }
+  return merged;
+}
+
+function gapSecondsWithin(gaps: Gap[], from: number, to: number): number {
+  let seconds = 0;
+  for (const gap of gaps) {
+    seconds += Math.max(0, Math.min(to, gap.end) - Math.max(from, gap.start));
+  }
+  return seconds;
 }
 
 export function parseMeta(raw: string | null): PageMeta | null {
@@ -68,6 +126,7 @@ export function parseMeta(raw: string | null): PageMeta | null {
             ? monitor.since
             : undefined,
       })),
+      gaps: parseGaps(parsed.gaps),
       maintenances: Array.isArray(parsed.maintenances) ? parsed.maintenances : [],
     };
   } catch {
@@ -98,8 +157,15 @@ export function isSentinel(incident: IncidentRecord): boolean {
 }
 
 // `start` is an array and `end` a scalar: a changed error inside an open incident pushes another start, so the outage began at the first.
-export function incidentDuration(incident: IncidentRecord, now: number): number {
-  return Math.max(0, (incident.end ?? now) - incident.start[0]);
+// Watched time only: the checker closes an incident that was open when checking stopped at its first check afterwards, so the raw span can include a gap.
+export function incidentDuration(
+  incident: IncidentRecord,
+  now: number,
+  gaps: Gap[] = [],
+): number {
+  const start = incident.start[0];
+  const end = incident.end ?? now;
+  return Math.max(0, end - start - gapSecondsWithin(gaps, start, end));
 }
 
 export function latencyCount(state: CompactedState, id: string): number {
@@ -141,13 +207,15 @@ export type Incident = {
   start: number;
   end: number | null;
   error: string;
+  // Watched time only, so an incident that spans a gap does not report the gap as downtime.
   durationSeconds: number;
+  gapSeconds: number;
 };
 
 export const UPTIME_BAR_DAYS = 90;
 const DAY = 24 * 60 * 60;
 
-// `unknown` is the checker not yet watching, not a degraded state: a bar must not paint unwatched days green.
+// `unknown` is nobody watching, whether the checker did not exist yet or had stopped: a bar must not paint unwatched days green.
 export type DayStatus = 'up' | 'partial' | 'down' | 'unknown';
 
 export type DayCell = {
@@ -155,14 +223,30 @@ export type DayCell = {
   status: DayStatus;
   downSeconds: number;
   observedSeconds: number;
+  // Time in this day that the checker was known not to be running.
+  gapSeconds: number;
 };
 
 const DOWN_SHARE = 0.3;
+
+// Downtime inside a gap is not downtime anyone saw, and an incident can span one.
+function downtimeWithin(
+  incident: IncidentRecord,
+  from: number,
+  to: number,
+  now: number,
+  gaps: Gap[],
+): number {
+  const start = Math.max(from, incident.start[0]);
+  const end = Math.min(to, incident.end ?? now);
+  return end > start ? end - start - gapSecondsWithin(gaps, start, end) : 0;
+}
 
 function dayCells(
   incidents: IncidentRecord[],
   since: number | undefined,
   now: number,
+  gaps: Gap[],
 ): DayCell[] {
   const today = Math.floor(now / DAY) * DAY;
   const cells: DayCell[] = [];
@@ -172,35 +256,39 @@ function dayCells(
     const end = Math.min(start + DAY, now);
     // Nothing can be said about a day that ended before the checker existed, or has not started.
     const from = since === undefined ? end : Math.max(start, since);
-    const observedSeconds = Math.max(0, end - from);
+    const gapSeconds = from < end ? gapSecondsWithin(gaps, from, end) : 0;
+    const observedSeconds = Math.max(0, end - from - gapSeconds);
 
     if (observedSeconds <= 0) {
-      cells.push({ start, status: 'unknown', downSeconds: 0, observedSeconds: 0 });
+      cells.push({ start, status: 'unknown', downSeconds: 0, observedSeconds: 0, gapSeconds });
       continue;
     }
 
     let downSeconds = 0;
     for (const incident of incidents) {
-      const incidentEnd = incident.end ?? now;
-      const overlap = Math.min(end, incidentEnd) - Math.max(from, incident.start[0]);
-      if (overlap > 0) downSeconds += overlap;
+      downSeconds += downtimeWithin(incident, from, end, now, gaps);
     }
 
     const share = downSeconds / observedSeconds;
+    // An outage can begin on the tick before checks stop, with no watched second: still not a day without an incident.
+    const began = incidents.some(({ start: [at] }) => at >= from && at < start + DAY);
     const status: DayStatus =
-      downSeconds === 0 ? 'up' : share < DOWN_SHARE ? 'partial' : 'down';
-    cells.push({ start, status, downSeconds, observedSeconds });
+      share >= DOWN_SHARE ? 'down' : downSeconds > 0 || began ? 'partial' : 'up';
+    cells.push({ start, status, downSeconds, observedSeconds, gapSeconds });
   }
 
   return cells;
 }
+
+// `unchecked` is a monitor the store has no check for: not up, and not counted as up.
+export type MonitorStatus = 'up' | 'down' | 'unchecked';
 
 export type MonitorView = {
   id: string;
   name: string;
   tooltip?: string;
   link?: string;
-  up: boolean;
+  status: MonitorStatus;
   downSince: number | null;
   error: string | null;
   latencyMs: number | null;
@@ -224,9 +312,14 @@ export type StatusView = {
   // Empty when the store carries no groups, which means one flat list, not invented headings.
   groups: MonitorGroup[];
   incidents: Incident[];
+  // The times the checker reported it was not running; the stretch since a stopped checker's last write is `stale`, not here.
+  gaps: Gap[];
+  // The checker has not written for `STALE_AFTER_SECONDS`: every monitor's status is its last known one.
+  stale: boolean;
   allUp: boolean;
   since?: number;
   downCount: number;
+  uncheckedCount: number;
   empty: boolean;
 };
 
@@ -239,25 +332,37 @@ function realIncidents(state: CompactedState, id: string): IncidentRecord[] {
   return out;
 }
 
-// Uptime over the window actually watched, not the retention window, so it agrees with the bar beside it.
-// Null when nothing has been observed: a confident 100% would be wrong.
-function uptimeFraction(
-  incidents: IncidentRecord[],
+// A sample or a real incident each prove a check ran. The re-seeded placeholder proves nothing about this monitor.
+export function isChecked(state: CompactedState, id: string): boolean {
+  return latencyCount(state, id) > 0 || realIncidents(state, id).length > 0;
+}
+
+// Null when nothing has been watched: a confident 100% would be wrong.
+function watchedWindow(
   since: number | undefined,
   now: number,
-): number | null {
+  gaps: Gap[],
+): { start: number; seconds: number } | null {
   if (since === undefined) return null;
-  const windowStart = Math.max(since, now - HISTORY_WINDOW_SECONDS);
-  const observed = now - windowStart;
-  if (observed <= 0) return null;
+  const start = Math.max(since, now - HISTORY_WINDOW_SECONDS);
+  const seconds = now - start - gapSecondsWithin(gaps, start, now);
+  return seconds > 0 ? { start, seconds } : null;
+}
+
+// Uptime over the time actually watched, not the retention window, so it agrees with the bar beside it.
+function uptimeFraction(
+  incidents: IncidentRecord[],
+  window: { start: number; seconds: number } | null,
+  now: number,
+  gaps: Gap[],
+): number | null {
+  if (window === null) return null;
 
   let down = 0;
   for (const incident of incidents) {
-    const start = Math.max(incident.start[0], windowStart);
-    const end = incident.end ?? now;
-    if (end > start) down += end - start;
+    down += downtimeWithin(incident, window.start, now, now, gaps);
   }
-  return Math.max(0, Math.min(1, 1 - down / observed));
+  return Math.max(0, Math.min(1, 1 - down / window.seconds));
 }
 
 export function buildView(
@@ -269,59 +374,67 @@ export function buildView(
   const labels = new Map((meta?.monitors ?? []).map((m) => [m.id, m]));
 
   const deploymentSince = meta?.since;
+  const empty = state.lastUpdate === 0;
+  const stale = isStale(state.lastUpdate, now);
+  const gaps = mergeGaps(meta?.gaps ?? []);
+  // The time since a stopped checker's last write is as unwatched as a gap it has not yet reported.
+  const unwatched = stale ? mergeGaps([...gaps, { start: state.lastUpdate, end: now }]) : gaps;
 
   const monitors: MonitorView[] = ids.map((id) => {
     const label = labels.get(id);
+    const checked = isChecked(state, id);
     // Per monitor, falling back to the deployment's start. A monitor's own value must win, or a recently added target is painted green for days it did not exist.
-    const since = label?.since ?? deploymentSince;
+    // A monitor with no check yet has watched nothing, so it has no start.
+    const since = checked ? (label?.since ?? deploymentSince) : undefined;
     const incidents = realIncidents(state, id);
     const samples = latencySeries(state, id);
     const last = getIncident(state, id, incidentCount(state, id) - 1);
     const open = last && !isSentinel(last) && last.end === null ? last : null;
     const latency = lastLatency(state, id);
+    const window = watchedWindow(since, now, unwatched);
 
     return {
       id,
       // The id, not a blank, keeps a monitor renamed in the checker visible.
-      name: label?.name ?? id,
+      name: label?.name ?? PUBLIC_MONITOR_NAMES[id] ?? id,
       tooltip: label?.tooltip,
       link: label?.statusPageLink,
-      up: open === null,
+      status: !checked ? 'unchecked' : open ? 'down' : 'up',
       downSince: open ? open.start[0] : null,
       error: open ? open.error[open.error.length - 1] : null,
       latencyMs: latency?.ping ?? null,
       location: resolveLocation(latency?.loc ?? null),
-      uptime: uptimeFraction(incidents, since, now),
-      observedDays:
-        since === undefined
-          ? 0
-          : Math.min(
-              UPTIME_BAR_DAYS,
-              Math.max(1, Math.round((now - since) / DAY)),
-            ),
+      uptime: uptimeFraction(incidents, window, now, unwatched),
+      observedDays: window
+        ? Math.min(UPTIME_BAR_DAYS, Math.max(1, Math.round(window.seconds / DAY)))
+        : 0,
       series: samples.map((sample) => sample.ping),
       seriesSeconds:
         samples.length > 1 ? samples[samples.length - 1].time - samples[0].time : 0,
-      days: dayCells(incidents, since, now),
+      days: dayCells(incidents, since, now, unwatched),
     };
   });
 
   const incidents: Incident[] = [];
   for (const monitor of monitors) {
     for (const incident of realIncidents(state, monitor.id)) {
+      // Not `now` while stopped: nobody knows the outage went on after the last check.
+      const end = incident.end ?? (stale ? state.lastUpdate : now);
       incidents.push({
         monitorId: monitor.id,
         monitorName: monitor.name,
         start: incident.start[0],
         end: incident.end,
         error: incident.error[incident.error.length - 1],
-        durationSeconds: incidentDuration(incident, now),
+        durationSeconds: incidentDuration(incident, now, unwatched),
+        gapSeconds: gapSecondsWithin(unwatched, incident.start[0], end),
       });
     }
   }
   incidents.sort((a, b) => b.start - a.start);
 
-  const downCount = monitors.filter((m) => !m.up).length;
+  const downCount = monitors.filter((m) => m.status === 'down').length;
+  const uncheckedCount = monitors.filter((m) => m.status === 'unchecked').length;
 
   // Only groups that still hold something after `ids` has filtered the set: no heading over nothing.
   const byId = new Map(monitors.map((monitor) => [monitor.id, monitor]));
@@ -337,10 +450,13 @@ export function buildView(
     monitors,
     groups,
     incidents,
+    gaps,
+    stale,
     // The deployment's, not a monitor's: the feed dates "nothing has ever gone wrong" from it.
     since: deploymentSince,
-    allUp: downCount === 0,
+    allUp: !empty && !stale && downCount === 0 && uncheckedCount === 0,
     downCount,
-    empty: state.lastUpdate === 0,
+    uncheckedCount,
+    empty,
   };
 }

@@ -10,6 +10,7 @@ function incident(over: Partial<Incident> = {}): Incident {
     end: 1_000_060,
     error: 'Expected codes: 2xx, Got: 502',
     durationSeconds: 60,
+    gapSeconds: 0,
     ...over,
   };
 }
@@ -46,6 +47,15 @@ describe('groupIncidents', () => {
     ]);
 
     expect(events).toHaveLength(2);
+  });
+
+  it('carries the most time any of its monitors was unwatched', () => {
+    const events = groupIncidents([
+      incident({ gapSeconds: 30 }),
+      incident({ monitorId: 'beta', monitorName: 'Beta service', gapSeconds: 600 }),
+    ]);
+
+    expect(events[0].gapSeconds).toBe(600);
   });
 
   it('holds the event open while any monitor in it is still down', () => {

@@ -2,6 +2,7 @@ import type { Incident, StatusView } from './state';
 import { SITE_URL } from './api';
 import { formatAbsolute, formatDuration } from './format';
 import { describeCause, groupIncidents, joinNames } from './events';
+import { statusHeadline } from './headline';
 
 // The grace period as the checker applies it: its test is `now - start >= gracePeriod * 60 - 30`, not a round 180, and a feed thresholded at 180 would publish incidents the checker stayed silent about. Derived, not written as 150, so the two move together.
 export const GRACE_PERIOD_MINUTES = 3;
@@ -31,69 +32,100 @@ function iso(epochSeconds: number): string {
 
 // Incidents that outlived the grace period, the line the checker's notifier draws; against the real history it returns nothing, and `currentStatusEntry` keeps the document from being empty.
 // Grouped as the page groups: two monitors watch one URL, so an unfiltered feed announced every outage twice.
-export function incidentsToEntries(incidents: Incident[], now: number): FeedEntry[] {
+// `stopped` is the checker having stopped writing: an open incident is then what the last check found, and `now` is the last check's time.
+export function incidentsToEntries(
+  incidents: Incident[],
+  now: number,
+  stopped = false,
+): FeedEntry[] {
   return groupIncidents(incidents)
-    .filter((event) => (event.end ?? now) - event.start >= FEED_THRESHOLD_SECONDS)
+    .filter((event) => event.durationSeconds >= FEED_THRESHOLD_SECONDS)
     .map((event) => {
       const resolved = event.end !== null;
       const names = joinNames(event.monitorNames);
       const plural = event.monitorNames.length > 1;
+      const duration = formatDuration(event.durationSeconds);
+      const cause = describeCause(event.error);
+      const ongoing = !resolved && !stopped;
+      const unwatched =
+        event.gapSeconds > 0 ? ` Checks stopped for ${formatDuration(event.gapSeconds)} of this.` : '';
       return {
         // Sorted, so the checker's walk order cannot change an entry's identity between polls.
         id: `tag:marfa.so,2026:status/${[...event.monitorIds].sort().join('+')}/${event.start}`,
         title: resolved
           ? `${names} recovered`
-          : `${names} ${plural ? 'are' : 'is'} unavailable`,
+          : stopped
+            ? `${names} ${plural ? 'were' : 'was'} unavailable at the last check`
+            : `${names} ${plural ? 'are' : 'is'} unavailable`,
         published: event.start,
         updated: event.end ?? now,
-        summary: resolved
-          ? `${names} ${plural ? 'were' : 'was'} unavailable for ${formatDuration(
-              event.durationSeconds,
-            )}. ${describeCause(event.error)}.`
-          : `${names} ${plural ? 'have' : 'has'} been unavailable for ${formatDuration(
-              event.durationSeconds,
-            )}. ${describeCause(event.error)}.`,
+        summary:
+          (resolved
+            ? `${names} ${plural ? 'were' : 'was'} unavailable for ${duration}. ${cause}.`
+            : ongoing
+              ? `${names} ${plural ? 'have' : 'has'} been unavailable for ${duration}. ${cause}.`
+              : `${names} had been unavailable for ${duration} when checks stopped. ${cause}.`) +
+          unwatched,
       };
     });
 }
 
-function stateChangedAt(view: StatusView): number | null {
-  if (view.empty) return null;
+// When checking resumed after a gap counts as a change: without it, a reader who saw "Checks have stopped" would never be told it recovered.
+function stateChangedAt(view: StatusView): number {
+  const resumedAt = Math.max(0, ...view.gaps.map((gap) => gap.end));
 
   const open = view.incidents.filter((incident) => incident.end === null);
-  if (open.length > 0) return Math.min(...open.map((incident) => incident.start));
+  if (open.length > 0) {
+    return Math.max(resumedAt, Math.min(...open.map((incident) => incident.start)));
+  }
 
   const ended = view.incidents
     .map((incident) => incident.end)
     .filter((end): end is number => end !== null);
-  if (ended.length > 0) return Math.max(...ended);
+  if (ended.length > 0) return Math.max(resumedAt, ...ended);
 
   // Nothing has ever gone wrong here, so the run began when watching did.
-  return view.since ?? view.lastUpdate;
+  return Math.max(resumedAt, view.since ?? view.lastUpdate);
 }
 
 // What is true right now, as an entry, so a subscribe link never leads to an empty document.
 // The id and `updated` are the moment the state last changed, not `now`: a moved `updated` is news to a feed reader, so `now` would announce "all systems operational" on every poll.
+// A stopped checker's entry is dated by its last check, which cannot move until it writes again.
 export function currentStatusEntry(view: StatusView): FeedEntry | null {
-  const changedAt = stateChangedAt(view);
-  if (changedAt === null) return null;
+  if (view.empty) return null;
 
+  const { title } = statusHeadline(view);
+
+  if (view.stale) {
+    return {
+      id: `tag:marfa.so,2026:status/stopped/${view.lastUpdate}`,
+      title,
+      published: view.lastUpdate,
+      updated: view.lastUpdate,
+      summary: `The last check ran on ${formatAbsolute(view.lastUpdate)}. Nothing has been checked since, so the status of ${joinNames(
+        view.monitors.map((monitor) => monitor.name),
+      )} is not known.`,
+    };
+  }
+
+  const changedAt = stateChangedAt(view);
   const total = view.monitors.length;
-  const down = view.monitors.filter((monitor) => !monitor.up);
-  const since = formatAbsolute(changedAt);
+  const down = view.monitors.filter((monitor) => monitor.status === 'down');
+  const unchecked = view.monitors.filter((monitor) => monitor.status === 'unchecked');
 
   return {
     id: `tag:marfa.so,2026:status/state/${changedAt}`,
-    title: view.allUp
-      ? 'All systems operational'
-      : `${down.length} of ${total} systems down`,
+    title,
     published: changedAt,
     updated: changedAt,
-    summary: view.allUp
-      ? `All ${total} systems have been responding normally since ${since}.`
-      : `${down.map((monitor) => monitor.name).join(', ')} ${
-          down.length === 1 ? 'is' : 'are'
-        } not responding, since ${since}.`,
+    summary:
+      down.length > 0
+        ? `${down.map((monitor) => monitor.name).join(', ')} ${
+            down.length === 1 ? 'is' : 'are'
+          } not responding, since ${formatAbsolute(changedAt)}.`
+        : unchecked.length > 0
+          ? `No check has run yet for ${joinNames(unchecked.map((monitor) => monitor.name))}.`
+          : `All ${total} systems are responding normally.`,
   };
 }
 
@@ -101,7 +133,7 @@ export function currentStatusEntry(view: StatusView): FeedEntry | null {
 export function feedEntries(view: StatusView, now: number): FeedEntry[] {
   const current = currentStatusEntry(view);
   const entries = current ? [current] : [];
-  entries.push(...incidentsToEntries(view.incidents, now));
+  entries.push(...incidentsToEntries(view.incidents, view.stale ? view.lastUpdate : now, view.stale));
   return entries.sort((a, b) => b.published - a.published);
 }
 

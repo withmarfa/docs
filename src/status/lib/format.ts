@@ -38,9 +38,23 @@ export function formatDuration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const hours = Math.floor(minutes / 60);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const spare = hours % 24;
+    const head = `${days} day${days === 1 ? '' : 's'}`;
+    return spare === 0 ? head : `${head} ${spare} hour${spare === 1 ? '' : 's'}`;
+  }
   const rest = minutes % 60;
   const head = `${hours} hour${hours === 1 ? '' : 's'}`;
   return rest === 0 ? head : `${head} ${rest} minute${rest === 1 ? '' : 's'}`;
+}
+
+// A chart's span in the unit that reads true: a series 22 minutes long is not "1h".
+export function formatSpan(seconds: number, style: 'short' | 'long'): string {
+  const inMinutes = seconds < 90 * 60;
+  const amount = Math.max(1, Math.round(seconds / (inMinutes ? 60 : 3600)));
+  if (style === 'short') return `${amount}${inMinutes ? 'm' : 'h'}`;
+  return `${amount} ${inMinutes ? 'minute' : 'hour'}${amount === 1 ? '' : 's'}`;
 }
 
 // Two decimals, never rounded up to a clean 100%: a minute's outage in ninety days is 99.9992%, and "100%" would contradict the incident list.

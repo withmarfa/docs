@@ -3,9 +3,7 @@ declare module 'cloudflare:workers' {
   export const env: {
     UPTIMEFLARE_D1: {
       prepare(query: string): {
-        bind(...values: unknown[]): {
-          first<T>(): Promise<T | null>;
-        };
+        all<T>(): Promise<{ results: T[] }>;
       };
     };
   };

@@ -5,15 +5,20 @@ const FILL: Record<DayCell['status'], string> = {
   up: 'bg-emerald-500',
   partial: 'bg-amber-400',
   down: 'bg-red-500',
-  // A day before the checker ran: never painted green, which would claim days nobody watched.
+  // A day nobody watched: never painted green, which would claim days nobody saw.
   unknown: 'bg-fd-border',
 };
 
 function describe(day: DayCell): string {
   const date = formatAbsolute(day.start).replace(/,.*/, '');
-  if (day.status === 'unknown') return `${date}: not monitored`;
-  if (day.downSeconds === 0) return `${date}: no incidents`;
-  return `${date}: down for ${formatDuration(day.downSeconds)}`;
+  if (day.status === 'unknown') {
+    return day.gapSeconds > 0 ? `${date}: checks had stopped` : `${date}: not monitored`;
+  }
+  const watched =
+    day.gapSeconds > 0 ? `, and checks stopped for ${formatDuration(day.gapSeconds)}` : '';
+  if (day.status === 'up') return `${date}: no incidents${watched}`;
+  if (day.downSeconds === 0) return `${date}: an incident began${watched}`;
+  return `${date}: down for ${formatDuration(day.downSeconds)}${watched}`;
 }
 
 export function UptimeBar({
@@ -40,7 +45,7 @@ export function UptimeBar({
         <span>90 days ago</span>
         <span className="text-fd-foreground">
           {uptime === null
-            ? 'no history yet'
+            ? 'no checks in 90 days'
             : `${formatUptime(uptime)} over ${observedDays} day${observedDays === 1 ? '' : 's'}`}
         </span>
         <span>Today</span>

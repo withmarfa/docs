@@ -99,7 +99,7 @@ report_store_age() {
       return 0 ;;
     stale)
       age=$((now - value))
-      echo "::error title=The checker has stopped writing::The status page is serving data ${age}s old, past the ${STORE_MAX_AGE_SECONDS}s window. Every monitor still reads operational because the page renders what the store last held, so nothing else reports this."
+      echo "::error title=The checker has stopped writing::The status page is serving data ${age}s old, past the ${STORE_MAX_AGE_SECONDS}s window. The status page says checks have stopped, but nothing else reports it."
       return 1 ;;
     empty)
       echo "::error title=The store holds no data::The endpoint answered, and says it has nothing. The page renders as though nothing has ever been checked."
