@@ -12,7 +12,7 @@ How pages are placed and wired into the site. `STYLE.md` at the repository root 
 - Renaming the Reference tab also needs `REFERENCE_TITLE` changed in `src/lib/api-reference-tree.ts`, which finds the tab by its title.
 - **A slug in `(home)/` must not be** a name the Worker answers at the root (`api`, `assets`, `mcp`, `llms`, `llms-full`, `docs-map`, `version`), a tab's segment, or `docs`, which `marfa docs` strips as a prefix.
 - **Always link to a page's full address.** `marfa docs` and the docs tools also find a page by its last segment alone, such as `cli` for `/reference/cli`, but the site doesn't: that address is a 404.
-- **A renamed or removed page gets no redirect.** Change every link to it: in pages, `src/`, tests and the other WithMarfa repositories. The tests find a broken link in a page or the site code, but not in the text the agent surfaces return, such as the example path in the `docs_fetch` description in `src/lib/mcp/tools.ts`.
+- **A renamed or removed page gets no redirect, unless a released program prints its address.** Change every link to it: in pages, `src/`, tests and the other WithMarfa repositories. The tests find a broken link in a page or the site code, but not in the text the agent surfaces return, such as the example path in the `docs_fetch` description in `src/lib/mcp/tools.ts`. A released program can't be fixed, so `cited-addresses.test.ts` fails when a page one prints goes, and `src/AGENTS.md`, "Printed addresses", says where its redirect goes.
 
 ## The API reference
 

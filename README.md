@@ -118,8 +118,10 @@ and each service is as the last check found it.
 
 Expects the server monorepo at `../marfa`; override with `MARFA_ROOT`. It
 writes `openapi.json` and the files under `src/generated/`, and its header lists
-each one. Run it by hand after an API, glossary, command, table or release
-change lands in the monorepo; nothing runs it for you.
+each one. It also adds the docs addresses that the monorepo's shipped Rust
+prints to `src/lib/cited-addresses.json`, a list that only grows. Run it by
+hand after an API, glossary, command, table or release change lands in the
+monorepo; nothing runs it for you.
 
 Close a gap in the spec in the monorepo's generator, never by editing
 `openapi.json` here.
