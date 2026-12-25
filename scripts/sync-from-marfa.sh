@@ -9,7 +9,8 @@
 #                 permissions.md, event-types.md, contract-index.json
 #   src/generated/catalog/    the Catalog tab's files (replaced whole)
 #   src/generated/connectors/ relinked by `sync-from-plugins.sh --relink` when the list is held
-#   src/lib/cited-addresses.json  adds the docs addresses the shipped Rust under core/ prints; never removes one
+#   src/lib/cited-addresses.json  adds the docs addresses the Rust under core/ prints, read at the
+#                 latest release tag and not from the checkout; never removes one
 #
 # Everything is checked before anything is written, and the spec is copied into
 # place only once it has parsed.
@@ -1095,21 +1096,91 @@ then
 fi
 chmod 755 "$CATALOG_DIR"
 
-# A released program keeps printing what it printed, so the list of addresses only grows. Test
-# files, an inline test module and a plain `//` comment ship nothing, so they are not read, and
-# a template such as `https://docs.marfa.so/{page}` is not an address.
-if ! python3 - "$MARFA_ROOT" "$CITED_FILE" "$CITED" <<'PY'
-import json, re, subprocess, sys
+# A released program keeps printing what it printed, so the list only grows, and an address that
+# no program printed could never leave it. So this reads what ships: strings, and doc comments,
+# which clap prints as help, outside test-only items and the files those items name.
+if ! python3 - "$MARFA_ROOT" "$RELEASE" "$CITED_FILE" "$CITED" <<'PY'
+import io, json, posixpath, re, subprocess, sys, tarfile
 
-root, list_path, out_path = sys.argv[1:4]
-TEST_FILE = re.compile(r"(^|/)(tests|benches|examples)/|(^|/)(tests?|[^/]*_tests?|test_[^/]*)\.rs$")
-TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*(#\[[^\]]*\]\s*)*(pub(\([^)]*\))?\s+)?mod\s")
-PLAIN_COMMENT = re.compile(r"^[ \t]*//(?![/!]).*$", re.MULTILINE)
-ADDRESS = re.compile(r"https://docs\.marfa\.so(/[A-Za-z0-9_~./-]*)?(#[A-Za-z0-9_-]+)?([{<$*%])?")
+root, release, list_path, out_path = sys.argv[1:5]
+TOKEN = re.compile(r"""//[^\n]*|/\*|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:\\.[^']*|[^\\'])'""", re.DOTALL)
+COMMENT_EDGE = re.compile(r"/\*|\*/")
+OUTER_DOC = re.compile(r"///(?!/)|/\*\*(?![*/])")
+ATTRIBUTES = re.compile(r"(?:#\[(?:[^][]|\[[^][]*\])*\]\s*)+")
+MAY_SHIP = re.compile(r"\b(?:not|any)\((?:[^()]|\([^()]*\))*\)")
+TEST = re.compile(r"#\[(?:cfg\([^]]*\btest\b|(?:\w+::)*test\b)")
+VISIBILITY = r"(?:pub\b(?:\([^)]*\))?\s*)?"
+# A comma outside brackets, as in `<A, B>`, ends none of these.
+ITEM = re.compile(VISIBILITY + r"(?:async|const|enum|extern|fn|impl|let|mod|static|struct|trait|type|unsafe|use)\b")
+MODULE = re.compile(VISIBILITY + r"mod\s+(\w+)")
+PATH = re.compile(r'#\[path\s*=\s*"([^"]*)"')
+MARK = re.compile(r"[][(){};,]")
+# What carries on after a closing brace: `else`, a method call, an arm's `=>`, a pattern's `|`.
+CARRIES_ON = re.compile(r"\s*(?:else\b|[.?=|])")
+# A `*` or `<` after a slash is a template, and after a word it is markup.
+ADDRESS = re.compile(r"https://docs\.marfa\.so(/[A-Za-z0-9_~./-]*)?(#[A-Za-z0-9_-]+)?([{$%]|(?<=/)[*<])?")
 
 
 def refuse(reason):
     sys.exit(f"{reason} Nothing has changed.")
+
+
+def split(text):
+    """The code with each string, character and comment blanked in place, and what the strings and
+    doc comments say. An outer doc comment stays as an empty attribute, which is what it is to Rust."""
+    code, said, at = [], [], 0
+    while match := TOKEN.search(text, at):
+        start, end = match.span()
+        if match[0] == "/*":
+            depth = 1
+            while depth and (edge := COMMENT_EDGE.search(text, end)):
+                depth, end = depth + (1 if edge[0] == "/*" else -1), edge.end()
+        token = text[start:end]
+        outer = OUTER_DOC.match(token)
+        if outer or not token.startswith(("//", "/*")) or token.startswith(("//!", "/*!")):
+            said.append((start, re.sub(r"\\\r?\n\s*", "", token) if token[0] == '"' else token))
+        code += [text[at:start], ("#[]" if outer else "").ljust(end - start)]
+        at = end
+    return "".join(code) + text[at:], said
+
+
+def item_end(code, at):
+    """Where the item, statement, arm, field or variant at `at` ends."""
+    comma, depth = not ITEM.match(code, at), 0
+    for match in MARK.finditer(code, at):
+        mark = match[0]
+        if mark in "([{":
+            depth += 1
+        elif mark in ")]}":
+            depth -= 1
+            if depth < 0:
+                return match.start()
+            if not depth and mark == "}" and not CARRIES_ON.match(code, match.end()):
+                return match.end()
+        elif not depth and (mark == ";" or comma):
+            return match.end()
+    return len(code)
+
+
+def read(name, text):
+    """What the file prints outside its test-only items, and the files those items name."""
+    code, said = split(text)
+    folder, file = posixpath.split(name)
+    root_file = file in ("lib.rs", "main.rs", "mod.rs") or folder.endswith("/src/bin")
+    home = folder if root_file else name.removesuffix(".rs")
+    tests, named, at = [], [], 0
+    while match := ATTRIBUTES.search(code, at):
+        at = match.end()
+        if not TEST.search(MAY_SHIP.sub("", match[0])):
+            continue
+        module, path = MODULE.match(code, at), PATH.search(text, match.start(), at)
+        if path:
+            named.append(posixpath.normpath(f"{folder}/{path[1]}"))
+        elif module:
+            named += [f"{home}/{module[1]}.rs", f"{home}/{module[1]}/"]
+        at = item_end(code, at)
+        tests.append((match.start(), at))
+    return [words for start, words in said if not any(first <= start < last for first, last in tests)], named
 
 
 try:
@@ -1119,20 +1190,24 @@ except (OSError, ValueError):
 if not isinstance(held, list) or not all(isinstance(entry, str) and entry.startswith("/") for entry in held):
     refuse(f"{list_path} is missing or is not a JSON list of paths.")
 
-listed = subprocess.run(["git", "-C", root, "ls-files", "-z", "--", "core/*.rs"], capture_output=True)
-files = [name for name in listed.stdout.decode().split("\0") if name and not TEST_FILE.search(name)]
-if listed.returncode or not files:
-    refuse(f"{root} has no Rust source under core/.")
+# Cargo's own test folders stand beside `src/`; a module inside it may have any name.
+CARGO_TESTS = re.compile(r"(?:(?!/src/).)*/(?:tests|benches|examples)/")
+archive = subprocess.run(["git", "-C", root, "archive", "--format=tar", release, "--", "core/*.rs"], capture_output=True)
+files = {}
+if not archive.returncode:
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+        for entry in tar:
+            if entry.isfile() and not CARGO_TESTS.match(entry.name):
+                files[entry.name] = read(entry.name, tar.extractfile(entry).read().decode("utf-8", "replace"))
+if not files:
+    refuse(f"{root} has no Rust source under core/ at {release}.")
 
+test_files = tuple(name for _, named in files.values() for name in named)
 found = set()
-for name in files:
-    try:
-        text = open(f"{root}/{name}", encoding="utf-8", errors="replace").read()
-    except OSError as error:
-        refuse(f"{root}/{name} cannot be read ({error.strerror}).")
-    cut = TEST_MODULE.search(text)
-    text = PLAIN_COMMENT.sub("", text[: cut.start()] if cut else text)
-    for match in ADDRESS.finditer(text):
+for name, (said, _) in files.items():
+    if name.startswith(test_files):
+        continue
+    for match in ADDRESS.finditer("\n".join(said)):
         path, heading, template = match.groups()
         path = (path or "").rstrip("./")
         if path and not template:

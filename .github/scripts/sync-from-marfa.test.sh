@@ -563,32 +563,170 @@ Intro.
 EOF
 
 # What the good fixture's Rust prints: the addresses a person is told to open, in documentation
-# comments and in strings, and what is not one.
+# comments and in strings, and what is not one. `/not/` marks an address no released program prints.
 slurp shipped_rust <<'EOF'
 //! Help ends with https://docs.marfa.so/build/files for the file rules.
+#[cfg(test)]
+mod scripted;
 /// Read https://docs.marfa.so/reference/cli#global-options.
 const HINT: &str = "Read https://docs.marfa.so/llms.txt";
 const AGAIN: &str = "https://docs.marfa.so/llms.txt, or https://docs.marfa.so/run/settings/";
 const QUERY: &str = "https://docs.marfa.so/api/docs/search?q=files";
-// A plain comment prints nothing: https://docs.marfa.so/in/a/comment
 const ROOT: &str = "https://docs.marfa.so";
 const ROOT_SLASH: &str = "https://docs.marfa.so/";
 const TEMPLATE: &str = "https://docs.marfa.so/{page}";
-const FORMATTED: &str = "https://docs.marfa.so/run/{}";
-const PRINTF: &str = "https://docs.marfa.so/%s";
+const FORMATTED: &str = "https://docs.marfa.so/not/{}";
+const PLACEHOLDERS: &str = "https://docs.marfa.so/%s, https://docs.marfa.so/not/<page>, https://docs.marfa.so/not/*";
 const OTHER_HOST: &str = "https://docs.marfa.so.example.com/not/ours";
+const MARKUP: &str = "**https://docs.marfa.so/string/bold** <p>https://docs.marfa.so/string/html</p>";
+
+// A plain comment, https://docs.marfa.so/not/line, with a quote " and an open /* in it.
+//// Four slashes are plain too: https://docs.marfa.so/not/four/slashes
+const AFTER_CODE: u8 = 1; // https://docs.marfa.so/not/after/code
+/* A block, https://docs.marfa.so/not/block, /* one inside it, */ https://docs.marfa.so/not/nested */
+/*** https://docs.marfa.so/not/three/stars */
+/** https://docs.marfa.so/doc/block, /* and one inside it, */ https://docs.marfa.so/doc/nested */
+const AFTER_BLOCKS: &str = "https://docs.marfa.so/after/blocks";
+
+const LINES: &str = "The first line, then
+// https://docs.marfa.so/string/line
+/* https://docs.marfa.so/string/block */ and a joined https://docs.marfa.so/string/\
+    joined.";
+const ESCAPED: &str = "a quote \" and https://docs.marfa.so/string/escaped \\"; // " https://docs.marfa.so/not/escaped
+const RAW: &str = r#"a \ and a " and // https://docs.marfa.so/string/raw"#; // "# https://docs.marfa.so/not/raw
+const BYTES: &[u8] = b"\" https://docs.marfa.so/string/bytes";
+const RAW_BYTES: &[u8] = br"\"; // " https://docs.marfa.so/not/raw/bytes
+const QUOTES: [char; 4] = ['"', '\'', '\\', '\u{22}'];
+const AFTER_QUOTES: &str = "https://docs.marfa.so/after/quotes";
+fn lifetimes<'a, 'b>(first: &'a str, _: &'b str) -> &'a str { first } // https://docs.marfa.so/not/lifetimes
+fn r#type() -> &'static str { "https://docs.marfa.so/after/lifetimes" }
+
 #[cfg(test)]
-use std::fmt;
-const AFTER_A_TEST_USE: &str = "https://docs.marfa.so/after/a/test/use";
+use std::{fmt, io};
+const AFTER_USE: &str = "https://docs.marfa.so/after/use";
+/// https://docs.marfa.so/not/documentation/of/a/test/item
+#[allow(dead_code)]
+#[cfg(test)]
+const TEST_CONST: [&str; 1] = ["https://docs.marfa.so/not/const"];
+#[cfg(all(test, unix))]
+fn helper<A, B>(_: [u8; 4], _: A, _: B) -> &'static str { if true { "}" } else { "https://docs.marfa.so/not/fn" } }
+#[test]
+fn alone() { assert_eq!('}', "https://docs.marfa.so/not/test/fn".chars().next().unwrap()); }
+#[tokio::test(flavor = "multi_thread")]
+async fn waits() { drop("https://docs.marfa.so/not/async/test/fn"); }
+/// https://docs.marfa.so/after/functions
+enum Shown {
+    #[cfg(test)]
+    Hook(&'static str),
+    /// https://docs.marfa.so/after/a/variant
+    Page { address: &'static str },
+    #[cfg(test)]
+    Last
+}
+/// https://docs.marfa.so/after/the/last/variant
+fn answer(shown: Shown) -> &'static str {
+    #[cfg(test)]
+    let chosen = if true { "https://docs.marfa.so/not/if" } else { "https://docs.marfa.so/not/else" };
+    #[cfg(test)]
+    let made = Page { hidden: 1 }.told("https://docs.marfa.so/not/method");
+    match shown {
+        #[cfg(test)]
+        Shown::Hook(_) => "https://docs.marfa.so/not/arm",
+        #[cfg(test)]
+        Shown::Page { address: "" } => "https://docs.marfa.so/not/braced/arm",
+        Shown::Page { .. } => "https://docs.marfa.so/after/an/arm",
+    }
+}
+#[cfg(not(test))]
+const NOT_TEST: &str = "https://docs.marfa.so/shipped/not/test";
+#[cfg(any(test, unix))]
+const ANY_TEST: &str = "https://docs.marfa.so/shipped/any";
+#[cfg(all(not(test), unix))]
+const ALL_NOT_TEST: &str = "https://docs.marfa.so/shipped/all/not/test";
+#[cfg(feature = "test")]
+const FEATURE: &str = "https://docs.marfa.so/shipped/feature";
+#[cfg_attr(test, derive(PartialEq))]
+struct Derived(#[doc = "https://docs.marfa.so/shipped/cfg/attr"] u8);
 
 #[cfg(test)]
 #[allow(dead_code)]
 mod tests {
-    const TEST_ONLY: &str = "https://docs.marfa.so/only/in/tests";
+    mod held;
+    const TEST_ONLY: &str = "https://docs.marfa.so/not/module";
 }
 
 const AFTER_THE_TESTS: &str = "https://docs.marfa.so/after/the/tests";
 EOF
+
+# Beside it, a crate's root that names test-only files before its own help, as marfa's does.
+slurp root_rust <<'EOF'
+mod docs;
+#[cfg(test)]
+mod door;
+#[cfg(test)]
+pub(crate) mod fake;
+#[cfg(test)]
+#[path = "elsewhere/model.rs"]
+mod models;
+mod examples;
+mod test_run;
+#[derive(Parser)]
+#[command(after_help = "Read https://docs.marfa.so/after/named/files")]
+struct Cli;
+EOF
+
+slurp printed_first <<'EOF'
+[
+  "/after/a/variant",
+  "/after/an/arm",
+  "/after/blocks",
+  "/after/functions",
+  "/after/lifetimes",
+  "/after/named/files",
+  "/after/quotes",
+  "/after/the/last/variant",
+  "/after/the/tests",
+  "/after/use",
+  "/api/docs/search",
+  "/build/files",
+  "/doc/block",
+  "/doc/nested",
+  "/llms.txt",
+  "/old/printed",
+  "/reference/cli#global-options",
+  "/run/settings",
+  "/run/upgrade",
+  "/shipped/all/not/test",
+  "/shipped/any",
+  "/shipped/cfg/attr",
+  "/shipped/feature",
+  "/shipped/not/test",
+  "/shipped/src/examples",
+  "/shipped/test/run",
+  "/string/block",
+  "/string/bold",
+  "/string/bytes",
+  "/string/escaped",
+  "/string/html",
+  "/string/joined",
+  "/string/line",
+  "/string/raw"
+]
+EOF
+
+# The Rust each fixture's monorepo holds, made once. The files that print nothing each cite their own path.
+rust="${work}/rust/core/marfa-cli"
+mkdir -p "${rust}/src/bin" "${rust}/src/examples"
+printf '%s\n' "${root_rust}" > "${rust}/src/main.rs"
+printf '%s\n' "${shipped_rust}" > "${rust}/src/docs.rs"
+printf '%s\n' '#[cfg(test)] mod probe;' > "${rust}/src/bin/extra.rs"
+printf '%s\n' '//! See https://docs.marfa.so/shipped/src/examples' > "${rust}/src/examples/mod.rs"
+printf '%s\n' '//! See https://docs.marfa.so/shipped/test/run' > "${rust}/src/test_run.rs"
+for file in src/notes.txt src/bin/probe.rs src/door.rs src/fake/mod.rs src/fake/inner.rs src/elsewhere/model.rs src/docs/scripted.rs \
+    src/docs/scripted/part.rs src/docs/tests/held.rs tests/docs.rs benches/docs.rs examples/docs.rs ../../tools/helper.rs; do
+  mkdir -p "$(dirname "${rust}/${file}")"
+  printf '//! See https://docs.marfa.so/not/%s\n' "${file}" > "${rust}/${file}"
+done
 
 # fixture <name> <spec file>: <name>/docs holds the script and stale copies of everything it writes
 # (a refusal must leave them as they were); <name>/marfa is a monorepo checkout at release v1.2.3.
@@ -633,14 +771,7 @@ fixture() {
   printf '%s\n' "${housekeeping_chapter}" > "${dir}/marfa/conformance/spec/housekeeping.md"
   printf '%s\n' "${standard}" > "${dir}/marfa/conformance/spec/README.md"
   : > "${dir}/marfa/pnpm-workspace.yaml"
-  mkdir -p "${dir}/marfa/core/marfa-cli/src" "${dir}/marfa/core/marfa-cli/tests" "${dir}/marfa/core/marfa-server/src" "${dir}/marfa/tools"
-  printf '%s\n' "${shipped_rust}" > "${dir}/marfa/core/marfa-cli/src/docs.rs"
-  printf '%s\n' '//! See https://docs.marfa.so/in/a/test/directory' > "${dir}/marfa/core/marfa-cli/tests/docs.rs"
-  printf '%s\n' '//! See https://docs.marfa.so/in/tests/rs' > "${dir}/marfa/core/marfa-server/src/tests.rs"
-  printf '%s\n' '//! See https://docs.marfa.so/in/a/test/file' > "${dir}/marfa/core/marfa-server/src/handlers_test.rs"
-  printf '%s\n' '//! See https://docs.marfa.so/in/a/test/helper' > "${dir}/marfa/core/marfa-server/src/test_support.rs"
-  printf '%s\n' 'See https://docs.marfa.so/in/a/text/file' > "${dir}/marfa/core/marfa-cli/NOTES.txt"
-  printf '%s\n' '//! See https://docs.marfa.so/outside/core' > "${dir}/marfa/tools/helper.rs"
+  cp -R "${work}/rust/." "${dir}/marfa"
   git -C "${dir}/marfa" init -q
   git -C "${dir}/marfa" add -A
   git -C "${dir}/marfa" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m fixture
@@ -873,44 +1004,28 @@ refused() {
 
 echo "the docs addresses that shipped Rust prints"
 printed="${work}/good/docs/src/lib/cited-addresses.json"
-check "each address is added once, in order, and what the list held stays, shipped or not" \
-'[
-  "/after/a/test/use",
-  "/api/docs/search",
-  "/build/files",
-  "/llms.txt",
-  "/old/printed",
-  "/reference/cli#global-options",
-  "/run/settings",
-  "/run/upgrade"
-]' "$(cat "${printed}")"
+check "each address is added once, in order, and what the list held stays, shipped or not" "${printed_first}" "$(cat "${printed}")"
 check "the list ends with one newline" "" "$(tail -c 1 "${printed}" | tr -d '\n')"
 cp "${printed}" "${work}/printed-first.json"
 sync good
 check "a second sync adds nothing" "$(cat "${work}/printed-first.json")" "$(cat "${printed}")"
 
-fixture printed "${work}/good.json"
-sync printed
-printf '%s\n' '//! Help ends with https://docs.marfa.so/run/install#steps.' > "${work}/printed/marfa/core/marfa-cli/src/more.rs"
-printf '%s\n' '// Nothing is printed here any longer.' > "${work}/printed/marfa/core/marfa-cli/src/docs.rs"
-git -C "${work}/printed/marfa" add -A
-git -C "${work}/printed/marfa" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m more
-printf '%s\n' '//! Help ends with https://docs.marfa.so/in/an/untracked/file.' > "${work}/printed/marfa/core/marfa-cli/src/untracked.rs"
-sync printed
-check "a later sync succeeds" 0 "${status}"
-check "it adds what a commit prints, and keeps what no source prints now" \
-'[
-  "/after/a/test/use",
-  "/api/docs/search",
-  "/build/files",
-  "/llms.txt",
-  "/old/printed",
-  "/reference/cli#global-options",
-  "/run/install#steps",
-  "/run/settings",
-  "/run/upgrade"
-]' "$(cat "${work}/printed/docs/src/lib/cited-addresses.json")"
-check "a file the checkout does not track is not read" 0 "$(grep -c 'untracked' "${work}/printed/docs/src/lib/cited-addresses.json" || true)"
+fixture later "${work}/good.json"
+ahead="${work}/later/marfa"
+printed="${work}/later/docs/src/lib/cited-addresses.json"
+printf '%s\n' '//! Help ends with https://docs.marfa.so/run/install#steps.' > "${ahead}/core/marfa-cli/src/more.rs"
+git -C "${ahead}" add -A
+git -C "${ahead}" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m more
+printf '%s\n' '//! Help ends with https://docs.marfa.so/not/committed.' >> "${ahead}/core/marfa-cli/src/more.rs"
+printf '%s\n' '//! Help ends with https://docs.marfa.so/not/tracked.' > "${ahead}/core/marfa-cli/src/untracked.rs"
+sync later
+check "a checkout ahead of its release: the script succeeds" 0 "${status}"
+check "a checkout ahead of its release: only what the release prints is added" "${printed_first}" "$(cat "${printed}")"
+git -C "${ahead}" tag v1.2.4
+sync later
+check "the next release: the script succeeds" 0 "${status}"
+check "the next release: only what it prints is added" \
+  '>   "/run/install#steps",' "$(diff <(printf '%s\n' "${printed_first}") "${printed}" | grep '^[<>]' || true)"
 
 echo "a list or a checkout the script refuses for the addresses"
 list_message='@docs@/src/lib/cited-addresses.json is missing or is not a JSON list of paths. Nothing has changed.'
@@ -931,16 +1046,20 @@ refuse_list "a string for the list" '"/run/settings"'
 refuse_list "an entry that is not text" '["/run/settings", 1]'
 refuse_list "an entry that is not a path" '["run/settings"]'
 
-fixture no-rust "${work}/good.json"
-git -C "${work}/no-rust/marfa" ls-files -z -- 'core/*.rs' | xargs -0 git -C "${work}/no-rust/marfa" rm -q -f --
-refused no-rust "no Rust source" "@marfa@ has no Rust source under core/. Nothing has changed."
-fixture only-tests "${work}/good.json"
-rm "${work}/only-tests/marfa/core/marfa-cli/src/docs.rs"
-git -C "${work}/only-tests/marfa" rm -q --cached core/marfa-cli/src/docs.rs tools/helper.rs
-refused only-tests "Rust source that is all tests" "@marfa@ has no Rust source under core/. Nothing has changed."
-fixture unreadable "${work}/good.json"
-rm "${work}/unreadable/marfa/core/marfa-cli/src/docs.rs"
-refused unreadable "a tracked Rust file that is gone" "@marfa@/core/marfa-cli/src/docs.rs cannot be read (No such file or directory). Nothing has changed."
+without_rust() { # without_rust <name> <folder>...: a release whose command line has none of the folders
+  local name="$1"; shift
+  fixture "${name}" "${work}/good.json"
+  local folder
+  for folder in "$@"; do rm -r "${work}/${name}/marfa/core/marfa-cli/${folder}"; done
+  git -C "${work}/${name}/marfa" add -A
+  git -C "${work}/${name}/marfa" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q --amend -m fixture
+  git -C "${work}/${name}/marfa" tag -f v1.2.3 > /dev/null
+}
+no_rust_message='@marfa@ has no Rust source under core/ at v1.2.3. Nothing has changed.'
+without_rust no-rust src tests benches examples
+refused no-rust "no Rust source" "${no_rust_message}"
+without_rust only-tests src
+refused only-tests "Rust source that is all tests" "${no_rust_message}"
 
 # The split must not depend on the folder existing or on the reference's line endings.
 echo "a command reference in other conditions"
