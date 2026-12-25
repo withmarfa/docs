@@ -10,7 +10,9 @@ job: A connector author looks up the rules the kit follows for a key, settings, 
 
 A connector starts from the key its host mints, which holds the connector's source as its own and write on its types and connection types, and nothing else.
 
-**The kit reads the key back on every start and exits with code 3 on one that** an app made, that writes under another source or claims one, or that holds more or less than that write.
+**The kit reads the key back on every start and before each run, and exits with code 3 on one that** an app made, that writes under another source or claims one, or that holds more or less than that write.
+
+**A type that the key doesn't write stops the whole connector** when one of its kinds lands on that type. Nothing is read or written, and the connector goes on from where it stopped once it runs again. The failed run names the kind and gives Marfa's way out, which `problems` on the connector holds as `type_not_written:<type>` ([`connectors/problems-type-not-written`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#connectorsproblems-type-not-written)). A kind that is off, or mapped onto another type, doesn't need its own type and stops nothing. [Mend a refused key](/use/fix-a-refused-connector-key) has the owner's steps.
 
 **A key no host minted starts no connector.** Marfa refuses its registration with `403 plugin_install_required` ([`connectors/register-plugin-only`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#connectorsregister-plugin-only)), and the kit exits with code 3.
 
@@ -21,6 +23,8 @@ The kit reads every declared setting from Marfa at the start of every run. It re
 The owner sets a value with `marfa plugins settings`. **A secret is never an argument:** `marfa plugins secret` reads it from standard input, or from a prompt that does not echo.
 
 A setting that cannot be used stops the run, and the process exits with code 4: a required setting with no value, a secret Marfa cannot open, a value not of its kind, or a secret shorter than 8 characters. The kit keeps every secret out of its logs, conditions, run reports and telemetry.
+
+**When the vendor refuses the token or key itself, throw `SettingsRefused`** from `run` or `onChange`, with the name of the setting and what to do, never its value. The process exits with code 4, and changes made in Marfa wait. An API that the account lacks, or one item the vendor won't show, is a condition or an `Unreachable` with a `scope` instead. For a create in the outbound journal that was refused this way, call `requestNotApplied` first, because it made nothing.
 
 ## Pause, run now and previews
 
@@ -37,5 +41,7 @@ A setting that cannot be used stops the run, and the process exits with code 4: 
 | 0 | It stopped cleanly, or a `--once` run succeeded. |
 | 1 | Any other failure: a failed `--once` run, no answer from Marfa, or a server at `MARFA_API_URL` that was not found or refused its certificate. Under `--every` the kit tries these again after a backoff. |
 | 2 | The connector's definition or command line is wrong, or `MARFA_API_URL` is malformed or redirected. |
-| 3 | Marfa refused the key (401; 403 where the connector registers; 403 or 404 where it reads its settings), or the kit refused it. |
-| 4 | A required setting is not set, a value is not one the connector can use, or a run threw `SettingsRefused`. |
+| 3 | Marfa refused the key (401, or 403 on the connector's own requests), or the kit refused it, as when it can't write a type that a kind lands on. The host makes a new key once. After that it waits for another version or key, or for the owner to run `marfa plugins run <name>`. |
+| 4 | A required setting is not set, a value is not one the connector can use, or a run threw `SettingsRefused`, as when the vendor refuses the token. The host tries again every 30 minutes, or at once when the owner runs `marfa plugins run <name>`. |
+
+**An answer that isn't Marfa's never exits with code 3.** A `401`, `403` or `404` without the `X-Marfa-Contract` header comes from a proxy or another server at `MARFA_API_URL`. The kit logs it and treats it as a failure to try again.

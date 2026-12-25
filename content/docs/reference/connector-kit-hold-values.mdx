@@ -1,0 +1,27 @@
+---
+title: How a value releases a held batch in the connector kit
+sidebar_label: Connector kit hold values
+description: Look up what the value an owner sets for a held batch covers, when a run uses it up, and what happens to the rest of the batch.
+job: A connector author looks up what an owner's value for a held batch releases and when it is spent.
+---
+
+When the [connector kit](/reference/connector-kit) [holds a large batch](/reference/connector-kit-holds) of deletes or archives, the owner lets it go by setting one value. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## What a value covers
+
+- **The value.** The condition `deletes-held` or `archives-held` gives a value, `<count>:<hash>`, that names the whole batch. The owner sets it in the connector's setting `<name>_confirm_deletes` or `<name>_confirm_archives`, such as `raindrop_confirm_deletes`, which the connector declares.
+- **It covers each delete's operation.** A value given for a batch of binned rows never releases purges of the same rows, and one for one operation releases no other.
+
+## When a batch changes
+
+- **What is left stays held.** A held batch that gets smaller still waits, however few rows are left, and the condition gives a new value for the rest. It ends when the owner gives that value or nothing is left.
+- **An item that comes back leaves the batch.** A connector that learns the vendor still has an item, without writing it, says so with `stillThere(type, keys)`. The value to confirm then changes.
+
+## When a value is used
+
+- **It is spent once.** It releases its batch once and no later or larger one. A spent value left set does nothing.
+- **A value for deletes** is spent once the vendor takes the first delete of the batch. If it takes none, because the run fails first, the vendor doesn't answer or it refuses each one, the value still stands.
+- **A run that stops partway through the deletes** leaves the rest. They need a new value only if they're still a large batch, and otherwise go without one.
+- **A value for archives** is used only by a scheduled run, or by the one that `marfa plugins run <name>` starts. A run that an edit in Marfa or a webhook starts asks for no value and uses none, because it may see only part of what the vendor reports gone.
+- **A value whose batch went away** is spent too, such as after the owner restored every row. It can't release the same rows if they go again later.
+- **A released batch is finished.** The kit keeps a released batch of archives in its state before the first write, and a run that stops partway leaves the rest to the next run, which writes it first with no new value. One run writes at most 16,000 archives, so a larger batch is offered for confirmation in parts, and each part needs its own value.

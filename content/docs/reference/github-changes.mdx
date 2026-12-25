@@ -1,0 +1,56 @@
+---
+title: What the GitHub connector sends back to GitHub
+sidebar_label: GitHub changes
+description: Look up what an edit, the bin and a restore in Marfa do on GitHub, how labels and assignees merge, and when a large batch waits for you.
+job: A reader looks up what a change made in Marfa does on GitHub.
+kind: reference
+---
+
+With a GitHub App, the [GitHub connector](/catalog/connectors/github) sends your changes to issues, discussions and comments to GitHub, under the App's name. With a personal access token it sends nothing. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## When both sides change an issue
+
+**When you and GitHub change the same field before the next run, the later change wins.** If GitHub's is later, the issue takes its value and your change is kept as a conflicted copy, a row tagged `conflicted-copy`, with a condition that names it. The copy stays in Marfa and is never made on GitHub. Copy what you need into the issue on GitHub, then put the copy in the bin, which clears the condition. A comment or discussion keeps the later change and no copy.
+
+The connector looks the item up on GitHub before it sends your change, so this holds even while GitHub's hourly limit is low.
+
+## Labels and assignees
+
+**Labels and assignees merge, whichever change is later.** The connector sends only the ones you added or removed in Marfa. Those that other people add on GitHub stay, and those they remove don't come back. The next run then writes GitHub's list to the issue in Marfa.
+
+- **An assignee GitHub won't take.** GitHub ignores a person who can't be assigned. A condition names them, and the next run takes them out in Marfa.
+- **When the last agreed list isn't known,** the connector adds what GitHub lacks and removes nothing. A label that somebody removed on GitHub can then come back.
+- **When an edit is sent again.** If GitHub took only part of an edit, or the run stopped before Marfa recorded it, the next run sends all of it again. A label somebody removed on GitHub in between comes back.
+
+## The bin and a restore
+
+| You put in the bin | On GitHub | When you restore it |
+| --- | --- | --- |
+| An open issue, whoever opened it | Closed as not planned | Reopened |
+| An issue that was already closed | Stays closed, with its reason | Stays closed |
+| A comment the App wrote | Deleted | Posted again |
+| Somebody else's comment | Stays | Nothing changes |
+| A discussion or a pull request | Stays | Nothing changes |
+
+- **An issue someone reopens** [before GitHub answers the close](/reference/unanswered-deletes) stays open, and its item leaves the bin.
+- **An issue closed again on GitHub** since the connector closed it stays closed when you restore it. So does one whose status you set to a closed one in Marfa.
+- **A comment whose text is too long to keep** stays on GitHub if your mapping leaves its text out, with a condition.
+- **A comment changed on GitHub** while its issue was in the bin shows the change within a day of the restore.
+
+## When a large batch waits
+
+The connector counts what one run would close and delete in each repository. **It sends nothing and stops when, in one repository, that is:**
+
+- more than 20 issues and more than a quarter of the open ones
+- more than 20 comments and more than a quarter of those there
+- more than 20 issues and comments together, and more than a quarter of the two together
+- more than 100, whatever the share
+
+The condition `deletes-held` gives a value. You have two ways out:
+
+- **To close and delete them,** store the value: `marfa plugins settings github --set github_confirm_deletes=<value>`. It lets that one batch through.
+- **To keep them,** restore them in Marfa.
+
+**A batch that changes needs a new value,** and so does what is left of a held batch, however little.
+
+An issue already closed, a discussion and a comment the App didn't write don't count. **When GitHub can't count some items,** as during an outage, those wait for a run that can, a condition says why, and everything else goes on. The value you stored isn't used up meanwhile.
