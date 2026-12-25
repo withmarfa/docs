@@ -6,6 +6,7 @@ export type StatusEvent = {
   start: number;
   end: number | null;
   durationSeconds: number;
+  gapSeconds: number;
   monitorIds: string[];
   monitorNames: string[];
   error: string;
@@ -35,6 +36,7 @@ export function groupIncidents(incidents: Incident[]): StatusEvent[] {
           ? null
           : Math.max(match.end, incident.end);
       match.durationSeconds = Math.max(match.durationSeconds, incident.durationSeconds);
+      match.gapSeconds = Math.max(match.gapSeconds, incident.gapSeconds);
       continue;
     }
 
@@ -42,6 +44,7 @@ export function groupIncidents(incidents: Incident[]): StatusEvent[] {
       start: incident.start,
       end: incident.end,
       durationSeconds: incident.durationSeconds,
+      gapSeconds: incident.gapSeconds,
       monitorIds: [incident.monitorId],
       monitorNames: [incident.monitorName],
       error: incident.error,

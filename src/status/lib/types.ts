@@ -35,6 +35,12 @@ export type CompactedState = {
   >;
 };
 
+// Epoch seconds, a time in which nothing was checking.
+export type Gap = {
+  start: number;
+  end: number;
+};
+
 export type PageMeta = {
   title?: string;
   // Absent on a store written before the checker recorded it: the reader treats that as "cannot vouch for any of it".
@@ -48,5 +54,7 @@ export type PageMeta = {
     // Absent on an older store or an unlabeled monitor, where the document-level `since` is the best answer, though it paints a monitor added later green for days it did not exist.
     since?: number;
   }[];
+  // Only the entries `parseMeta` accepted, in the order written.
+  gaps?: Gap[];
   maintenances: unknown[];
 };

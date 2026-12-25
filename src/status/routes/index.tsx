@@ -3,7 +3,8 @@ import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { baseOptions } from '../layout';
 import { loadStatus } from '../lib/load';
 import { EmptyStore, StatusHeader } from '../components/status-header';
-import { IncidentTable, MonitorRow } from '../components/status-rows';
+import { GapList, IncidentTable, MonitorRow } from '../components/status-rows';
+import { HISTORY_WINDOW_SECONDS } from '../lib/state';
 
 export const Route = createFileRoute('/')({
   loader: async () => await loadStatus(),
@@ -14,6 +15,7 @@ export const Route = createFileRoute('/')({
 
 function StatusPage() {
   const { view, now } = Route.useLoaderData();
+  const recentGaps = view.gaps.filter((gap) => gap.end > now - HISTORY_WINDOW_SECONDS);
 
   return (
     <HomeLayout {...baseOptions()}>
@@ -24,22 +26,33 @@ function StatusPage() {
           <>
             <StatusHeader view={view} now={now} />
 
-            <ul className="mt-8 space-y-3">
+            {view.stale ? (
+              <p className="mt-8 text-sm text-fd-muted-foreground">
+                What the last check found:
+              </p>
+            ) : null}
+
+            <ul className={`${view.stale ? 'mt-3' : 'mt-8'} space-y-3`}>
               {view.monitors.map((monitor) => (
-                <MonitorRow key={monitor.id} monitor={monitor} now={now} />
+                <MonitorRow key={monitor.id} monitor={monitor} now={now} stale={view.stale} />
               ))}
             </ul>
+
+            <section className="mt-12">
+              <h2 className="text-base font-medium text-fd-foreground">Incident history</h2>
+              <p className="mt-1 text-xs text-fd-muted-foreground">
+                Recorded automatically from the checks. Nobody adds to this list by hand.
+              </p>
+              <IncidentTable
+                incidents={view.incidents}
+                stale={view.stale}
+                unwatched={view.stale || recentGaps.length > 0}
+              />
+            </section>
+
+            <GapList gaps={recentGaps} />
           </>
         )}
-
-        <section className="mt-12">
-          <h2 className="text-base font-medium text-fd-foreground">Incident history</h2>
-          <p className="mt-1 text-xs text-fd-muted-foreground">
-            Recorded automatically from a check that runs every minute. There is no
-            manual reporting here.
-          </p>
-          <IncidentTable incidents={view.incidents} />
-        </section>
 
         <footer className="mt-12 flex gap-4 border-t border-fd-border pt-6 text-xs text-fd-muted-foreground">
           <a href="/api/data" className="underline underline-offset-4 hover:text-fd-foreground">

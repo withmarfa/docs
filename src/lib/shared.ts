@@ -16,4 +16,4 @@ export const gitConfig = {
 
 // Shared by the status page, its JSON endpoint and the docs navbar indicator; the store can hold retired monitors, so each reports only these.
 export const statusUrl = 'https://status.marfa.so';
-export const PUBLIC_MONITORS = ['docs'] as const;
+export const PUBLIC_MONITORS = ['docs', 'cloud'] as const;

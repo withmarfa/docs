@@ -9,6 +9,7 @@ export const Route = createFileRoute('/api/data')({
       async GET() {
         const raw = await readStore();
         const state = parseState(raw.state);
+        const now = Math.floor(Date.now() / 1000);
 
         if (state.lastUpdate === 0) {
           return new Response(JSON.stringify({ error: 'No data available' }), {
@@ -18,7 +19,7 @@ export const Route = createFileRoute('/api/data')({
         }
 
         return new Response(
-          JSON.stringify(buildApiResponse(state, parseMeta(raw.meta))),
+          JSON.stringify(buildApiResponse(state, parseMeta(raw.meta), now)),
           { headers: API_HEADERS },
         );
       },

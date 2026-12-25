@@ -38,6 +38,12 @@ export function formatDuration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const hours = Math.floor(minutes / 60);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const spare = hours % 24;
+    const head = `${days} day${days === 1 ? '' : 's'}`;
+    return spare === 0 ? head : `${head} ${spare} hour${spare === 1 ? '' : 's'}`;
+  }
   const rest = minutes % 60;
   const head = `${hours} hour${hours === 1 ? '' : 's'}`;
   return rest === 0 ? head : `${head} ${rest} minute${rest === 1 ? '' : 's'}`;

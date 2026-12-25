@@ -6,6 +6,7 @@ import {
   feedEntries,
   incidentsToEntries,
 } from './feed';
+import { formatAbsolute } from './format';
 import type { Incident, MonitorView, StatusView } from './state';
 
 const NOW = 1_788_652_000;
@@ -18,6 +19,7 @@ function incident(over: Partial<Incident> = {}): Incident {
     end: NOW - 300,
     error: 'Expected codes: 2xx, Got: 502',
     durationSeconds: 300,
+    gapSeconds: 0,
     ...over,
   };
 }
@@ -26,7 +28,7 @@ function monitor(over: Partial<MonitorView> = {}): MonitorView {
   return {
     id: 'alpha',
     name: 'Alpha service',
-    up: true,
+    status: 'up',
     downSince: null,
     error: null,
     latencyMs: 40,
@@ -42,15 +44,20 @@ function monitor(over: Partial<MonitorView> = {}): MonitorView {
 
 function view(over: Partial<StatusView> = {}): StatusView {
   const monitors = over.monitors ?? [monitor(), monitor({ id: 'docs', name: 'Docs' })];
-  const downCount = monitors.filter((m) => !m.up).length;
+  const downCount = monitors.filter((m) => m.status === 'down').length;
+  const uncheckedCount = monitors.filter((m) => m.status === 'unchecked').length;
+  const stale = over.stale ?? false;
   return {
     lastUpdate: NOW,
     monitors,
     groups: [],
     incidents: [],
-    allUp: downCount === 0,
+    gaps: [],
+    stale,
+    allUp: !stale && downCount === 0 && uncheckedCount === 0,
     since: NOW - 5 * 86_400,
     downCount,
+    uncheckedCount,
     empty: false,
     ...over,
   };
@@ -103,10 +110,27 @@ describe('what reaches the feed', () => {
 
   it('measures an open incident against now rather than against its end', () => {
     const entries = incidentsToEntries(
-      [incident({ start: NOW - FEED_THRESHOLD_SECONDS, end: null })],
+      [
+        incident({
+          start: NOW - FEED_THRESHOLD_SECONDS,
+          end: null,
+          durationSeconds: FEED_THRESHOLD_SECONDS,
+        }),
+      ],
       NOW,
     );
     expect(entries).toHaveLength(1);
+  });
+
+  // The checker closes an incident that was open when it stopped at its first check afterwards, so its span can be months of nobody watching.
+  it('weighs an incident by the time it was watched, not by the span a gap stretches', () => {
+    const spanning = incident({
+      start: NOW - 90 * 86_400,
+      end: NOW,
+      durationSeconds: 60,
+      gapSeconds: 90 * 86_400 - 60,
+    });
+    expect(incidentsToEntries([spanning], NOW)).toEqual([]);
   });
 
   it('gives an incident a stable id, so a reader does not see it twice', () => {
@@ -160,7 +184,7 @@ describe('the state of things, as an entry', () => {
   it('names what is down, and how many', () => {
     const entry = currentStatusEntry(
       view({
-        monitors: [monitor({ up: false, downSince: NOW - 400 }), monitor({ id: 'docs', name: 'Docs' })],
+        monitors: [monitor({ status: 'down', downSince: NOW - 400 }), monitor({ id: 'docs', name: 'Docs' })],
         incidents: [incident({ end: null, start: NOW - 400 })],
       }),
     );
@@ -183,7 +207,7 @@ describe('the state of things, as an entry', () => {
     const calm = currentStatusEntry(view({ incidents: [incident({ end: NOW - 300 })] }));
     const broken = currentStatusEntry(
       view({
-        monitors: [monitor({ up: false }), monitor({ id: 'docs', name: 'Docs' })],
+        monitors: [monitor({ status: 'down' }), monitor({ id: 'docs', name: 'Docs' })],
         incidents: [incident({ end: null, start: NOW - 100 })],
       }),
     );
@@ -206,7 +230,7 @@ describe('the document a subscriber actually receives', () => {
   it('puts the state above the incident that caused it', () => {
     const entries = feedEntries(
       view({
-        monitors: [monitor({ up: false }), monitor({ id: 'docs', name: 'Docs' })],
+        monitors: [monitor({ status: 'down' }), monitor({ id: 'docs', name: 'Docs' })],
         incidents: [incident({ end: null, start: NOW - 600 })],
       }),
       NOW,
@@ -227,5 +251,110 @@ describe('the document a subscriber actually receives', () => {
 
   it('carries nothing at all when the store is empty', () => {
     expect(feedEntries(view({ empty: true, lastUpdate: 0 }), NOW)).toEqual([]);
+  });
+});
+
+describe('when the checks have stopped', () => {
+  const LAST_CHECK = NOW - 3 * 86_400;
+  const stopped = (over: Partial<StatusView> = {}) =>
+    view({ stale: true, lastUpdate: LAST_CHECK, ...over });
+
+  it('says so, and never that all is well', () => {
+    const entry = currentStatusEntry(stopped());
+    expect(entry?.title).toBe('Checks have stopped');
+    expect(entry?.summary).toContain(formatAbsolute(LAST_CHECK));
+    expect(entry?.summary).toContain('Alpha service and Docs');
+    expect(entry?.title).not.toContain('operational');
+    expect(entry?.summary).not.toContain('responding normally');
+  });
+
+  // The id and dates come from the last check, which cannot move until the checker writes again: a reader is told once.
+  it('holds its id and its dates still while it lasts', () => {
+    const first = currentStatusEntry(stopped());
+    const later = currentStatusEntry(stopped());
+    expect(first).toEqual(later);
+    expect(first?.published).toBe(LAST_CHECK);
+    expect(first?.updated).toBe(LAST_CHECK);
+  });
+
+  it('has an id of its own, so the stop is delivered even when the state before it was unchanged', () => {
+    const calm = currentStatusEntry(view({ lastUpdate: LAST_CHECK }));
+    const halted = currentStatusEntry(stopped());
+    expect(halted?.id).not.toBe(calm?.id);
+  });
+
+  it('puts the stop above everything older', () => {
+    const entries = feedEntries(
+      stopped({ incidents: [incident({ end: LAST_CHECK - 100, start: LAST_CHECK - 700 })] }),
+      NOW,
+    );
+    expect(entries[0].title).toBe('Checks have stopped');
+  });
+
+  it('dates an incident that was open at the last check by that check, not by today', () => {
+    const entries = feedEntries(
+      stopped({
+        monitors: [monitor({ status: 'down' }), monitor({ id: 'docs', name: 'Docs' })],
+        incidents: [
+          incident({ end: null, start: LAST_CHECK - 600, durationSeconds: 600 }),
+        ],
+      }),
+      NOW,
+    );
+    const open = entries.find((entry) => entry.title.includes('unavailable'));
+    expect(open?.title).toBe('Alpha service was unavailable at the last check');
+    expect(open?.updated).toBe(LAST_CHECK);
+    expect(open?.summary).toContain('when checks stopped');
+  });
+
+  it('stamps the document with the last check, which does not move', () => {
+    const xml = buildAtomFeed(feedEntries(stopped(), NOW), NOW);
+    expect(xml).toContain(`<updated>${new Date(LAST_CHECK * 1000).toISOString()}</updated>`);
+  });
+});
+
+describe('when checking resumes after a gap', () => {
+  const GAP = { start: NOW - 90 * 86_400, end: NOW - 3600 };
+
+  // Without this, a reader who was told the checks had stopped is shown the entry they already had.
+  it('is a change of state, dated from when the checks came back', () => {
+    const resumed = currentStatusEntry(view({ gaps: [GAP] }));
+    const before = currentStatusEntry(view());
+    expect(resumed?.title).toBe('All systems operational');
+    expect(resumed?.published).toBe(GAP.end);
+    expect(resumed?.id).not.toBe(before?.id);
+  });
+
+  it('does not move an older gap forward of a later incident', () => {
+    const entry = currentStatusEntry(
+      view({ gaps: [GAP], incidents: [incident({ start: NOW - 700, end: NOW - 500 })] }),
+    );
+    expect(entry?.published).toBe(NOW - 500);
+  });
+});
+
+describe('a monitor that has not been checked', () => {
+  const pending = () =>
+    view({
+      monitors: [monitor(), monitor({ id: 'cloud', name: 'Marfa Cloud', status: 'unchecked' })],
+    });
+
+  it('is not announced as operational', () => {
+    const entry = currentStatusEntry(pending());
+    expect(entry?.title).toBe('Marfa Cloud has not been checked yet');
+    expect(entry?.summary).toBe('No check has run yet for Marfa Cloud.');
+  });
+
+  it('gives way to a monitor that is down', () => {
+    const entry = currentStatusEntry(
+      view({
+        monitors: [
+          monitor({ status: 'down' }),
+          monitor({ id: 'cloud', name: 'Marfa Cloud', status: 'unchecked' }),
+        ],
+        incidents: [incident({ end: null, start: NOW - 400 })],
+      }),
+    );
+    expect(entry?.title).toBe('1 of 2 systems down');
   });
 });

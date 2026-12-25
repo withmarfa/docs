@@ -3,6 +3,7 @@ import { cn, iconButton } from '@withmarfa/docs-kit';
 import { PUBLIC_MONITORS, statusUrl } from '@/lib/shared';
 
 type ApiResponse = {
+  stale?: boolean;
   monitors?: Record<string, { up?: boolean }>;
 };
 
@@ -17,8 +18,9 @@ export function StatusIndicator({ className }: { className?: string }) {
     fetch(`${statusUrl}/api/data`, { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: ApiResponse | null) => {
-        const monitors = data?.monitors;
-        if (!monitors) return;
+        // Only an explicit `false`: a response that does not say whether the checks are running is not shown as fine.
+        if (!data?.monitors || data.stale !== false) return;
+        const monitors = data.monitors;
         const rendered = PUBLIC_MONITORS.map((id) => monitors[id]).filter(Boolean);
         if (rendered.length !== PUBLIC_MONITORS.length) return;
         setAllUp(rendered.every((monitor) => monitor?.up === true));

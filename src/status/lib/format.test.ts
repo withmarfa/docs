@@ -28,6 +28,9 @@ describe('formatting that has to match between server and client', () => {
     [360, '6 minutes'],
     [7200, '2 hours'],
     [7500, '2 hours 5 minutes'],
+    [86_400, '1 day'],
+    [90_000, '1 day 1 hour'],
+    [97 * 86_400, '97 days'],
   ])('describes a duration of %i seconds as "%s"', (seconds, expected) => {
     expect(formatDuration(seconds)).toBe(expected);
   });
