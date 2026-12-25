@@ -59,7 +59,7 @@ MARFA_ROOT=/path/to/marfa scripts/sync-from-marfa.sh   # defaults to ../marfa
 - Use a marfa checkout on an up-to-date `main` with its tags fetched.
 - Run it after an API, glossary, CLI, contract table or release change lands in marfa, and open a sync pull request.
 - **Fix a gap in `openapi.json` or a generated table in marfa's generator, never here.** The script takes only what marfa generates and commits. A list marfa doesn't generate gets a source there first.
-- **The script also adds the docs addresses that shipped Rust prints to `src/lib/cited-addresses.json`,** which only grows (`src/AGENTS.md`, "Printed addresses"). It reads them at the latest release tag, and everything else from the checkout. If a sync pull request fails `cited-addresses.test.ts`, a released program prints an address that no page answers: merge its page or add its redirect, as the failure says, and never edit marfa for it.
+- **The script also adds the docs addresses that marfa's Rust names to `src/lib/cited-addresses.json`,** which only grows (`src/AGENTS.md`, "Printed addresses"). It reads them at the latest release tag, and everything else from the checkout. When it says that no page has an address, look at the file it names: if a program prints the address, add it to the list, with its page or its redirect.
 - The script writes tables and labels, with no sentence of its own. What a value means is written on the page that includes the file.
 - **A sync can fail tests on pages it didn't touch.** A command or option marfa renamed or removed fails `command-check.test.ts` on every page that names it. A changed glossary row fails `glossary.test.ts` until the page's definition is read against it again (`src/AGENTS.md`, "Tests").
 
