@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import mdx from 'fumadocs-mdx/vite';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import { buildDefines, prerenderFilter } from '@withmarfa/docs-kit/vite';
+import { apiReference } from './src/lib/openapi.ts';
 
 export default defineConfig({
   define: buildDefines({ commitEnv: 'MARFA_BUILD_COMMIT', posthogKeyEnv: 'DOCS_POSTHOG_KEY' }),
@@ -13,6 +14,7 @@ export default defineConfig({
   },
   plugins: [
     mdx(),
+    apiReference(),
     tailwindcss(),
     cloudflare({ viteEnvironment: { name: 'ssr' } }),
     tanstackStart({
