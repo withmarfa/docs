@@ -224,3 +224,29 @@ describe('without an assets binding', () => {
     expect(html.status).toBe(404);
   });
 });
+
+describe('the search index', () => {
+  const handed: Promise<unknown>[] = [];
+  const refusing = { limit: async () => ({ success: false }) };
+  const request = (path: string, method = 'GET') => new Request(`${HOST}${path}`, { method, headers: { 'CF-Connecting-IP': '203.0.113.7' } });
+  const withWaitUntil = (limiters = {}) => createWorkerHandler({ app, limiters, waitUntil: (promise) => void handed.push(promise) });
+
+  it('is not started by a client the rate limit refuses, a page or a preflight', async () => {
+    const limited = withWaitUntil({ mcp: refusing, search: refusing, siteSearch: refusing });
+    for (const path of ['/mcp', '/api/docs/search?q=backup', '/api/search?query=backup']) {
+      expect((await limited(request(path, path === '/mcp' ? 'POST' : 'GET'))).status).toBe(429);
+    }
+    await withWaitUntil()(request('/quickstart'));
+    await withWaitUntil()(request('/mcp', 'OPTIONS'));
+    expect(handed).toHaveLength(0);
+  });
+
+  it('is started once, on the first request to a search address, and is built when its promise settles', async () => {
+    const open = withWaitUntil();
+    await open(request('/mcp', 'POST'));
+    await open(request('/api/docs/search?q=backup'));
+    await open(request('/api/search?query=backup'));
+    expect(handed).toHaveLength(1);
+    await expect(handed[0]).resolves.toBeUndefined();
+  }, 30_000);
+});

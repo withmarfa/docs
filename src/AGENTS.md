@@ -18,7 +18,7 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 ## Worker entry
 
 - **A new request-level behavior is a stage** in `src/lib/worker.ts`, with a case in `src/lib/worker.test.ts`. One that every docs site needs is a stage in the kit. A stage with its own logic sits in its own module and takes what it needs from `createWorkerHandler`'s options, so a test can run it with fakes.
-- **The order matters:** counting, rate limit, trailing slash, Markdown negotiation, static files. Counting is outermost so that it sees the final response.
+- **The order matters:** counting, rate limit, search warm-up, trailing slash, Markdown negotiation, static files. Counting is outermost so that it sees the final response.
 - **`run_worker_first` in `wrangler.jsonc` must cover page addresses.** Prerendered pages are static files, and a static file otherwise answers before the Worker reads the `Accept` header.
 - **One address per page, without a trailing slash.** `html_handling: "drop-trailing-slash"` and the kit's `trailingSlash` stage keep it so. Never write an internal link with a trailing slash.
 - **Every answer for a page address carries `Vary: Accept`,** and one that prefers Markdown gets the page's Markdown copy.
