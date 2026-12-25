@@ -1,5 +1,6 @@
 import { rateLimited } from '@/lib/docs-api';
 import { mcpRateLimited } from '@/lib/mcp/server';
+import { withoutTrailingSlash } from '@withmarfa/docs-kit';
 import type { Stage } from '@withmarfa/docs-kit/server';
 
 // Cloudflare's Workers rate limiting binding, keyed by client address; counts are per location and approximate, which suits a flood guard. The MCP tools specification says a server MUST rate limit tool invocations.
@@ -17,7 +18,7 @@ export function rateLimit(limiters: Limiters): Stage {
     if (request.method === 'OPTIONS') return next(request);
 
     // The router answers a write to `/mcp/` too, and the slash redirect is for reads alone.
-    const pathname = new URL(request.url).pathname.replace(/\/+$/, '');
+    const pathname = withoutTrailingSlash(new URL(request.url).pathname);
     const mcp = pathname === '/mcp';
     const limiter = mcp
       ? limiters.mcp
