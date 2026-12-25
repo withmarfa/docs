@@ -1,5 +1,5 @@
 - **Family:** Tickets (`tickets`)
-- **Version:** 0.0.55
+- **Version:** 0.0.56
 - **Added in:** plugins release 0.0.13
 - **Mark:** `lucide:ticket`
 - **Maker:** WithMarfa
