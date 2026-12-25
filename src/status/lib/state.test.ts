@@ -6,6 +6,7 @@ import {
   PUBLIC_MONITORS,
   STALE_AFTER_SECONDS,
   UPTIME_BAR_DAYS,
+  WRITE_INTERVAL_SECONDS,
   buildView,
   incidentDuration,
   isStale,
@@ -77,6 +78,21 @@ describe('parsing what the checker wrote', () => {
     ['JSON of the wrong shape', '{"lastUpdate":7}'],
   ])('never throws on %s', (_label, raw) => {
     expect(() => parseState(raw)).not.toThrow();
+  });
+
+  // `parseState` would otherwise hand a string, a negative or a null on as a last check: `isStale` is false for each, and the page reads "Checked NaN days ago".
+  it.each([
+    ['a string', '"abc"'],
+    ['a numeral in a string', '"1788651670"'],
+    ['negative', '-5'],
+    ['zero', '0'],
+    ['null', 'null'],
+    ['an object', '{}'],
+    ['a boolean', 'true'],
+  ])('reads a last update that is %s as no check recorded', (_label, value) => {
+    const state = parseState(`{"lastUpdate":${value},"incident":{},"latency":{}}`);
+    expect(state.lastUpdate).toBe(0);
+    expect(buildView(state, null, PUBLIC_MONITORS, CAPTURED_AT).empty).toBe(true);
   });
 
   it('reports an unusable store as empty rather than as healthy', () => {
@@ -509,9 +525,25 @@ describe('when the checks have stopped', () => {
     [STALE_AFTER_SECONDS, false],
     [STALE_AFTER_SECONDS + 1, true],
     [3 * DAY, true],
-    [-600, false],
+    [-5, false],
+    [-WRITE_INTERVAL_SECONDS, false],
+    [-WRITE_INTERVAL_SECONDS - 1, true],
+    [-30 * DAY, true],
   ])('an age of %i seconds is stale: %s', (age, stale) => {
     expect(isStale(CAPTURED_AT - age, CAPTURED_AT)).toBe(stale);
+  });
+
+  // The freshness guard calls a stamp more than one write interval ahead "ahead-of-clock": a broken clock is not a fresh check.
+  it.each([
+    { label: 'a few seconds ahead', ahead: 5, stale: false },
+    { label: 'a month ahead', ahead: 30 * DAY, stale: true },
+    { label: 'in milliseconds', ahead: CAPTURED_AT * 1000, stale: true },
+  ])('a last update $label is stale: $stale, and all up only if not', ({ ahead, stale }) => {
+    const state = capturedWithCloud();
+    state.lastUpdate = CAPTURED_AT + ahead;
+    const view = buildView(state, PUBLIC_META, PUBLIC_MONITORS, CAPTURED_AT);
+    expect(view.stale).toBe(stale);
+    expect(view.allUp).toBe(!stale);
   });
 
   it('never calls an empty store stale, which has its own page', () => {
@@ -524,6 +556,7 @@ describe('when the checks have stopped', () => {
     const intervals = Number(
       /STORE_MAX_AGE_SECONDS=\$\(\(STORE_WRITE_INTERVAL_SECONDS \* (\d+)\)\)/.exec(freshnessScript)?.[1],
     );
+    expect(WRITE_INTERVAL_SECONDS).toBe(interval);
     expect(STALE_AFTER_SECONDS).toBe(interval * intervals);
   });
 
@@ -580,7 +613,14 @@ describe('when the checks have stopped', () => {
     state.incident.docs = { start: [[lastCheck - 3600]], end: [null], error: [['Timeout']] };
     const view = buildView(state, PUBLIC_META, ['docs'], later);
     expect(view.incidents[0].durationSeconds).toBe(3600);
-    expect(view.incidents[0].gapSeconds).toBe(2 * DAY);
+  });
+
+  // Nobody knows the outage went on while nobody watched, so "stopped for 2 days of this" would say it did.
+  it('does not say checks stopped for any of an outage that was open when they did', () => {
+    const state = capturedWithCloud();
+    state.incident.docs = { start: [[lastCheck - 3600]], end: [null], error: [['Timeout']] };
+    const view = buildView(state, PUBLIC_META, ['docs'], later);
+    expect(view.incidents[0].gapSeconds).toBe(0);
   });
 });
 
@@ -690,6 +730,35 @@ describe('time when nothing was checking', () => {
     expect(result.incidents[0].end).toBe(TODAY - 5 * DAY);
     expect(result.incidents[0].gapSeconds).toBe(13 * DAY - 3600);
     expect(result.incidents[0].durationSeconds).toBe(15 * DAY - (13 * DAY - 3600));
+  });
+
+  // The checker writes at once when a status changes, so it can stop on the tick an outage begins: the incident then has no second of watched time.
+  describe('an outage that began on the tick checking stopped', () => {
+    const BEGAN = TODAY - 5 * DAY + 12 * 3600;
+    const incident = (end: number | null) => ({
+      api: { start: [[BEGAN]], end: [end], error: [['Timeout']] },
+    });
+
+    it.each([
+      ['while checks are still stopped', null, [], NOON + 2 * DAY],
+      ['after checks return', TODAY - 2 * DAY, [{ start: BEGAN, end: TODAY - 2 * DAY }], NOON],
+    ])('does not paint its day green %s', (_label, end, gaps, now) => {
+      const monitor = buildView(
+        baseState(end === null ? BEGAN : NOON, { incident: incident(end) }),
+        { ...META, since: NOON - 40 * DAY, gaps },
+        ['api'],
+        now,
+      ).monitors[0];
+      const day = monitor.days.find((cell) => cell.start === TODAY - 5 * DAY);
+      expect(day?.status).toBe('partial');
+      expect(day?.downSeconds).toBe(0);
+    });
+
+    it('leaves a day it did not begin on grey inside the gap', () => {
+      const monitor = view([{ start: BEGAN, end: TODAY - 2 * DAY }], { incident: incident(TODAY - 2 * DAY) });
+      expect(cell(monitor, 4).status).toBe('unknown');
+      expect(cell(monitor, 3).status).toBe('unknown');
+    });
   });
 
   it('keeps the gaps the checker reported, for the page to list', () => {

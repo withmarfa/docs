@@ -26,15 +26,9 @@ function StatusPage() {
           <>
             <StatusHeader view={view} now={now} />
 
-            {view.stale ? (
-              <p className="mt-8 text-sm text-fd-muted-foreground">
-                What the last check found:
-              </p>
-            ) : null}
-
-            <ul className={`${view.stale ? 'mt-3' : 'mt-8'} space-y-3`}>
+            <ul className="mt-8 space-y-3">
               {view.monitors.map((monitor) => (
-                <MonitorRow key={monitor.id} monitor={monitor} now={now} stale={view.stale} />
+                <MonitorRow key={monitor.id} monitor={monitor} stale={view.stale} />
               ))}
             </ul>
 

@@ -41,15 +41,7 @@ function rowStatus(
     : { tone: 'down', label: 'Down', className: 'text-red-700 dark:text-red-400' };
 }
 
-export function MonitorRow({
-  monitor,
-  now,
-  stale,
-}: {
-  monitor: MonitorView;
-  now: number;
-  stale: boolean;
-}) {
+export function MonitorRow({ monitor, stale }: { monitor: MonitorView; stale: boolean }) {
   const status = rowStatus(monitor, stale);
 
   return (
@@ -85,13 +77,7 @@ export function MonitorRow({
       {monitor.status === 'down' ? (
         <p className={`mt-2 text-sm ${stale ? MUTED : 'text-red-700 dark:text-red-400'}`}>
           {monitor.error ?? 'Not responding'}
-          {monitor.downSince
-            ? stale
-              ? `, since ${formatAbsolute(monitor.downSince)}`
-              : `, since ${formatAbsolute(monitor.downSince)} and lasting ${formatDuration(
-                  now - monitor.downSince,
-                )} so far`
-            : null}
+          {monitor.downSince ? `, since ${formatAbsolute(monitor.downSince)}` : null}
         </p>
       ) : null}
 
@@ -170,6 +156,8 @@ export function IncidentTable({
                   ) : (
                     <span className="text-red-700 dark:text-red-400">Ongoing</span>
                   )
+                ) : event.durationSeconds === 0 ? (
+                  'Not known'
                 ) : (
                   formatDuration(event.durationSeconds)
                 )}

@@ -112,7 +112,6 @@ export function currentStatusEntry(view: StatusView): FeedEntry | null {
   const total = view.monitors.length;
   const down = view.monitors.filter((monitor) => monitor.status === 'down');
   const unchecked = view.monitors.filter((monitor) => monitor.status === 'unchecked');
-  const since = formatAbsolute(changedAt);
 
   return {
     id: `tag:marfa.so,2026:status/state/${changedAt}`,
@@ -123,10 +122,10 @@ export function currentStatusEntry(view: StatusView): FeedEntry | null {
       down.length > 0
         ? `${down.map((monitor) => monitor.name).join(', ')} ${
             down.length === 1 ? 'is' : 'are'
-          } not responding, since ${since}.`
+          } not responding, since ${formatAbsolute(changedAt)}.`
         : unchecked.length > 0
           ? `No check has run yet for ${joinNames(unchecked.map((monitor) => monitor.name))}.`
-          : `All ${total} systems have been responding normally since ${since}.`,
+          : `All ${total} systems are responding normally.`,
   };
 }
 

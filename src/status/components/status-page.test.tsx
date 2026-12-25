@@ -5,6 +5,7 @@ import { STALE_AFTER_SECONDS, buildView } from '../lib/state';
 import type { StatusView } from '../lib/state';
 import type { PageMeta } from '../lib/types';
 import { StatusHeader } from './status-header';
+import { UptimeBar } from './uptime-bar';
 import { GapList, IncidentTable, MonitorRow } from './status-rows';
 
 const DAY = 86_400;
@@ -30,11 +31,9 @@ function viewAt(now: number, opts: { down?: boolean; cloud?: boolean } = {}): St
   return buildView(state, META, ['docs', 'cloud'], now);
 }
 
-function rows(view: StatusView, now: number) {
+function rows(view: StatusView) {
   return view.monitors
-    .map((monitor) =>
-      renderToStaticMarkup(<MonitorRow monitor={monitor} now={now} stale={view.stale} />),
-    )
+    .map((monitor) => renderToStaticMarkup(<MonitorRow monitor={monitor} stale={view.stale} />))
     .join('');
 }
 
@@ -45,12 +44,29 @@ describe('the page while checks are running', () => {
   const view = viewAt(now, { down: true });
 
   it('says what each system is now, in color', () => {
-    const html = rows(view, now);
+    const html = rows(view);
     expect(html).toContain('Down');
     expect(html).toContain('Operational');
     expect(html).toContain('bg-red-500');
     expect(html).toContain('bg-emerald-500');
-    expect(html).toContain('lasting');
+    expect(html).toContain('since 5 September 2026, 21:46 UTC');
+  });
+
+  // The incident's span can hold time nobody watched, so a length counted from its start would count it.
+  it('says since when a system is down, and not for how long', () => {
+    const gaps = [{ start: LAST_CHECK - 7200 + 600, end: LAST_CHECK - 300 }];
+    const afterGap = buildView(
+      syntheticState(LAST_CHECK, {
+        latency: { docs: checkedAt(LAST_CHECK) },
+        incident: { docs: { start: [[LAST_CHECK - 2 * DAY]], end: [null], error: [['Timeout']] } },
+      }),
+      { ...META, gaps },
+      ['docs'],
+      LAST_CHECK + 60,
+    );
+    const html = rows(afterGap);
+    expect(html).toContain('since 3 September 2026, 23:46 UTC');
+    expect(html).not.toMatch(/lasting|so far|2 days/);
   });
 
   it('puts "All systems operational" only over a fleet that is all up', () => {
@@ -65,7 +81,7 @@ describe('the page once the checks have stopped', () => {
   const now = LAST_CHECK + 3 * DAY;
   const view = viewAt(now, { down: true });
   const header = renderToStaticMarkup(<StatusHeader view={view} now={now} />);
-  const html = rows(view, now);
+  const html = rows(view);
 
   it('says the checks have stopped and when the last one ran', () => {
     expect(header).toContain('Checks have stopped');
@@ -87,7 +103,7 @@ describe('the page once the checks have stopped', () => {
     expect(html).not.toMatch(GREEN_OR_RED_DOT_OR_TEXT);
   });
 
-  it('does not say an old outage is still lasting', () => {
+  it('says since when an old outage began, and not how long it has lasted', () => {
     expect(html).not.toContain('lasting');
     expect(html).toContain('since 5 September 2026, 21:46 UTC');
   });
@@ -100,9 +116,70 @@ describe('the page once the checks have stopped', () => {
     expect(table).toContain('Open at the last check');
   });
 
+  it('does not say how long checks stopped for an outage that was open when they did', () => {
+    const table = renderToStaticMarkup(
+      <IncidentTable incidents={view.incidents} stale={view.stale} unwatched />,
+    );
+    expect(table).not.toContain('Checks stopped for');
+  });
+
   it('is stale exactly when the guard says so', () => {
     expect(viewAt(LAST_CHECK + STALE_AFTER_SECONDS).stale).toBe(false);
     expect(viewAt(LAST_CHECK + STALE_AFTER_SECONDS + 1).stale).toBe(true);
+  });
+});
+
+describe('a last check dated ahead of the clock', () => {
+  const now = LAST_CHECK;
+  const view = buildView(
+    syntheticState(LAST_CHECK + 30 * DAY, { latency: { docs: checkedAt(LAST_CHECK), cloud: checkedAt(LAST_CHECK) } }),
+    META,
+    ['docs', 'cloud'],
+    now,
+  );
+  const header = renderToStaticMarkup(<StatusHeader view={view} now={now} />);
+
+  it('says checks have stopped, never that the last check ran just now', () => {
+    expect(header).toContain('Checks have stopped');
+    expect(header).toContain('has not happened yet');
+    expect(header).not.toMatch(/just now|operational/i);
+    expect(rows(view)).not.toMatch(GREEN_OR_RED_DOT_OR_TEXT);
+  });
+});
+
+describe('an outage that began as checks stopped', () => {
+  const now = LAST_CHECK + 3 * DAY;
+  const view = buildView(
+    syntheticState(LAST_CHECK, {
+      latency: { docs: checkedAt(LAST_CHECK) },
+      incident: { docs: { start: [[LAST_CHECK]], end: [null], error: [['Timeout']] } },
+    }),
+    META,
+    ['docs'],
+    now,
+  );
+
+  it('is not a day with no incidents on the bar', () => {
+    const [monitor] = view.monitors;
+    const html = renderToStaticMarkup(
+      <UptimeBar days={monitor.days} uptime={monitor.uptime} observedDays={monitor.observedDays} />,
+    );
+    expect(html).toContain('5 September 2026: an incident began, and checks stopped for 13 minutes');
+    expect(html).not.toContain('5 September 2026: no incidents');
+  });
+
+  it('is not "1 seconds" in the table once checks return', () => {
+    const [incident] = view.incidents;
+    const html = renderToStaticMarkup(
+      <IncidentTable
+        incidents={[{ ...incident, end: now, gapSeconds: 3 * DAY }]}
+        stale={false}
+        unwatched
+      />,
+    );
+    expect(html).not.toContain('1 seconds');
+    expect(html).toContain('Not known');
+    expect(html).toContain('Checks stopped for 3 days of this');
   });
 });
 
@@ -111,7 +188,7 @@ describe('a system that has not been checked', () => {
   const view = viewAt(now, { cloud: false });
 
   it('is neither operational nor down', () => {
-    const html = rows(view, now);
+    const html = rows(view);
     expect(html).toContain('Not checked yet');
     expect(html).toContain('its status is not known');
     expect(html).not.toMatch(/>Down</);
@@ -126,7 +203,7 @@ describe('a system that has not been checked', () => {
 
   it('has a bar with no green in it', () => {
     const cloud = renderToStaticMarkup(
-      <MonitorRow monitor={view.monitors[1]} now={now} stale={false} />,
+      <MonitorRow monitor={view.monitors[1]} stale={false} />,
     );
     expect(cloud).not.toContain('bg-emerald-500');
     expect(cloud).toContain('no checks in 90 days');

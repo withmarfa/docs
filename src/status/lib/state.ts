@@ -11,12 +11,16 @@ export { PUBLIC_MONITORS } from '../../lib/shared';
 // Retention in the checker, and so the widest window we can report.
 export const HISTORY_WINDOW_SECONDS = 90 * 24 * 60 * 60;
 
-// The checker writes every 3 minutes, so a store this old has missed three writes. `.github/scripts/check-store-freshness.sh` uses the same figure, and a test keeps the two equal.
-export const STALE_AFTER_SECONDS = 540;
+// The checker writes every 180 seconds, and three missed writes mean it has stopped. `.github/scripts/check-store-freshness.sh` uses the same figures, and a test keeps them equal.
+export const WRITE_INTERVAL_SECONDS = 180;
+export const STALE_AFTER_SECONDS = 3 * WRITE_INTERVAL_SECONDS;
 
-// An empty store has no last check to be old, and a clock slightly behind the checker's is not a stop.
+// An empty store has no last check to be old. A stamp more than one write interval ahead of the clock is a broken clock, not a fresh check; a few seconds ahead is two clocks disagreeing.
 export function isStale(lastUpdate: number, now: number): boolean {
-  return lastUpdate > 0 && now - lastUpdate > STALE_AFTER_SECONDS;
+  return (
+    lastUpdate > 0 &&
+    (now - lastUpdate > STALE_AFTER_SECONDS || lastUpdate - now > WRITE_INTERVAL_SECONDS)
+  );
 }
 
 // The checker re-seeds a zero-length placeholder incident at the retention window's far edge on every tick. Not an outage.
@@ -48,8 +52,13 @@ export function parseState(raw: string | null): CompactedState {
   if (!raw) return EMPTY_STATE;
   try {
     const parsed = JSON.parse(raw) as Partial<CompactedState>;
+    const { lastUpdate } = parsed;
     return {
-      lastUpdate: parsed.lastUpdate ?? 0,
+      // Anything but a positive number is no check recorded: a string or a negative would compare as fresh.
+      lastUpdate:
+        typeof lastUpdate === 'number' && Number.isFinite(lastUpdate) && lastUpdate > 0
+          ? lastUpdate
+          : 0,
       overallUp: parsed.overallUp ?? 0,
       overallDown: parsed.overallDown ?? 0,
       incident: parsed.incident ?? {},
@@ -261,8 +270,10 @@ function dayCells(
     }
 
     const share = downSeconds / observedSeconds;
+    // An outage can begin on the tick before checks stop, with no watched second: still not a day without an incident.
+    const began = incidents.some(({ start: [at] }) => at >= from && at < start + DAY);
     const status: DayStatus =
-      downSeconds === 0 ? 'up' : share < DOWN_SHARE ? 'partial' : 'down';
+      share >= DOWN_SHARE ? 'down' : downSeconds > 0 || began ? 'partial' : 'up';
     cells.push({ start, status, downSeconds, observedSeconds, gapSeconds });
   }
 
@@ -407,7 +418,8 @@ export function buildView(
   const incidents: Incident[] = [];
   for (const monitor of monitors) {
     for (const incident of realIncidents(state, monitor.id)) {
-      const end = incident.end ?? now;
+      // Not `now` while stopped: nobody knows the outage went on after the last check.
+      const end = incident.end ?? (stale ? state.lastUpdate : now);
       incidents.push({
         monitorId: monitor.id,
         monitorName: monitor.name,

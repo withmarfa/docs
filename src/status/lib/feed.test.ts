@@ -6,7 +6,9 @@ import {
   feedEntries,
   incidentsToEntries,
 } from './feed';
+import { checkedAt, syntheticState } from './fixtures/synthetic';
 import { formatAbsolute } from './format';
+import { buildView } from './state';
 import type { Incident, MonitorView, StatusView } from './state';
 
 const NOW = 1_788_652_000;
@@ -230,6 +232,16 @@ describe('the state of things, as an entry', () => {
   it('has nothing to say when the store is empty', () => {
     expect(currentStatusEntry(view({ empty: true, lastUpdate: 0 }))).toBeNull();
   });
+
+  // The checker drops a gap 90 days after it ends, and a monitor can be added with no gap: a date in the sentence would reach back over time nobody watched, or before a monitor was checked.
+  it.each([
+    ['nothing is recorded but the start', {}],
+    ['a gap has been dropped from the record', { since: NOW - 200 * 86_400 }],
+    ['a gap is recorded', { gaps: [{ start: NOW - 90 * 86_400, end: NOW - 3600 }] }],
+    ['an incident has ended', { incidents: [incident({ end: NOW - 300 })] }],
+  ])('claims no stretch of time for the fleet when %s', (_label, over) => {
+    expect(currentStatusEntry(view(over))?.summary).toBe('All 2 systems are responding normally.');
+  });
 });
 
 describe('the document a subscriber actually receives', () => {
@@ -323,6 +335,22 @@ describe('when the checks have stopped', () => {
   it('stamps the document with the last check, which does not move', () => {
     const xml = buildAtomFeed(feedEntries(stopped(), NOW), NOW);
     expect(xml).toContain(`<updated>${new Date(LAST_CHECK * 1000).toISOString()}</updated>`);
+  });
+
+  // Nobody knows an outage went on while nobody watched, and a reader's copy must not change on every poll.
+  it('says the same about an outage that was open, however long checks stay stopped', () => {
+    const state = syntheticState(LAST_CHECK, {
+      latency: { docs: checkedAt(LAST_CHECK) },
+      incident: { docs: { start: [[LAST_CHECK - 3600]], end: [null], error: [['Timeout']] } },
+    });
+    const meta = { since: LAST_CHECK - 30 * 86_400, monitors: [{ id: 'docs', name: 'Docs' }], maintenances: [] };
+    const at = (now: number) => feedEntries(buildView(state, meta, ['docs'], now), now);
+
+    const soon = at(LAST_CHECK + 3600);
+    expect(at(LAST_CHECK + 3 * 86_400)).toEqual(soon);
+    const open = soon.find((entry) => entry.title.includes('unavailable'));
+    expect(open?.summary).toBe('Docs had been unavailable for 1 hour when checks stopped. No response.');
+    expect(open?.updated).toBe(LAST_CHECK);
   });
 });
 

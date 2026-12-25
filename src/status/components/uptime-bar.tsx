@@ -16,7 +16,8 @@ function describe(day: DayCell): string {
   }
   const watched =
     day.gapSeconds > 0 ? `, and checks stopped for ${formatDuration(day.gapSeconds)}` : '';
-  if (day.downSeconds === 0) return `${date}: no incidents${watched}`;
+  if (day.status === 'up') return `${date}: no incidents${watched}`;
+  if (day.downSeconds === 0) return `${date}: an incident began${watched}`;
   return `${date}: down for ${formatDuration(day.downSeconds)}${watched}`;
 }
 

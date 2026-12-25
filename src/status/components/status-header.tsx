@@ -33,9 +33,10 @@ export function StatusHeader({ view, now }: { view: StatusView; now: number }) {
         </h1>
         {view.stale ? (
           <p className="basis-full text-sm text-fd-muted-foreground">
-            The last check ran {formatAge(view.lastUpdate, now)}, on{' '}
-            {formatAbsolute(view.lastUpdate)}. Everything below is from then, so it may
-            not be true now.
+            {view.lastUpdate > now
+              ? `The last check is dated ${formatAbsolute(view.lastUpdate)}, which has not happened yet, so when it ran is not known.`
+              : `The last check ran ${formatAge(view.lastUpdate, now)}, on ${formatAbsolute(view.lastUpdate)}.`}{' '}
+            Everything below is from that check, so it may not be true now.
           </p>
         ) : (
           <p className="text-sm text-fd-muted-foreground">

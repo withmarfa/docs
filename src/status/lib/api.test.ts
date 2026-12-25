@@ -3,7 +3,7 @@ import capturedState from './fixtures/captured-state.json';
 import liveResponse from './fixtures/live-api-response.json';
 import { buildApiResponse } from './api';
 import { checkedAt } from './fixtures/synthetic';
-import { PUBLIC_MONITORS, STALE_AFTER_SECONDS, parseState } from './state';
+import { PUBLIC_MONITORS, STALE_AFTER_SECONDS, WRITE_INTERVAL_SECONDS, parseState } from './state';
 import type { CompactedState, PageMeta } from './types';
 
 const CAPTURED_STATE = parseState(JSON.stringify(capturedState));
@@ -123,6 +123,16 @@ describe('the published contract', () => {
 
   it('says the checks are running when the store was written recently', () => {
     expect(buildApiResponse(STATE, META, STATE.lastUpdate + STALE_AFTER_SECONDS).stale).toBe(false);
+  });
+
+  // The docs indicator is green only when `stale` is false: a stamp from a broken clock must not read as a recent check.
+  it('says the checks have stopped when the store is stamped well ahead of the clock', () => {
+    const ahead = (seconds: number) =>
+      buildApiResponse({ ...STATE, lastUpdate: NOW + seconds }, META, NOW).stale;
+    expect(ahead(5)).toBe(false);
+    expect(ahead(WRITE_INTERVAL_SECONDS)).toBe(false);
+    expect(ahead(WRITE_INTERVAL_SECONDS + 1)).toBe(true);
+    expect(ahead(30 * 86_400)).toBe(true);
   });
 
   it('says the checks have stopped once the store is past the window, and still reports what was last known', () => {
