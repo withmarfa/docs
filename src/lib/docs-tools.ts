@@ -41,7 +41,7 @@ function isConcept(page: SearchPage): boolean {
 }
 
 // Shares `searchServer` with `/api/search`, so one cold start builds one index.
-export const { searchServer, createSearchServer, searchDocs } = createSearch(source, {
+export const { searchServer, createSearchServer, searchDocs, warm } = createSearch(source, {
   kindOf,
   kindWeights: KIND_WEIGHTS,
   isConcept,

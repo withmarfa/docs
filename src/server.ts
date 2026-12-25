@@ -10,6 +10,7 @@ export default createServerEntry({
       app: async (forwarded) => handler.fetch(forwarded, opts),
       // `__POSTHOG_KEY__` is empty in a build without a key, which counts nothing.
       analytics: { key: __POSTHOG_KEY__, waitUntil, limiter: env.DOCS_COUNT_LIMITER },
+      waitUntil,
       limiters: {
         mcp: env.DOCS_MCP_LIMITER,
         search: env.DOCS_SEARCH_LIMITER,
