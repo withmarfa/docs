@@ -19,7 +19,7 @@ export const listings: readonly { title: string; nodes: readonly TreeNode[] }[] 
   },
 ];
 
-// Each nested list names its role, because Safari drops the list semantics of a list drawn without markers.
+// Each nested list names its role, because Safari drops the list semantics of a list drawn without markers (MDN, `list-style`, "Accessibility").
 function Node({ node }: { node: TreeNode }): ReactNode {
   return (
     <li>

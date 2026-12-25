@@ -9,8 +9,7 @@
 #   unreachable  no usable response
 #   unreadable   a 2xx whose body is not the status document
 
-# The checker writes at most once per `kvWriteCooldownMinutes` (unset, so three).
-# Three intervals is the threshold, derived so the two move together.
+# The checker writes every 180 seconds, a figure its own repository sets. Three intervals is the threshold.
 STORE_WRITE_INTERVAL_SECONDS="${STORE_WRITE_INTERVAL_SECONDS:-180}"
 STORE_MAX_AGE_SECONDS=$((STORE_WRITE_INTERVAL_SECONDS * 3))
 
