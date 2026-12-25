@@ -316,6 +316,12 @@ describe('an address that a released program prints and no page answers', () => 
     },
   );
 
+  // Trimming with a regex such as `/\/+$/` takes time that grows with the square of the run.
+  it('reads a long run of slashes in linear time', { timeout: 2000 }, async () => {
+    const res = await read(`/${'/'.repeat(100_000)}x`, 'text/html');
+    expect(res.status).toBe(404);
+  });
+
   it('leaves a page and its .md copy alone', async () => {
     expect((await read('/quickstart', 'text/html')).status).toBe(200);
     seen.length = 0;

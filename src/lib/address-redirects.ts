@@ -1,3 +1,4 @@
+import { withoutTrailingSlash } from '@withmarfa/docs-kit';
 import type { Stage } from '@withmarfa/docs-kit/server';
 import printed from './address-redirects.json';
 
@@ -11,7 +12,7 @@ export function addressRedirects(redirects: AddressRedirects): Stage {
   return async (request, next) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return next(request);
     const url = new URL(request.url);
-    const path = url.pathname.replace(/\/+$/, '');
+    const path = withoutTrailingSlash(url.pathname);
     const markdown = path.endsWith('.md');
     const page = moved.get(markdown ? path.slice(0, -'.md'.length) : path);
     if (page === undefined) return next(request);
