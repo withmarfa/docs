@@ -18,13 +18,6 @@ function CentredLayout({ main, rail }: { main: ReactNode; rail: ReactNode }) {
 }
 
 export const APIPage = createOpenAPIPage({
-  // The restore action takes a raw gzip archive, a media type the renderer does not know; without an adapter the page throws.
-  mediaAdapters: {
-    'application/gzip': {
-      encode: ({ body }) => body as BodyInit,
-      generateExample: () => undefined,
-    },
-  },
   showResponseSchema: false,
   content: {
     renderResponseTabs: ({ tabs }) => <ResponseExamples tabs={tabs} />,
