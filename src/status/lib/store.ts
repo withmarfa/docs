@@ -12,21 +12,15 @@ const CACHE_TTL_MS = 30_000;
 
 let cached: { at: number; value: RawStore } | null = null;
 
-async function readKey(key: string): Promise<string | null> {
-  const row = await env.UPTIMEFLARE_D1.prepare(
-    'SELECT value FROM uptimeflare WHERE key = ?',
-  )
-    .bind(key)
-    .first<{ value: string }>();
-  return row?.value ?? null;
-}
-
 export async function readStore(now = Date.now()): Promise<RawStore> {
   if (cached && now - cached.at < CACHE_TTL_MS) return cached.value;
 
-  // Both keys or neither: fresh state with a stale set of labels shows the right numbers against the wrong names.
-  const [state, meta] = await Promise.all([readKey('state'), readKey('meta')]);
-  const value: RawStore = { state, meta };
+  // One query, so a write by the checker cannot land between the two reads: fresh state with an old set of gaps and labels paints unwatched days green.
+  const { results } = await env.UPTIMEFLARE_D1.prepare(
+    "SELECT key, value FROM uptimeflare WHERE key IN ('state', 'meta')",
+  ).all<{ key: string; value: string }>();
+  const values = new Map(results.map((row) => [row.key, row.value]));
+  const value: RawStore = { state: values.get('state') ?? null, meta: values.get('meta') ?? null };
   cached = { at: now, value };
   return value;
 }
