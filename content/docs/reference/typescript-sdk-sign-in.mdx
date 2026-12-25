@@ -1,0 +1,72 @@
+---
+title: TypeScript SDK OAuth helpers
+description: The helpers of @withmarfa/client that register an app, ask for the owner's approval, exchange, refresh and revoke tokens, with the errors they throw.
+job: A developer looks up the TypeScript SDK's helpers for signing an app in with OAuth.
+---
+
+The [TypeScript SDK](/reference/typescript-sdk), `@withmarfa/client`, exports helpers that sign an app in with OAuth by the code flow. They make the requests and check the answers. [Connect an app with OAuth](/build/connect-an-app), [Connect a web page](/build/connect-a-web-page) and [Keep an app signed in](/build/keep-an-app-signed-in) use them. They don't cover the [device flow](/build/connect-with-the-device-flow).
+
+## Read where the instance signs apps in
+
+`readAuthorizationServer(baseUrl, options?)` reads the instance's discovery document and returns it as an `AuthorizationServer`: its `issuer`, its endpoints and `scopes_supported`. `baseUrl` is the instance's sign-in address, an `http` or `https` origin with no path. Anything else throws a `TypeError`.
+
+`createSignIn({ server, ...options })` takes that `server` and returns the calls in the next section. Both take these options:
+
+| Option | What it is |
+| --- | --- |
+| `fetch` | Optional. A `fetch` to use instead of the global one |
+| `timeoutMs` | Optional. How long one request may take, 60,000 by default |
+
+**`server`, an authorization request and the tokens are plain JSON.** An app can store them, and finish or refresh in another process.
+
+## Calls
+
+| Call | What it does and returns |
+| --- | --- |
+| `register(registration)` | Registers the app. Returns the registration, with its `client_id` |
+| `isRegistered(clientId)` | Asks whether Marfa still knows the app. Returns `true` or `false` |
+| `authorizationRequest({ clientId, redirectUri, scope })` | Makes the approval page's address, with a new verifier and `state`. Sends nothing. Returns an `AuthorizationRequest`, whose `url` the app opens |
+| `exchange(request, { url })` | Checks the address the browser came back to, then exchanges its code. Returns `Tokens` |
+| `refresh({ clientId, refreshToken })` | Gets new tokens. Returns `RefreshedTokens`, which always hold a `refresh_token` |
+| `revoke({ clientId, token })` | Ends a token. A refresh token ends the owner's approval with it, unless it expired or its sign-in already ended. An access token ends alone |
+
+- **`expires_at` on the tokens** is when the access token expires, in milliseconds since 1970.
+- **`authorizationRequest` also takes** `prompt`, `maxAge` in seconds, and a `state` and `codeVerifier` that a platform's own OAuth helper made. A verifier that isn't 43 to 128 of the allowed characters throws a `TypeError`.
+- **`exchange` takes `{ code }` in place of `{ url }`** only when the platform's own OAuth helper already checked the answer. The SDK then checks nothing.
+- **`refresh` sends each refresh token once.** Callers at the same time share the request, and a later caller with an older token gets the newest tokens. After a failure, the token can be sent again.
+- **That holds within one JavaScript context,** for one loaded copy of the package. Two tabs, two processes, or a copy from `import` beside one from `require` need [a lock](/build/keep-an-app-signed-in#take-a-lock-across-tabs-and-processes).
+
+## Errors
+
+| Error | Thrown when | What the app does |
+| --- | --- | --- |
+| `SignInRefusedError` | Marfa refused. It holds the `status`, the `code` and `retryAfter`, the seconds of `Retry-After`, or `undefined` | Depends on `code`, as below |
+| `SignInInterruptedError` | No answer came, or one that isn't Marfa's, such as a proxy's. It holds the `cause`, and the `status` where an answer began | Keeps the tokens and tries again later, because what Marfa did is unknown. After an exchange, asks for approval again |
+| `SignInMismatchError` | What answered isn't what was asked, and nothing more was sent. It holds the `reason`, and the `issuer` the answer named | Depends on `reason`, as below |
+| `ContractMismatchError` | `readAuthorizationServer` reached an instance on [another contract version](/reference/typescript-sdk-contract) | Uses the release that matches the instance |
+
+The `code` of a `SignInRefusedError` says what to do:
+
+| `code` | What the app does |
+| --- | --- |
+| `invalid_grant` from `refresh` | Asks for approval again: the sign-in is over |
+| `invalid_grant` from `exchange` | Asks for approval again, and keeps any tokens it already holds: only the code was refused |
+| `invalid_client` | Registers again, then asks for approval |
+| Any other | Keeps the tokens. A `status` of `0` means the refusal came back to the redirect address, such as `access_denied` when the owner doesn't allow the app |
+
+The `reason` of a `SignInMismatchError` is one of these:
+
+| `reason` | What happened |
+| --- | --- |
+| `another_issuer` | From `readAuthorizationServer`, the instance signs apps in at `issuer`: confirm that address with the owner, then read the document there. From `exchange`, another server answered |
+| `another_state` | The answer belongs to another authorization request |
+| `redirected` | The address redirects elsewhere, such as from `http` to `https` |
+| `not_authorization_server` | The address serves no sign-in document the SDK can use |
+
+## In a web page
+
+A web page reads the answers to `isRegistered`, `exchange`, `refresh` and `revoke` only while the owner's approval covers its origin, or `cors_origins` names it. Otherwise each throws `SignInInterruptedError`. [Connect a web page with OAuth](/build/connect-a-web-page#when-the-owner-disconnects-the-page) says what a page does then.
+
+## Types
+
+`AppRegistration` and `RegisteredApp` are the body and answer of [Register an OAuth client](/reference/api/apps/registerOAuthClient). `SignIn`, `SignInOptions`, `AuthorizationOptions`, `AuthorizationAnswer` and `SignInMismatchReason` type the calls above.

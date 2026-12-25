@@ -1,0 +1,61 @@
+---
+title: Keep an app signed in with OAuth
+sidebar_label: Keep an app signed in
+description: Refresh an app's access token without ending its sign-in, tell a refusal from a lost answer, and disconnect.
+job: A builder keeps an app's sign-in working after the owner approved it.
+kind: how-to
+---
+
+An app that [asked for `offline_access`](/build/connect-an-app) holds an access token that lasts an hour, and a refresh token that gets new ones. The TypeScript examples use the `signIn` that `createSignIn` returned.
+
+## Refresh before the access token expires
+
+```http tab="HTTP" tab-group="client"
+POST /oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&refresh_token=<refresh_token>&client_id=<client_id>
+```
+
+```ts tab="TypeScript" tab-group="client"
+const next = await signIn.refresh({ clientId, refreshToken: stored.refresh_token });
+await saveTokens(next);
+```
+
+**Each refresh ends the refresh token you sent and answers a new one.** Sending the old one again ends the whole sign-in, so save the new tokens before anything uses them, and let callers of one token share one refresh. The TypeScript SDK shares it within one JavaScript context. In another language, make a second caller wait for the first answer.
+
+## Take a lock across tabs and processes
+
+Two tabs, two processes, or a browser extension's pages and its worker each run on their own, so they can send the same refresh token. **Put one lock around all of this:** read the stored tokens, check that they still need a refresh, refresh, and save.
+
+```ts title="access-token.ts"
+export const accessToken = () =>
+  navigator.locks.request("marfa-refresh", async () => {
+    const stored = await loadTokens();
+    if (stored.expires_at > Date.now() + 60_000) return stored.access_token;
+    const next = await signIn.refresh({ clientId, refreshToken: stored.refresh_token });
+    await saveTokens(next);
+    return next.access_token;
+  });
+```
+
+- **Keep one stored copy that every context reads,** such as `localStorage`, or `chrome.storage.local` in an extension. `sessionStorage` isn't one: a browser can copy it into a tab that the page opens, and a lock can't protect two copies.
+- **Take the same lock to save a new sign-in's tokens and to disconnect.** Otherwise, a refresh under way can overwrite them.
+- **Separate processes use a file lock,** or leave refreshing to one process.
+
+## When a refresh fails
+
+Two answers from Marfa mean signing in again, after [two checks](/build/ask-for-approval-again). The TypeScript SDK throws each as a `SignInRefusedError` with that `code`:
+
+- **`400 invalid_grant`:** the refresh token was used, expired or revoked, or the owner must sign in again. Start the approval again.
+- **`401 invalid_client`:** no client has this `client_id`. Register again, then start the approval.
+
+**After no answer, a timeout or a `5xx`, keep the tokens and retry the same refresh token later.** If the first try went through, the retry is a replay: Marfa answers `400 invalid_grant` and ends that sign-in: every token in its chain ([`keys-and-oauth/refresh-replay-chain`](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md#keys-and-oauthrefresh-replay-chain)). Only then start the approval again. The audit log records each replay as `auth.refresh.replayed`.
+
+An answer that isn't Marfa's, such as a proxy's `407`, a `429` or `403` from a service in front of Marfa, or a captive portal, is not a refusal from Marfa: keep the tokens and retry later. The TypeScript SDK throws `SignInInterruptedError` for it, and for no answer.
+
+## Disconnect the app
+
+To disconnect, post the refresh token as `token`, with the `client_id`, to `POST /oauth/revoke` as a form, or call `signIn.revoke({ clientId, token })`: it ends the app's tokens and the owner's approval. **A refresh token that expired, or whose sign-in already ended, ends nothing,** though Marfa still answers `200`. The owner can also cut an app off ([See and revoke access](/use/see-and-revoke-access)).
+
+The rules are in the [keys and sign-in](https://github.com/withmarfa/marfa/blob/main/conformance/spec/keys-and-oauth.md) chapter of the contract.
