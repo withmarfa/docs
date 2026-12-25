@@ -16,7 +16,8 @@ export function rateLimit(limiters: Limiters): Stage {
   return async (request, next) => {
     if (request.method === 'OPTIONS') return next(request);
 
-    const { pathname } = new URL(request.url);
+    // The router answers a write to `/mcp/` too, and the slash redirect is for reads alone.
+    const pathname = new URL(request.url).pathname.replace(/\/+$/, '');
     const mcp = pathname === '/mcp';
     const limiter = mcp
       ? limiters.mcp

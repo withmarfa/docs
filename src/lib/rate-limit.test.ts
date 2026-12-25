@@ -55,6 +55,14 @@ describe('the refusal', () => {
     expect(body.error.message).toContain('Too many requests');
   });
 
+  it('limits /mcp with a trailing slash as the same address', async () => {
+    const { limiter, keys } = fakeLimiter(1);
+    const handle = createWorkerHandler({ app, limiters: { mcp: limiter } });
+    expect((await handle(request('/mcp', '203.0.113.7', 'POST'))).status).toBe(200);
+    expect((await handle(request('/mcp/', '203.0.113.7', 'POST'))).status).toBe(429);
+    expect(keys).toHaveLength(2);
+  });
+
   it('answers the site search box over its limit with the same JSON 429, which its dialog shows as no results', async () => {
     const { limiter } = fakeLimiter(0);
     const res = await createWorkerHandler({ app, limiters: { siteSearch: limiter } })(request('/api/search?query=files'));
