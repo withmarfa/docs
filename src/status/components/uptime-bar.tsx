@@ -44,7 +44,7 @@ export function UptimeBar({
         <span>90 days ago</span>
         <span className="text-fd-foreground">
           {uptime === null
-            ? 'no history yet'
+            ? 'no checks in 90 days'
             : `${formatUptime(uptime)} over ${observedDays} day${observedDays === 1 ? '' : 's'}`}
         </span>
         <span>Today</span>

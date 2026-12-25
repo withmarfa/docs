@@ -129,7 +129,7 @@ describe('a system that has not been checked', () => {
       <MonitorRow monitor={view.monitors[1]} now={now} stale={false} />,
     );
     expect(cloud).not.toContain('bg-emerald-500');
-    expect(cloud).toContain('no history yet');
+    expect(cloud).toContain('no checks in 90 days');
   });
 });
 

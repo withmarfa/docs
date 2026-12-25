@@ -133,6 +133,19 @@ describe('what reaches the feed', () => {
     expect(incidentsToEntries([spanning], NOW)).toEqual([]);
   });
 
+  it('says how long checks stopped during an incident that was watched long enough to list', () => {
+    const spanning = incident({
+      start: NOW - 90 * 86_400,
+      end: NOW,
+      durationSeconds: 600,
+      gapSeconds: 90 * 86_400 - 600,
+    });
+    const [entry] = incidentsToEntries([spanning], NOW);
+    expect(entry.summary).toContain('unavailable for 10 minutes.');
+    expect(entry.summary).toContain('Checks stopped for 89 days 23 hours of this.');
+    expect(incidentsToEntries([incident({ end: NOW })], NOW)[0].summary).not.toContain('stopped');
+  });
+
   it('gives an incident a stable id, so a reader does not see it twice', () => {
     const first = incidentsToEntries([incident({ end: null })], NOW);
     const later = incidentsToEntries([incident({ end: NOW })], NOW + 5000);

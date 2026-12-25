@@ -1,3 +1,5 @@
+import { formatSpan } from '../lib/format';
+
 // Hand-drawn SVG, not a charting library: a dependency conflicts with the lockfile of every concurrent worktree.
 // `stale` is the checker having stopped: the series then ends at its last check, not now.
 export function LatencyChart({
@@ -25,8 +27,6 @@ export function LatencyChart({
   const points = series.map((ping, index) => `${x(index).toFixed(1)},${y(ping).toFixed(1)}`);
   const area = `0,${height} ${points.join(' ')} ${width},${height}`;
 
-  const hours = Math.max(1, Math.round(seconds / 3600));
-  const half = Math.round(hours / 2);
   const before = stale ? 'before' : 'ago';
 
   return (
@@ -45,7 +45,9 @@ export function LatencyChart({
         className="mt-1.5 h-14 w-full"
         role="img"
         aria-label={`Response time over the ${
-          stale ? `${hours} hours before the last check` : `last ${hours} hours`
+          stale
+            ? `${formatSpan(seconds, 'long')} before the last check`
+            : `last ${formatSpan(seconds, 'long')}`
         }, between ${min} and ${max} milliseconds`}
       >
         {[0.25, 0.5, 0.75].map((at) => (
@@ -80,10 +82,10 @@ export function LatencyChart({
 
       <div className="mt-1.5 flex items-baseline justify-between text-xs text-fd-muted-foreground">
         <span>
-          {hours}h {before}
+          {formatSpan(seconds, 'short')} {before}
         </span>
         <span>
-          {half}h {before}
+          {formatSpan(seconds / 2, 'short')} {before}
         </span>
         <span>{stale ? 'Last check' : 'Now'}</span>
       </div>

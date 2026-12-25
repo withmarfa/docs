@@ -1,5 +1,6 @@
 import type { CompactedState, Gap, IncidentRecord, LatencyRecord, PageMeta } from './types';
 import { resolveLocation } from './colo';
+import { PUBLIC_MONITOR_NAMES } from '../../lib/shared';
 
 // The binding lives in `store.ts`, so this module is tested without a Workers runtime.
 
@@ -384,7 +385,7 @@ export function buildView(
     return {
       id,
       // The id, not a blank, keeps a monitor renamed in the checker visible.
-      name: label?.name ?? id,
+      name: label?.name ?? PUBLIC_MONITOR_NAMES[id] ?? id,
       tooltip: label?.tooltip,
       link: label?.statusPageLink,
       status: !checked ? 'unchecked' : open ? 'down' : 'up',

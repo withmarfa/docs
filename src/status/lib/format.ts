@@ -49,6 +49,14 @@ export function formatDuration(seconds: number): string {
   return rest === 0 ? head : `${head} ${rest} minute${rest === 1 ? '' : 's'}`;
 }
 
+// A chart's span in the unit that reads true: a series 22 minutes long is not "1h".
+export function formatSpan(seconds: number, style: 'short' | 'long'): string {
+  const inMinutes = seconds < 90 * 60;
+  const amount = Math.max(1, Math.round(seconds / (inMinutes ? 60 : 3600)));
+  if (style === 'short') return `${amount}${inMinutes ? 'm' : 'h'}`;
+  return `${amount} ${inMinutes ? 'minute' : 'hour'}${amount === 1 ? '' : 's'}`;
+}
+
 // Two decimals, never rounded up to a clean 100%: a minute's outage in ninety days is 99.9992%, and "100%" would contradict the incident list.
 export function formatUptime(fraction: number): string {
   const percent = fraction * 100;

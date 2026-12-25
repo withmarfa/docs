@@ -47,6 +47,8 @@ export function incidentsToEntries(
       const duration = formatDuration(event.durationSeconds);
       const cause = describeCause(event.error);
       const ongoing = !resolved && !stopped;
+      const unwatched =
+        event.gapSeconds > 0 ? ` Checks stopped for ${formatDuration(event.gapSeconds)} of this.` : '';
       return {
         // Sorted, so the checker's walk order cannot change an entry's identity between polls.
         id: `tag:marfa.so,2026:status/${[...event.monitorIds].sort().join('+')}/${event.start}`,
@@ -57,11 +59,13 @@ export function incidentsToEntries(
             : `${names} ${plural ? 'are' : 'is'} unavailable`,
         published: event.start,
         updated: event.end ?? now,
-        summary: resolved
-          ? `${names} ${plural ? 'were' : 'was'} unavailable for ${duration}. ${cause}.`
-          : ongoing
-            ? `${names} ${plural ? 'have' : 'has'} been unavailable for ${duration}. ${cause}.`
-            : `${names} had been unavailable for ${duration} when checks stopped. ${cause}.`,
+        summary:
+          (resolved
+            ? `${names} ${plural ? 'were' : 'was'} unavailable for ${duration}. ${cause}.`
+            : ongoing
+              ? `${names} ${plural ? 'have' : 'has'} been unavailable for ${duration}. ${cause}.`
+              : `${names} had been unavailable for ${duration} when checks stopped. ${cause}.`) +
+          unwatched,
       };
     });
 }

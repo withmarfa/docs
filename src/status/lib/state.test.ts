@@ -467,7 +467,7 @@ describe('a monitor with no check yet', () => {
     const unlabeled = buildView(parseState(CAPTURED), META, PUBLIC_MONITORS, CAPTURED_AT);
     const row = unlabeled.monitors.find((monitor) => monitor.id === 'cloud');
     expect(row?.status).toBe('unchecked');
-    expect(row?.name).toBe('cloud');
+    expect(row?.name).toBe('Marfa Cloud');
   });
 
   it('is checked once a sample exists', () => {
