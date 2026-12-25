@@ -7,8 +7,9 @@ export const REDIRECTS_FILE = 'src/lib/address-redirects.json';
 export type Facts = {
   cited: readonly string[];
   redirects: Readonly<Record<string, string>>;
-  // Each page's address, and the ids of its headings.
-  pages: ReadonlyMap<string, readonly string[]>;
+  pages: ReadonlySet<string>;
+  // The ids of a page's headings. Loading a page is slow, so only a page that a listed `#heading` is on is asked for.
+  headings: (page: string) => Promise<readonly string[]>;
   // What a Worker route or a file in `public/` answers.
   routes: ReadonlySet<string>;
 };
@@ -20,7 +21,7 @@ const REDIRECT_FROM = /^\/[^\s?#]*[^\s?#/]$/;
 const withoutMarkdown = (address: string) => address.replace(/\.md$/, '');
 
 // The problems with the addresses released programs print, each worded for someone who has not seen this check before.
-export function citedAddressProblems({ cited, redirects, pages, routes }: Facts): string[] {
+export async function citedAddressProblems({ cited, redirects, pages, headings, routes }: Facts): Promise<string[]> {
   const problems: string[] = [];
   const citedPaths = new Set<string>();
 
@@ -46,7 +47,7 @@ export function citedAddressProblems({ cited, redirects, pages, routes }: Facts)
     if (heading === undefined) continue;
 
     const shown = pages.has(page) ? page : moved;
-    const ids = (shown && pages.get(shown)) || [];
+    const ids = shown === undefined ? [] : await headings(shown);
     if (!ids.includes(heading)) {
       problems.push(
         `${entry}: a released Marfa program prints this address, but ${shown ?? address} has no heading with the id "${heading}" (${ids.length ? `its headings are ${ids.join(', ')}` : 'it has none'}). Put the heading back, or give another heading that id by writing [#${heading}] after its text.`,
