@@ -106,8 +106,9 @@ built-in and will not invoke the script.
 - **`/docs-map.md`**: every page as a link map, grouped by section.
 - **`/mcp`**: the docs MCP server: search, fetch and list.
 
-The status page publishes its own two: `/api/data` for the current state and
-`/feed.xml` as Atom.
+The status page publishes its own two: `/api/data` for the current state, and
+`/feed.xml` as Atom. When `/api/data` says `"stale": true`, checks have stopped,
+and each service is as the last check found it.
 
 ## Sync from Marfa
 

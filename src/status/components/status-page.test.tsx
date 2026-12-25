@@ -44,7 +44,7 @@ describe('the page while checks are running', () => {
   const now = LAST_CHECK + 60;
   const view = viewAt(now, { down: true });
 
-  it('says what each system is now, in colour', () => {
+  it('says what each system is now, in color', () => {
     const html = rows(view, now);
     expect(html).toContain('Down');
     expect(html).toContain('Operational');

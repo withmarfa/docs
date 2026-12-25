@@ -49,7 +49,7 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 
 - `src/status/` reads the store that a separate checker writes, and never writes to it. It isn't prerendered, because it answers from the store at request time.
 - **The status build has no `@/` alias.** Code under `src/status/`, and any shared module of this repository that it imports, uses relative imports.
-- **The page never shows what it did not check as fine.** Checks have stopped when `lastUpdate` is older than `STALE_AFTER_SECONDS` (`src/status/lib/state.ts`), which equals the window in `.github/scripts/check-store-freshness.sh`, and a test keeps the two equal. Then the header, the rows, the feed and `/api/data` (`stale: true`) say so, and nothing is green or red.
+- **The page never shows what it did not check as fine.** Checks have stopped when `lastUpdate` is older than `STALE_AFTER_SECONDS` (`src/status/lib/state.ts`), which equals the window in `.github/scripts/check-store-freshness.sh`, and a test keeps the two equal. Then the header, the rows, the feed and `/api/data` (`stale: true`) say so, and no dot, status or chart line is green or red. The daily bar keeps the colors of the days that were watched.
 - **Time nobody was checking counts for nothing.** The checker writes `meta.gaps`. A day wholly inside a gap is unknown, uptime and observed days leave a gap out, and an incident's duration is the time watched. The time from `lastUpdate` to now is treated as a gap.
 - **A monitor in `PUBLIC_MONITORS` with no check yet is unchecked,** not operational. `/api/data` leaves it out, so the docs header's dot (`src/components/status-indicator.tsx`) shows only when `stale` is `false` and every public monitor is present.
 

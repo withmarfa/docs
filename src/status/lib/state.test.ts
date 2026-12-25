@@ -212,7 +212,7 @@ describe('what counts as down', () => {
     expect(view.incidents[0].durationSeconds).toBe(600);
   });
 
-  it('renders a monitor that has samples but no latest reading as checked', () => {
+  it('counts a monitor with one sample as checked, and reads that sample', () => {
     const state = syntheticState({ latency: { api: checkedAt(CAPTURED_AT) } });
     expect(latencyCount(state, 'api')).toBe(1);
 
