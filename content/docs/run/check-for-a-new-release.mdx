@@ -16,26 +16,48 @@ With `instance.read`:
 marfa update status
 ```
 
-`available` says whether a newer release is out, and `latest` names it. `method` says how the server moves to it: `server` where it can update itself, and `manual` where you take a step on its host. When a newer release is out, [upgrade the instance](/run/upgrade).
+`available` says whether a newer release is out, and `latest` names it. `method` says how the server moves to it: `server` where it can update itself, and `manual` where you take a step on its host. `next_check_at` is when the server next asks GitHub, or `null` while the check is off. When a newer release is out, [upgrade the instance](/run/upgrade).
 
 [What each release opens](/reference/what-each-release-opens) says which releases read which database, archive and app.
 
 ## Check now
 
-The next check can be up to six hours away. Restarting the server, or turning `update_check_enabled` off and on, doesn't start one. To check at once, with `instance.maintain`:
+Restarting the server, or turning `update_check_enabled` off and on, doesn't start a check. To have the server ask GitHub at once:
 
 ```bash
-marfa housekeeping run release-check
+marfa update check
 ```
 
-It asks GitHub before it answers, then prints `ran release-check: succeeded` and what the check found. Read the result with `marfa update status`.
+It then prints what `marfa update status` prints. The check needs `instance.maintain`, and printing what it found needs `instance.read`. The next check is six hours after this one, unless this one fails.
+
+**For a script,** the [exit](/reference/cli#exit-codes) says how it went:
+
+| Exit | What it means |
+| --- | --- |
+| `0` | The check worked. Read `available` to see whether a newer release is out. |
+| `1` | The server refused. The check is off, and the message says how to turn it on, or your key lacks a permission. |
+| `3` | The check failed, with the code `release_check_failed`, or another check is already running. Try again later. |
 
 ## When a check fails
 
-**A failed check keeps the last release found,** so `available` and `latest` stay as they were. The run still ends as `succeeded`, in the command's answer and in `marfa housekeeping list`, and `marfa attention` names nothing, because a server with no route to GitHub isn't at fault.
+**A failed check keeps the last release found,** so `available` and `latest` stay as they were. `check_error` in `marfa update status` says why in `message`, and when in `at`. The next check that finds a release clears it.
 
-**Only `check_error` in `marfa update status` shows the failure.** Its `message` says why, such as `the host answered 403`, and `at` says when. The next check that finds a release clears it.
+`marfa attention` names nothing, and `marfa housekeeping list` shows the run as `succeeded`, because a server with no route to GitHub isn't at fault.
 
-`the host answered 403` usually means GitHub's limit for requests without a sign-in is used up. GitHub [allows 60 such requests an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) from one network address, so other computers that share the server's address can use it up. Try again after the hour.
+**The server tries again by itself.** How soon depends on why the check failed:
+
+| Why it failed | When the server checks again |
+| --- | --- |
+| GitHub's limit refused it | Once the limit ends, or within 15 minutes when GitHub doesn't say when that is |
+| The server couldn't reach GitHub, or GitHub had a fault | Within 15 minutes |
+| Any other reason | Six hours later |
+
+When it was GitHub's limit, the message says so and gives the time:
+
+```text
+GitHub's limit on requests from the server's network address refused the check. The server checks again at 2026-12-25T23:38:57.153Z.
+```
+
+GitHub [allows 60 requests an hour without a sign-in](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) from one network address, so other computers that share the server's address can use up the limit.
 
 The rules are in the [updates](https://github.com/withmarfa/marfa/blob/main/conformance/spec/updates.md#the-release-check) chapter of the contract.
