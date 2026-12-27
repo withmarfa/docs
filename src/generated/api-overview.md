@@ -18,11 +18,13 @@ Your credential reads and writes only the types its permissions reach. If you as
 
 ### Pagination
 
-A list returns one page at a time, as `{ "data": [...], "next_cursor": "..." }`. To get the next page, send `next_cursor` back as `cursor`. The last page has `next_cursor: null`. A page can be short or empty and still have more after it, so stop only when `next_cursor` is `null`. A list that can't page answers `{ "data": [...] }` alone.
+A list returns one page at a time, as `{ "data": [...], "next_cursor": "..." }`. To get the next page, send `next_cursor` back as `cursor`. The last page has `next_cursor: null`. A page ends early once it holds 4 MiB, and can be short or empty for other reasons, and still have more after it, so stop only when `next_cursor` is `null`. A list that can't page answers `{ "data": [...] }` alone.
 
 ### Answers
 
-An operation that returns one object returns it bare, and wraps it only where the answer holds more than the object. A delete answers `200` with `{ "ok": true }` once the thing is gone, and `200` with the object where the object stays in a new state. No operation answers `204`.
+An operation that returns one object returns it bare, and wraps it only where the answer holds more than the object. A delete answers `200` with `{ "ok": true }` once the thing is gone, and `200` with the object where the object stays in a new state. No operation answers `204`. Marfa reads and sends an answer larger than 4 MiB in parts, so a later part can show a change made after an earlier one. If it can't finish one, it closes the connection before the end, so send the request again.
+
+Read an answer as it arrives. The answers to your reads that you have yet to read can come to 64 MiB together, and those to your writes to another 64 MiB, not counting answers of 64 KiB or less, exports, event streams and the bytes of a blob. A request past that waits until you read some, and returns `429 rate_limited` and does nothing if it waits longer than 20 seconds.
 
 ### Query parameters
 
@@ -42,13 +44,17 @@ A write that takes an `Idempotency-Key` header is safe to retry. Send the same r
 
 A body is JSON, sent with `Content-Type: application/json`. A request that doesn't send its body as JSON returns `400 validation_error` and changes nothing, even if it has no body at all. The exceptions are `POST /blobs`, which takes the bytes of a blob, and `POST /restore`, which takes an archive. `POST /oauth/token`, `POST /oauth/revoke` and `POST /oauth/device-authorization` take a form (`application/x-www-form-urlencoded`), as their RFCs define. `POST /oauth/register` takes JSON, and answers a request that isn't JSON with `400 invalid_client_metadata`.
 
+The bodies of the requests you have in progress can come to 64 MiB together, not counting uploads and bodies of 64 KiB or less. A request past that waits for the earlier ones, and returns `429 rate_limited` and does nothing if it waits longer than 20 seconds. A body that holds more than 4,194,304 JSON values returns `413 request_too_large`.
+
+The properties of an item, or of an edge, can come to `max_bulk_request_bytes`, 16 MiB unless the instance sets another. A write that would take them further returns `413 request_too_large`, with the limit in `details.limit_bytes`. An item or edge that already holds more takes a write that adds nothing.
+
 ### Time
 
 Every time is UTC, written as `2026-10-03T09:30:00.000Z`. A time field is named for what happened, such as `created_at`. A filter on a time field pairs `_after` and `_before`, and both leave out the time you give, except `updated_after`, which includes it so that nothing changed at the same moment is skipped. `GET /occurrences` takes a window, `from` and `to`, instead.
 
 ### Event stream
 
-`GET /events` sends each change as a frame whose `id:` is its event ID, in the order Marfa made the changes. To resume, reconnect with the last ID you received as `Last-Event-ID`, under any `type` or `edges` filter: Marfa replays what you missed, then sends `stream_live`. Send that frame's `event_fingerprint` as `X-Marfa-Cursor-Fingerprint` too: if Marfa's data directory was restored from an earlier copy since, it answers `409 log_went_back` rather than replay from an ID it has given to another event. Marfa reads your credential again before each batch of frames and every 30 seconds: you receive only what it can read now, and a credential that's revoked or expired ends the stream, so reconnect with a current one. Ignore lines that start with `:`.
+`GET /events` sends each change as a frame whose `id:` is its event ID, in the order Marfa made the changes. To resume, reconnect with the last ID you received as `Last-Event-ID`, under any `type` or `edges` filter: Marfa replays what you missed, then sends `stream_live`. Send that frame's `event_fingerprint` as `X-Marfa-Cursor-Fingerprint` too: if Marfa's data directory was restored from an earlier copy since, it answers `409 log_went_back` rather than replay from an ID it has given to another event. Marfa reads your credential again before each batch of frames and every 30 seconds: you receive only what it can read now, and a credential that's revoked or expired ends the stream, so reconnect with a current one. The events of more than 64 KiB that your streams have yet to read can come to 64 MiB together, and the next one waits until you read some, so read each stream as it arrives. Ignore lines that start with `:`.
 
 ### Web pages
 
