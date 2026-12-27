@@ -1,0 +1,116 @@
+---
+title: Send permanent deletes to another service
+sidebar_label: Send permanent deletes
+description: Find the record at your service that belonged to an item someone deleted for good, and delete it only when that is what they asked for.
+job: A connector author deletes the record at a service that belonged to a purged item.
+kind: how-to
+---
+
+A **purge** deletes an item for good, so your connector can no longer read which record at its service the item stood for. Marfa keeps that one fact for you. When you write an [agreement](/build/connectors#what-the-instance-keeps) with a `link`, the ID of the item's record at the service, a purge of the item leaves a **purged link**: the item's ID, the link and the time.
+
+**A purged link says which record you had agreed. It doesn't ask you to delete it.** Follow the order below, because a mistake deletes something at a person's service. This page is for a connector written [without the kit](/build/connector-without-the-kit). The [connector kit](/reference/connector-kit-purges) keeps its own record of purges.
+
+## Send the link with every agreement
+
+[Write the agreement](/reference/api/connector-state/writeConnectorAgreements) with `link`, of 1 to 16,384 characters:
+
+```json title="Request body"
+{
+  "process": "sync-1",
+  "set": [
+    {
+      "item_id": "01a1012c-0b4e-7d95-9c27-5a8e1f3b6d40",
+      "waiting": false,
+      "record": { "remote_version": 3 },
+      "link": "record-1041"
+    }
+  ]
+}
+```
+
+**Each write replaces the whole agreement.** A later write without `link` removes the link, and a purge then leaves nothing.
+
+## Delete the record
+
+Do this in each run, while you [hold the registration](/build/connector-without-the-kit#take-the-hold):
+
+<Steps>
+<Step>
+
+### List the purged links first
+
+[List them](/reference/api/connector-state/listPurgedLinks) before you read the event log, and keep the list for [the end of the run](#clear-the-links-no-event-explains).
+
+</Step>
+<Step>
+
+### Look up each purged item
+
+Read the log. On `item.purged`, check that [someone chose to delete the item](/build/send-deletes-to-another-service#check-the-item-before-you-delete). Then [look the item up](/reference/api/connector-state/lookupConnectorAgreements) by its ID. The answer holds its purged link in `purged`:
+
+```json title="Response"
+{
+  "data": [],
+  "purged": [
+    {
+      "item_id": "01a1012c-0b4e-7d95-9c27-5a8e1f3b6d40",
+      "link": "record-1041",
+      "purged_at": "2026-10-05T14:12:08.000Z"
+    }
+  ]
+}
+```
+
+**If `purged` is empty, delete nothing.**
+
+</Step>
+<Step>
+
+### Save the delete you owe
+
+Save the item's ID and the link in your [state document](/build/connector-without-the-kit#keep-your-place) before you read further in the log. Don't clear the purged link yet: you need it until the record is gone.
+
+</Step>
+<Step>
+
+### Check that the delete is a person's
+
+Drop the delete you owe, and clear the purged link, if either is true:
+
+- **Your own key moved the item to the bin.** Keep a record of the items it moves there.
+- **Another item stands for the same record.** [Look items up](/reference/api/items/lookupItems) by the link, in `links`, with their `type`.
+
+</Step>
+<Step>
+
+### Look the item up again, then delete
+
+Look up the item's agreement again right before you delete the record. **If `purged` is now empty, the item is back in Marfa:** someone restored it from a backup, or made it again under its ID. Drop the delete you owe, and leave the record alone.
+
+Otherwise, delete the record at the service.
+
+</Step>
+<Step>
+
+### Clear the purged link
+
+[Write agreements](/reference/api/connector-state/writeConnectorAgreements) with the item's ID in `clear`, then drop the delete you owe from your state. If a run stops before this step, the next one starts again from the delete you saved.
+
+</Step>
+</Steps>
+
+## Clear the links no event explains
+
+When you have read the log to its end, a link from the list you made first can be left over, with no `item.purged` event for its item. The log no longer reaches that purge, or a restore brought the link, which its `restored_at` says. The lookup never answers a restored one.
+
+**Never delete a record because of the list alone.** Tell the owner that the service may still hold the record, then clear the link.
+
+## When Marfa keeps no link
+
+- **Your own key purged the item,** as when [the vendor withdrew it](/build/remove-what-a-vendor-withdrew).
+- **The plugin wasn't installed** when the item was purged.
+- **The agreement had no `link`.**
+
+Links stay until you clear them, also when the plugin is removed. `marfa connectors agreements purged <id>` lists them with the connector's key, and clearing the connector's state removes them all.
+
+The rules are in the contract's [connectors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#connectorspurged-link-kept) chapter.
