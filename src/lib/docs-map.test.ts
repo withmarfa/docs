@@ -68,6 +68,7 @@ describe('buildDocsMap', () => {
       '  - Notices]',
       '  - Type definition]',
       '  - Field kinds]',
+      '  - Link fields]',
       '- Edge types]',
       ...['about', 'attached-to', 'comments-on', 'derived-from', 'excerpt-of', 'in-collection', 'in-folder', 'in-thread', 'parent-of', 'references', 'supersedes'].map((title) => `  - ${title}]`),
       '- Events]',
