@@ -1,0 +1,47 @@
+---
+title: Table rows after a server restore
+sidebar_label: Rows after a restore
+description: Look up how a working copy tells which of its row edits a restored server lost, what it puts back, and which later edits wait.
+job: A builder looks up what a device does with its table row edits after a server restore.
+---
+
+A device keeps the row edits that a restored server lost, blocked `server_restored`, until a person [releases or withdraws them](/build/release-or-withdraw-a-write). [Work a device keeps after a server restore](/build/work-kept-after-a-restore) explains the idea for every kind of work. A [row](/build/tables) has no history to compare with, so **the device looks for each edit in the table's change log.**
+
+## How an edit is judged
+
+Each write to a table's rows is a batch, and the server [lists a table's batches](/reference/api/tables/listTableBatches). The device looks there for each edit that the server answered but that no event has shown since:
+
+| The change log | The edit is |
+| --- | --- |
+| Lists it | On the server, whatever the row holds now. |
+| Doesn't list it, but lists an earlier batch | Lost. |
+| Doesn't list it, and the server answered it less than a day ago | Lost. |
+| Can't show either way, such as for an item in the bin or an edit older than the log | Judged by the row: the device compares it with what the edit left. |
+
+So a lost edit is found even when the server took a later edit of the same row. When the log lists an edit, another person's change to that row isn't mistaken for a loss.
+
+## What goes back
+
+The device queues one write for each row, with what the lost edits changed in it. A release sends it onto the row the server holds now. Later edits win:
+
+- **A later `put` or `delete` that the server holds** leaves nothing to put back.
+- **A later `patch` that the server holds** keeps the columns it set. Only the other columns go back.
+- **A value the person set back** after the restore stays as they left it.
+
+For example, a person changes the `note` of a row in a trip budget, and the server is then put back to an earlier point. Before the device finds that out, the person changes the row's `amount`. The device keeps the `note` to put back, and the new `amount` stays.
+
+**A row that the copy held and the server lacks is kept too,** even if someone deleted it on the restored server. Withdraw that write if the row should stay deleted.
+
+## Which edits wait
+
+**No other row edit goes to that table until each kept one is sent or withdrawn.** If someone changes the row before a kept edit is sent, the device holds the edit again, and the table's later edits go on waiting behind it. Edits to other tables don't wait.
+
+## What the device asks the server
+
+The device reads the change log of each table that has an edit no event has shown. It reads it at the end of a catch-up, and again before it compares a table that it fills. With no such edit, it asks nothing more.
+
+## Limits
+
+A copy holds a table of up to 100,000 rows and 64 MiB. If the server lost an edit to a larger table, the copy expires, but the device can't put the edit back.
+
+The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#devicerows-judged-by-batches) chapter.

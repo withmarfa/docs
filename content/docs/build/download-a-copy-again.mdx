@@ -1,0 +1,58 @@
+---
+title: Download a working copy again
+sidebar_label: Download a copy again
+description: Read every item of a working copy from the server again without emptying the copy or losing what isn't sent yet.
+job: A builder reads a whole working copy from the server again and keeps its unsent writes.
+kind: how-to
+---
+
+When an item in a [working copy](/build/working-copies) looks wrong, or a person asks to download everything again, **refill** the copy. A refill reads every item again and keeps showing the ones the copy holds meanwhile. `marfa device hydrate` on the same copy empties it first, so one that stops early leaves only a part. **You need** a copy that has been filled once, and a connection to its server.
+
+## Refill the copy
+
+A refill takes no types and no tier, because it reads what the copy already holds:
+
+<Terminal>
+
+```bash
+marfa device --db reading.db refill
+```
+
+```text
+hydrated 3 item(s) and 0 edge(s) of core.note at library in 1 page(s); cursor 3
+filled the copy again over the items it held, taking out the ones the server no longer has
+```
+
+</Terminal>
+
+**The copy keeps every write not sent yet,** every file waiting to upload, every attachment kept offline and every pin. Writes made during the refill wait in the queue too. Once it completes, `marfa device drain` sends them, and `marfa device catch-up` fills the [tables the copy holds](/build/write-in-a-working-copy#keep-it-current).
+
+A refill doesn't register the types an app declares. The next hydration does.
+
+## What works during a refill
+
+From the first page until the refill completes, the copy is `stale`:
+
+- **Lists, searches and reads by ID** answer from the items the copy held. Lists and searches say `stale`.
+- **Views, and reads and writes of edges,** are refused `hydration_incomplete`.
+- **Tables** are read from the server.
+
+## When a refill stops early
+
+**If the server can't be reached or refuses the key before the first page,** a current copy stays as it was, whole and current. A copy that was already `stale` stays `stale` if the server can't be reached, and expires if the server refuses the key.
+
+**If the refill stops after that,** the copy stays `stale` and keeps the items it held. Run `refill` again and it carries on. The exception is a server that refuses the key, or finds that what the key may read has changed, during the refill. The copy has then expired and needs a hydration.
+
+## When a refill is refused
+
+The command exits `4` and changes nothing in these cases:
+
+| The copy | What to do |
+| --- | --- |
+| Was never filled, stopped partway through its first hydration, or has expired | Run `marfa device hydrate` with the same `--type`, `--tier` and `--edge-type` options. |
+| Has been filled, and the refusal names `instance_changed`, `reach_changed` or `head_past_log` | Only a hydration can build it again. It empties the copy and keeps the unsent writes. |
+| Belongs to a [synced folder](/use/sync-a-folder) that a watch holds | Run `marfa folders pause <directory>`, then `marfa device --db <directory>/.marfa/core.sqlite refill`, then `marfa folders resume <directory>`. **The directory stays paused until you resume it.** |
+
+[Fix a working copy that can't catch up](/build/fix-a-working-copy) explains each reason. In an app built on the core, the call is `refill`.
+
+The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#devicerefill-current) chapter.

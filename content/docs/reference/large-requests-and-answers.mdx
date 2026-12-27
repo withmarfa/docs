@@ -1,0 +1,41 @@
+---
+title: Large requests and answers
+description: Look up why Marfa refuses a large request or ends a large answer early, and what to send or read instead.
+job: A builder looks up what a refusal for size means and what to do about it.
+---
+
+Marfa limits how large a request, an answer and an item can be. Most apps never meet these limits. [Limits](/use/limits) lists each one with its setting, and [Errors](/reference/errors) covers every other refusal.
+
+## Refusals for size
+
+| The refusal | What is too large | What to do |
+| --- | --- | --- |
+| `413 request_too_large` with `details.limit_bytes` | The properties that the item or edge would hold after the write | Shorten them, or raise `max_bulk_request_bytes` |
+| `413 request_too_large` without it | The request's body, or the number of JSON values in it | Split the request. A file's bytes go to [Upload a blob](/reference/api/blobs/uploadBlob) |
+| `400 validation_error` with `details.limit_bytes` of 16777216 | All of the item's extensions together | Shorten one, or delete one that isn't needed |
+
+**An item or edge already over these limits stays readable.** It takes a write that shortens what is too large or leaves it as it is.
+
+With `atomic: true`, a bulk write with one entry refused as `request_too_large` writes nothing. It answers `413 bulk_atomic_rollback`, with `request_too_large` in `details.code`.
+
+## A 429 for size
+
+A `429 rate_limited` can be about size, not the number of requests. Its message then says `take all the memory the server gives this credential`. One key or app can have 64 MiB of each of these at once:
+
+- the bodies of its unfinished requests
+- the answers to its reads that it hasn't read yet
+- the answers to its writes that it hasn't read yet
+
+The next request that needs room waits up to 20 seconds for it. If none comes free, it is refused. **It did nothing, so it is safe to send again** after the seconds that `Retry-After` names.
+
+To avoid the refusal, send fewer large requests at once, and read each answer as it arrives. `rate_limit_requests` doesn't change this limit. Request bodies and answers to reads of 64 KiB or less never wait, and neither do uploads, exports and the bytes of a blob. A small write can still wait while large answers to earlier writes are unread.
+
+## A short page
+
+**A page ends early once its records come to 4 MiB,** whatever `limit` asked for. Follow `next_cursor` until it is `null`, and never stop because a page is short.
+
+## An answer that breaks off
+
+Marfa sends an answer of more than 4 MiB in parts. If it can't send the rest, such as when the key is revoked meanwhile, it closes the connection before the end. **Treat an answer that ends early as failed,** never as a shorter answer, and ask again.
+
+The rules are in the contract's [instance](https://github.com/withmarfa/marfa/blob/main/conformance/spec/instance.md#answers-a-credential-has-yet-to-read) and [errors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/errors.md#errorsanswer-cut-short) chapters.
