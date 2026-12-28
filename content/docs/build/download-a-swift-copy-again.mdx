@@ -1,0 +1,57 @@
+---
+title: Download a Swift app's working copy again
+sidebar_label: Download a Swift copy again
+description: Offer a person Download Again in a Swift app, show its progress, let them cancel it, and handle each way it can end.
+job: A Swift builder offers a person a button that downloads the working copy again.
+kind: how-to
+---
+
+A person who thinks an item looks wrong may want to download everything again. `downloadAgain()` reads every item of the [working copy](/build/working-copies) from the server again, in place. **Everything not sent yet stays:** queued writes, waiting uploads, attachments kept offline and pins. You need a [copy driver](/build/keep-a-swift-copy-in-step) and a copy that has been filled once.
+
+## Start the download
+
+Keep the task, so the person can cancel it:
+
+```swift
+let download = Task { try await driver.downloadAgain() }
+```
+
+The driver first waits for a fill or a drain it is already running. **It sends nothing until the download ends.** Writes the person makes meanwhile wait in the queue, and the driver sends them afterward. Calls made at once share one download.
+
+## Show the progress
+
+`fill` in each [`CopyUpdate`](/reference/swift-sdk/updates#copy-updates) says how far the download has got, and is `nil` when none runs:
+
+```swift
+for await update in driver.copy.updates() {
+    show(progress: update.fill?.fraction)
+}
+```
+
+Screens stay full meanwhile. A `LiveList` and a `LiveQuery` keep their rows and read again by themselves. Three calls throw `hydrationIncomplete` until the download completes: a read of a view's items, a read or write of an edge, and `changes(since:most:)`.
+
+## Let the person cancel
+
+```swift
+download.cancel()
+```
+
+The copy then answers from every item it held. **The driver soon carries on with the download by itself,** as it does after a lost connection, so a cancel puts the download off and doesn't end it.
+
+Cancel a download before you call `close()` or `hold()`, because both wait for it to end.
+
+## Handle an error
+
+| The error | What happens next |
+| --- | --- |
+| `isTransient` is `true`, such as when the server can't be reached | A download that had begun carries on by itself. One that hadn't begun changed nothing, so the person can try again. |
+| `isKeyRefusal` is `true` | Ask the person to sign in again, then call `driver.use(_:)`. |
+| `isHydrationNeeded` is `true` | The copy can't be downloaded in place, such as after the server was restored. If the copy needs it, the driver soon empties and fills it by itself, and keeps everything not sent. To start that at once, call `driver.hydrate(_:)`. |
+| `canceled` | The person canceled it. |
+| `closed` | The driver is held, closing or closed. |
+
+## Without a driver
+
+Call `copy.downloadAgain()`, which returns a `HydrateReport`. **Nothing carries on by itself:** after a cancel or a lost connection, call it again. After it succeeds, [drain](/reference/swift-sdk/queue) the queue. When `isHydrationNeeded` is `true`, ask the person before you call [`hydrate`](/reference/swift-sdk/working-copy#fill-the-copy), which empties the copy first and keeps the queue.
+
+[Download a working copy again](/build/download-a-copy-again) does the same from the CLI. The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#devicerefill-current) chapter.
