@@ -1,0 +1,77 @@
+---
+title: Save a view that counts from today
+sidebar_label: Count from today
+description: Save a view of what is due or changed lately that stays right each day, read it in a person's time zone, and correct a view whose filter is refused.
+job: A builder saves a view whose filter counts from today and reads it in a person's own time zone.
+kind: how-to
+---
+
+A [view](/build/views) can list what is due today or what changed this week, and stay right each day. Its filter names a [date relative to today](/reference/relative-dates), such as `today` or `this_week`, in place of a fixed date. In the TypeScript examples, `marfa` is a [TypeScript SDK client](/reference/typescript-sdk#create-a-client).
+
+## Save the view
+
+This view lists every task due today or earlier, finished ones included:
+
+```bash tab="CLI" tab-group="client"
+marfa views create --title "Due" \
+  --query '{"types":["core.task"],"filter":"properties.due_at lte today"}'
+```
+
+```http tab="HTTP"
+POST /views
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{
+  "title": "Due",
+  "query": { "types": ["core.task"], "filter": "properties.due_at lte today" }
+}
+```
+
+```ts tab="TypeScript"
+const { data } = await marfa.POST("/views", {
+  body: {
+    title: "Due",
+    query: { types: ["core.task"], filter: "properties.due_at lte today" },
+  },
+});
+```
+
+**Write `today` without quotes.** The view holds the word and no date or time zone, so everyone who reads it gets their own today.
+
+## Read it in the person's time zone
+
+Send the person's time zone with each read:
+
+```bash tab="CLI" tab-group="client"
+marfa views items <view-id> --time-zone Europe/Lisbon
+```
+
+```http tab="HTTP"
+GET /views/<view-id>/items?time_zone=Europe/Lisbon
+Authorization: Bearer <key>
+```
+
+```ts tab="TypeScript"
+const { data } = await marfa.GET("/views/{id}/items", {
+  params: { path: { id: viewId }, query: { time_zone: "Europe/Lisbon" } },
+});
+```
+
+**Without `time_zone`, the server counts from today in UTC,** which can be a day ahead or behind where the person is. The CLI uses your computer's own time zone instead. [Read a view's groups](/build/view-groups) takes `time_zone` too. Send the same one to both, so that the counts match the items.
+
+## Correct a view that is refused
+
+Marfa refuses a view when you save it if its filter compares `created_at`, `updated_at` or `occurred_at` with something that isn't a time. It also refuses `lt`, `lte`, `gt` or `gte` with a relative date in quotes, such as `"today"`, because quotes make it text.
+
+A view that an earlier release saved with such a filter stays as it is. Listing its items, reading its groups or exporting it answers `400 validation_error` or a failed export, with a message that says what to write instead. You can still rename it. To correct it:
+
+1. Read the view with `marfa views get <view-id>`, and note its `query` and its `version`.
+2. [Change the view](/build/views#change-or-delete-a-view) with that `version` and the whole `query`, with only the `filter` corrected. **A change replaces all of `query`,** so anything you leave out is lost.
+
+For a view whose `query` held only these `types` and a `filter`, that is:
+
+```bash
+marfa views update <view-id> --version <version> \
+  --query '{"types":["core.task"],"filter":"updated_at gt today-7"}'
+```

@@ -1,0 +1,75 @@
+---
+title: Dates relative to today
+description: Look up how a filter names a day, week, month or year counted from today, what each comparison selects, and whose today it counts from.
+job: A builder looks up how to write a filter that counts from today.
+---
+
+A [filter](/reference/filter-expressions) can compare a time with a **relative date**: a whole day, week, month or year counted from today. A saved view of what is due today then stays right each day. The rules are in the contract, under [A date relative to today](https://github.com/withmarfa/marfa/blob/main/conformance/spec/search-and-filters.md#a-date-relative-to-today).
+
+## How to write one
+
+| Word | Stands for |
+| --- | --- |
+| `today` | The whole day |
+| `this_week` | The whole week, from Monday |
+| `this_month` | The whole month |
+| `this_year` | The whole year |
+
+Join `+` or `-` and a whole number from 0 to 9999 to a word to count forward or back in its own unit. `today-7` is the day a week ago, and `this_month+1` is next month. Write it as one word, with no zero before the number.
+
+| To find | Write |
+| --- | --- |
+| Due today | `properties.due_at eq today` |
+| Due today or earlier | `properties.due_at lte today` |
+| Due this week | `properties.due_at eq this_week` |
+| Changed in the last seven days, today included | `updated_at gt today-7` |
+| Dated last month | `occurred_at eq this_month-1` |
+
+**Write a relative date without quotes.** Quotes make it text, so `properties.due_at lt "today"` is refused `400 validation_error`. So is any operator with `"today"` on `created_at`, `updated_at` or `occurred_at`.
+
+**On a property, `eq`, `neq`, `in`, `contains` and `starts_with` take `"today"` as text,** because a property can hold the word itself, such as a label. `properties.due_at neq "today"` then selects every item with a due date, so check the quotes before a bulk action.
+
+There is no word for an hour or for the present moment.
+
+## What it compares with
+
+A relative date works with `created_at`, `updated_at`, `occurred_at` and any property.
+
+| Operator | Selects a value |
+| --- | --- |
+| `eq` | On a day of the period |
+| `lt` | On a day before the period |
+| `lte` | On a day of the period or before it |
+| `gt` | On a day after the period |
+| `gte` | On a day of the period or after it |
+| `neq` | That is present, and that `eq` doesn't select |
+| `in` | That `eq` selects for any one entry, as in `in [today, today+1]` |
+
+- **A date with no time is on that date in every time zone.** A date with a time is on the day a clock in your time zone shows at that moment.
+- **A quoted date is one instant,** its midnight in UTC. On December 28, 2026, `occurred_at eq today` selects everything that happened that day, and `occurred_at eq "2026-12-28"` only what happened at that midnight.
+- **A property with no date in it** is never selected by `eq`, `lt`, `lte`, `gt` or `gte`.
+
+## Whose today it is
+
+| Where you ask | Today is the date in |
+| --- | --- |
+| The HTTP API and the MCP tools | The `time_zone` you send, or UTC |
+| The CLI | `--time-zone`, or your computer's own time zone |
+| A [working copy](/build/write-in-a-working-copy) | The time zone you name, or the device's own |
+
+A time zone is an IANA name, such as `Europe/Lisbon`. Any other name is refused, even when the filter holds no relative date.
+
+**In a script that must count the same day on every computer, add `--time-zone UTC`,** or another zone. [Time zones in the CLI](/reference/cli#time-zones) has the rest.
+
+## When the day changes
+
+- **A listing keeps its first page's day.** Later pages count from it, so a listing you read across midnight skips and repeats nothing. Send the same `time_zone` with each `cursor`: another one is refused `400 validation_error`.
+- **A bulk action and an export count from the day you ask for them,** also when the job runs after midnight.
+- **Nothing announces that the day changed.** Marfa sends no event when an item enters or leaves a listing by date alone, so an app reads the listing again.
+
+## Where it's refused
+
+- **A [synced folder's](/use/sync-a-folder) filter,** because files would leave the disk with the passing of time.
+- **A filter on a [table's rows](/build/read-rows).** Compare a column with quoted dates.
+- **A comparison with any other field,** such as `version`.
+- **The operators `contains` and `starts_with`.**
