@@ -1,0 +1,87 @@
+---
+title: Save a file from a web address
+sidebar_label: Save a file from the web
+description: Have Marfa fetch a file from its web address and store it, so your app or script never downloads the file itself.
+job: A builder saves a file that is already on the web without downloading it first.
+kind: how-to
+---
+
+Give Marfa the address of a file, such as a PDF or a photo, and it fetches the bytes and stores them as an upload does. **You need** a credential that may [upload](/build/files-upload-download). An agent does the same with [`marfa_create`](/reference/mcp-save-a-file).
+
+## Fetch the file
+
+[Fetch a blob from an address](/reference/api/blobs/fetchBlob) takes the `url`. In the TypeScript example, `marfa` is a [TypeScript SDK client](/reference/typescript-sdk#create-a-client).
+
+```bash tab="CLI" tab-group="client"
+marfa blobs upload https://www.example.com/files/minutes.pdf
+```
+
+```http tab="HTTP"
+POST /blobs/fetch
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "url": "https://www.example.com/files/minutes.pdf" }
+```
+
+```ts tab="TypeScript"
+const { data: blob, error } = await marfa.POST("/blobs/fetch", {
+  body: { url: "https://www.example.com/files/minutes.pdf" },
+});
+if (error) throw new Error(error.error.message);
+```
+
+Marfa answers once it holds the whole file. `filename` is there only when the host names the file:
+
+```json
+{
+  "hash": "sha256:3c560b4bf3ab13ccefa449c14ff8c7d8ea94a27bd827db9451e9bead83c2db1a",
+  "mime_type": "application/pdf",
+  "size_bytes": 48213,
+  "filename": "minutes.pdf"
+}
+```
+
+**Check that `mime_type` is the kind of file you expect.** Marfa asks for the file without any sign-in of yours. A site that needs one may answer with a web page instead, and Marfa stores that page.
+
+In the CLI, the host says what the file is, so `--mime-type` can't go with an address. To upload a file on disk whose name starts with `http://` or `https://`, put `./` before the name.
+
+## Make the item
+
+The bytes aren't a file in Marfa until an item names them. Create the item with **the same credential**, as [after an upload](/build/files-upload-download#point-an-item-at-the-bytes), and keep the address in `source_url`:
+
+```bash
+marfa items create --type core.file --prop title=minutes.pdf \
+  --prop blob_ref=<hash> \
+  --prop mime_type=application/pdf \
+  --prop source_url=https://www.example.com/files/minutes.pdf
+```
+
+## When Marfa doesn't get the file
+
+Marfa stores nothing and answers `409 file_not_fetched`, with the cause in `details.reason`:
+
+| `reason` | What happened | What to do |
+| --- | --- | --- |
+| `not_public` | The address, or one it redirects to, isn't on the public internet | Download the file yourself and upload it |
+| `redirect` | It redirects more than five times, or to something that isn't a web address | Give the address the file is at |
+| `status` | The host answered with an error, or with only part of the file. `details.status` holds its answer, such as `404` | Check the address. A link may have expired |
+| `unreachable` | The host didn't answer, its certificate isn't valid, or the connection broke | Check the address, or try later |
+| `timeout`, `too_large` | The file took too long, or is too large | Upload it, or ask the owner to raise [the limit](/use/limits) |
+| `encoded`, `empty` | The host sent the file compressed in a way Marfa doesn't undo, or sent no bytes | Download the file yourself and upload it |
+| `busy`, `stopped` | Too many files are being fetched [at once](/use/limits), or the server stopped partway | Try again shortly |
+| `disabled` | The owner turned fetching off | Upload the file |
+
+An address that isn't `http` or `https`, or that holds a user name or password, is refused `400 validation_error`. A credential that asks too often gets `429 rate_limited`, with the wait in `Retry-After`.
+
+## Turn fetching off
+
+Fetching is on by default. The owner turns it off for every app, key and agent with one [setting](/run/settings):
+
+```bash
+marfa config set file_fetch_enabled false
+```
+
+The [audit log](/use/audit-log) records each fetch as `blob.fetch`, whether or not it worked. An entry names the host, and every host a redirect led to. It never holds the text of the path or the query, which can carry a secret, only their lengths and a hash of the path.
+
+The rules are in the contract, under [Fetching a blob from an address](https://github.com/withmarfa/marfa/blob/main/conformance/spec/blobs.md#fetching-a-blob-from-an-address).
