@@ -1015,7 +1015,7 @@ def rows(props, enums=False, skip=()):
 ITEM_GROUPS = (
     ("Identity", ("id", "type", "tier")),
     ("Links", ("web_url", "app_url")),
-    ("Content", ("properties", "edges", "extensions")),
+    ("Content", ("properties", "display", "edges", "extensions")),
     ("Origin", ("source", "source_id", "capture_latitude", "capture_longitude")),
     ("State", ("state", "state_writer", "read_only", "read_only_reason", "trashed_at", "trashed_by_cascade", "trashed_with", "trashed_by_server", "restored_at")),
     ("Version", ("version", "fingerprint", "schema_version", "writer")),
