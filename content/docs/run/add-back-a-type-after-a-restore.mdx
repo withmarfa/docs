@@ -1,0 +1,48 @@
+---
+title: Add back a type or table that a restore lost
+sidebar_label: Add back a type or table
+description: Register the type, or add the table, that a restored data directory lacks, so that the items and rows each device kept can go back.
+job: An owner who restored a copy of the data directory adds back a type or a table so the work written to it can return.
+kind: how-to
+---
+
+The copy of the [data directory](/run/restore-the-data-directory) that you put back can be older than one of your types, or than a table that a type gained later. The instance then has no place for what was written to it. **Each device that wrote it still holds that work,** blocked `server_restored`, and keeps it while it waits.
+
+This applies to each app and `marfa device` copy. A synced directory [has its own steps](/run/keep-folder-edits-after-a-restore).
+
+## Add the type or table first
+
+**Do this before you fill a copy again or send any held work.** Use the definition that was in force before the restore, so that every field and column has its place:
+
+- **A type of your own:** register it from its file, with `marfa types register --file expense.json`. [Define a type](/build/define-a-type) says what the file holds.
+- **A table, or a field, that a type gained:** [replace the type](/build/change-a-type#replace-the-type) with the definition that has it.
+- **An edge type:** [register it](/build/register-an-edge-type).
+- **A type that came with a plugin:** [install](/use/install-a-plugin) or [update](/use/update-or-remove-a-plugin) the plugin again.
+
+## Send the held work
+
+[Settle the work devices kept](/run/settle-work-after-a-restore) has every step and what each one overwrites. In short, for a `marfa device` copy that holds expenses:
+
+```bash
+marfa device --db reading.db catch-up
+marfa device --db reading.db hydrate --type app.example.expense --tier library
+marfa device --db reading.db release --reason server_restored
+marfa device --db reading.db drain
+```
+
+The catch-up ends with an error that says to rebuild the copy, which the `hydrate` does.
+
+**If the copy holds a table of the type, run `catch-up`, `release` and `drain` once more.** The device compares the rows once it has read the table again, so they can join the queue after the item they belong to. You are done when `marfa device --db reading.db queue` lists no write blocked `server_restored`.
+
+## If you started without the type
+
+- **`unknown type: the server holds no type app.example.expense`:** the copy was filled before the type was back. Add the type, then run `hydrate` again. The held work appears in the queue.
+- **A write is still blocked `server_restored` after you released it:** the instance has no such type, edge type, table or field, so it refused the write, and the device kept it. Add what is missing, then release it again.
+- **A drain ends with `reach_changed`:** the type you added changed what the device may read. Run `hydrate` again with the same options, then `drain`. The writes you released are still in the queue.
+- **Rows of an item that is in the bin** stay blocked too. Take the item out of the bin, then release them again.
+
+## Work you may not want back
+
+If you removed a table before the moment of the copy, a device can still offer the rows it wrote there, because it can't tell your change from the restore. [Withdraw them](/run/settle-work-after-a-restore#or-drop-it) rather than add the table back.
+
+The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#devicerestored-undeclared-kept) chapter, and [Work for a type or table that a restored server lacks](/reference/missing-types-after-a-restore) lists each refusal.
