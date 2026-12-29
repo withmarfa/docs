@@ -1,0 +1,99 @@
+---
+title: Show an item's name and preview
+sidebar_label: Names and previews
+description: Ask for each item's name and a line of preview text, so your app can list items without knowing their types.
+job: A builder shows a list of items without knowing their types.
+kind: how-to
+---
+
+Types keep what names an item in different places: a file in `title`, a person in `name`, a note with no title in its first line. **Ask for an item's `display` and Marfa works out its name and a line of preview,** so one list serves every type. **You need** a credential that reads the items.
+
+An app on a [working copy](/build/working-copies) doesn't need this, because it works out the same two itself, such as with [`items.displays` in the Swift SDK](/reference/swift-sdk/items#read-items).
+
+## Ask with a listing
+
+[List items](/reference/api/items/listItems) with `include=display`. In the TypeScript example, `marfa` is a [TypeScript SDK client](/reference/typescript-sdk#create-a-client).
+
+```bash tab="CLI" tab-group="client"
+marfa items list --tag home --include display --json
+```
+
+```http tab="HTTP"
+GET /items?tags=home&include=display
+Authorization: Bearer <key>
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.GET("/items", {
+  params: { query: { tags: "home", include: "display" } },
+});
+if (error) throw new Error(error.error.message);
+for (const entry of data.data) {
+  // With include=metadata, an entry holds its item under `item`.
+  const item = "item" in entry ? entry.item : entry;
+  console.log(item.display?.name ?? "No name", item.display?.preview ?? "");
+}
+```
+
+Each item gains a `display`. Shortened to three items, with only their `type` and `display`:
+
+```json
+{
+  "data": [
+    {
+      "type": "core.note",
+      "display": {
+        "name": "Comment On Kitchen plan",
+        "preview": "Is there room for the bins?"
+      }
+    },
+    {
+      "type": "core.note",
+      "display": {
+        "name": "Kitchen plan",
+        "preview": "Move the sink under the window. Order the tiles."
+      }
+    },
+    {
+      "type": "core.file",
+      "display": { "name": "kitchen-quote.pdf", "preview": null }
+    }
+  ]
+}
+```
+
+**Either can be `null`,** where nothing gives it, so choose your own words for an item with no name. [Item summaries](/reference/api/items/listItemSummaries) say `Untitled` instead.
+
+## Where the two come from
+
+| Field | At most | Taken from |
+| --- | --- | --- |
+| `name` | 120 characters | The title or name, then the first line of the text, then the filename, URL or address |
+| `preview` | 240 characters | The start of the text, without its Markdown, its opening headings or the line that named the item |
+
+A type's [display hints](/catalog/type-definition#display-hints) say which property holds its title and which its text.
+
+**A comment, an attached file or a highlight with no title is named after the item it belongs to,** such as `Comment On Kitchen plan`, only where the credential reads that item's type. A highlight's passage is never its name.
+
+**A file such as a PDF usually has no preview:** the text Marfa reads from it, `extracted_text`, is never one.
+
+## Other reads that take it
+
+| Operation | Command, with `--include display` |
+| --- | --- |
+| [Get an item](/reference/api/items/getItem), its `neighbors` included | `marfa items get` |
+| [Get items in bulk](/reference/api/items/bulkGetItems) | `marfa items bulk-get` |
+| [Look up items](/reference/api/items/lookupItems) | `marfa items lookup` |
+| [Search items](/reference/api/search/searchItems) | `marfa search` |
+| [List a view's items](/reference/api/views/listViewItems) | `marfa views items` |
+| [List event occurrences](/reference/api/items/listOccurrences) | `marfa items occurrences` |
+
+The two `POST` operations take `"include": ["display"]` in the body. All of these, and the listing, refuse an `include` value they don't take with `400 validation_error`.
+
+## Keep names current
+
+**Only a read that asks carries `display`.** Events, webhooks and the answers to writes never do, so read an item again to show its new name.
+
+A name taken from another item changes with it. Rename a note, and its comments that have no title show the new name, with no write to them and no event for them.
+
+The rules are in the contract, under [An item's display](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md#an-items-display) and [Item names](https://github.com/withmarfa/marfa/blob/main/conformance/spec/types.md#item-names).
