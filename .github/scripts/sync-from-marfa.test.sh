@@ -108,7 +108,7 @@ Search the instance.
 ### marfa search items
 
 ```text
-marfa search items [OPTIONS] <QUERY>
+marfa search items [OPTIONS] <QUERY|ID>
 ```
 
 ### marfa search many
