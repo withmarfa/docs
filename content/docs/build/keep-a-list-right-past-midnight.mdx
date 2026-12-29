@@ -1,0 +1,53 @@
+---
+title: Keep an open list right past midnight
+sidebar_label: Past midnight
+description: Keep a list of what is due today right when the day changes, in a Swift app that reads from a working copy.
+job: A Swift builder keeps a list that counts from today right while the app stays open.
+kind: how-to
+---
+
+A list whose filter [counts from today](/reference/relative-dates), such as what is due today, changes at midnight although no item did. **Marfa sends no event for that,** so an app that stays open must read the list again. You need an [open working copy](/reference/swift-sdk/working-copy#open-a-copy).
+
+## Let a live list do it
+
+A [`LiveList`](/reference/swift-sdk/live-list) and a [`LiveQuery`](/reference/swift-sdk/updates#live-queries) read again by themselves when the day changes, and when the device's clock or time zone does:
+
+```swift
+@State private var due = LiveList(
+    copy,
+    filters: ListFilters(types: ["core.task"], filter: "properties.due_at lte today"))
+```
+
+Today is the device's own. To count in another time zone, set `timeZone` in the filters.
+
+**A `Reading` you write yourself needs `changesAt`,** which tells the query when to read again. This one counts what is due:
+
+```swift
+let filter = "properties.due_at lte today"
+let dueCount = Reading(
+    placeholder: 0,
+    changesAt: { copy in try await copy.items.filterChangesAt(filter) }
+) { copy in
+    try await copy.items.listIDs(ListFilters(types: ["core.task"], filter: filter)).count
+}
+```
+
+## Do it in your own list
+
+An app that keeps its own list asks the copy when the answer next changes by the date alone:
+
+```swift
+let next = try await copy.items.filterChangesAt(filter)
+let due = try await copy.items.list(ListFilters(types: ["core.task"], filter: filter))
+```
+
+1. **Ask before you read the list.** If you ask after, midnight can fall between the two. The list then shows yesterday's answer for a whole day.
+2. Read the list, and show it.
+3. At `next`, start again from the first step. `next` is `nil` when the filter has no relative date, and then there is nothing to wait for.
+4. Start again as well when the system posts `NSSystemClockDidChange` or `NSSystemTimeZoneDidChange`, because `next` can then be wrong.
+
+For a [saved view](/reference/swift-sdk/views), call `items.viewChangesAt(_:timeZone:)` with the view's ID. It throws `notFound` for a view the copy doesn't hold.
+
+**Name the same `timeZone` in both calls,** or leave it out of both.
+
+The rules are in the contract's [device](https://github.com/withmarfa/marfa/blob/main/conformance/spec/device.md#devicechanges-at) chapter.
