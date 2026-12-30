@@ -10,34 +10,63 @@ An archive carries a connector's state and agreements, so a restored Marfa holds
 
 ## When it applies
 
-The state names the instance that saved it. A run that finds another instance's name there takes the state over before it writes anything else.
+Marfa answers [when a restore brought the state](/build/connector-after-a-restore#see-that-a-restore-brought-the-state). The first run after that restore takes the state over before it writes anything else, whichever instance the state names. A backup restored into the Marfa that made it counts too, if the connector's state was deleted there first.
 
-- **The same instance** restored over itself, or moved to another address or machine, keeps its name. Everything that waited there is still sent.
-- **An archive restored where the connector already has state** isn't recognized, because Marfa keeps the state it holds.
+**In these cases the kit sees no restore, and sends what waited:**
+
+- **A data directory that was copied,** or moved to another address or machine.
+- **An archive restored where the connector already has state.** Marfa keeps the state it holds, so what the archive brings reads as done there.
+- **A restore on a Marfa release before 0.0.190,** where the state names this same instance, or names none because a kit before 0.0.54 saved it. A state that names another instance is still taken over.
+
+## What is sent
+
+**Everything done from the restore on,** also before the connector's first run. That includes an undo of a change that waited in the backup, because the old Marfa may have sent that change.
+
+The kit reads Marfa's event log from [where the restore ended](/build/connector-after-a-restore#read-on-from-the-end-of-the-restore), and compares each item with how the restore brought it. It doesn't go by times there, so a wrong clock on either machine changes nothing. A write that changes none of the kind's fields, such as Marfa's own of the text it reads from a file, doesn't make a waiting change new.
 
 ## What isn't sent
 
 - **Whatever waited in the backup:** an edit, tag, favorite, connection, archive, restore, trash, purge or create.
-- **A purge of an item that was in the bin at the restore,** even one made later.
-- **Some changes made between the restore and the first run:** a tag, a favorite, a removed connection, an archive, a purge, and an item taken out of the archive or the bin. Nothing reads the log then, so only an edit, a connection, a trash and a new item are sent from that time.
+- **A purge of an item that the restore brought in the bin,** even one made later.
+- **A tag or the favorite put back** as it was last agreed with the vendor.
 - **An owner's item that may have waited to be created,** until it changes.
 
-**On a type the kind has left,** the kit settles a row when a run first reads it there, which needs [a rewrite](/reference/connector-kit-waiting-rows). Where nothing shows when a change was made, it isn't sent.
+**An item that comes out of the bin** takes what the vendor had changed just before its trash, except in a field that a person has changed since the restore.
+
+**The kit settles each row once, when a run first reads it.** For a kind that is off, that is after the owner turns it on. On a type the kind has left, it needs [a rewrite](/reference/connector-kit-waiting-rows).
+
+## When the log doesn't reach back to the restore
+
+The kit then goes by times. This happens when a run first reads an item after the log's retention, 30 days by default, and after any restore on a Marfa release before 0.0.190.
+
+| Done before the run that first reads the item | What the kit does |
+| --- | --- |
+| An edit, a connection, a trash or a new item | Sends it if its time is later than the restore's. |
+| A tag, the favorite, a removed connection, an archive, or an item taken out of the archive or the bin | Doesn't send it. `restored-changed:<type>` counts the item. |
+| A purge | Doesn't send it. `purges-left` names the item. |
+| An undo of a change that waited in the backup | Neither sends nor names it. |
+
+- **A wrong clock misleads the kit here.** If the old machine's clock ran ahead, a change that waited in the backup can be sent. If this machine's clock was set back after the restore, an edit made since can stay unsent.
+- **Tags changed again before that run** are sent as they then stand, with any that waited in the backup.
+- **An item out of the bin keeps Marfa's values** if nothing shows when it came out, and `restored-kept:<type>` names it.
 
 ## Conditions
 
-Each stands until a run that ends well has said it. The next scheduled run that ends well clears it.
+A condition whose name starts with `restored`, `purges-let-go:restored` and `creates-let-go:restored` stand until a run that ends well has said them. The next scheduled run that ends well clears them. The other three stand for one run.
 
 | Condition | What it says |
 | --- | --- |
-| `restored` | The state came with a backup. For a connector that carries changes back, it also says what isn't sent. |
+| `restored` | The state came with a backup. For a connector that carries changes back, it also says that nothing that waited there is sent. |
 | `purges-let-go:restored` | How many waiting purges aren't sent. |
+| `purges-let-go:before` | Items purged since the restore, which had brought them in the bin. The vendor may still hold them. |
 | `purges-left:restored` | Items purged before the backup that the vendor may still hold. |
+| `purges-left` | Items purged since the restore that the log no longer shows. The vendor may still hold them. |
 | `creates-let-go:restored` | How many creates the vendor never answered. It may hold a copy, which can come in as another item. |
 | `restored-binned:<type>` | Rows in the bin whose trash isn't sent. |
 | `restored-made:<type>` | Rows that aren't created at the vendor until they change. It returns when a run reads all of the type's rows again and one still hasn't changed. |
 | `restored-changed:<type>` | Rows that hold any other change that isn't sent. |
+| `restored-kept:<type>` | Rows, each with its fields, that don't take what the vendor changed just before their trash. |
 
 An edit that isn't sent is also named by [`edit-left:<id>`](/reference/connector-kit-unsent-edits) for as long as it stays.
 
-The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#a-marfa-restored-from-a-backup) has every rule, with the cases it doesn't recognize and what a wrong clock does.
+The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#a-marfa-restored-from-a-backup) has every rule.

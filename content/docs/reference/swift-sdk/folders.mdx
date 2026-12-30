@@ -27,7 +27,9 @@ job: A Swift builder looks up the calls that set up a synced folder and keep its
 | --- | --- |
 | `add(_ directory:following:)`, `list()`, `status(of:)` | Make a directory follow a `system.folder`, list the registry, and read a folder's `FolderStatus` with no request. |
 | `sync(_:)` | One pass: sends disk changes, catches up, writes out what the query matches, sends placements. Returns a `FolderSyncResult`. |
-| `confirmFirstSync(in:)`, `confirmRemoval(in:)`, `restoreRemoval(in:)` | Let a first sync or a held removal go, or cancel a removal and write the files back. |
+| `confirmFirstSync(in:)` | Lets a first sync go. |
+| `confirm(_:shown:in:)` | Confirms the paused files of one `ConfirmKind`: [a large removal or a drop of new files](#confirm-only-what-the-person-saw). Returns a `ConfirmedFolder`. |
+| `restoreRemoval(in:)` | Cancels a large removal and [writes the missing files back](/reference/folder-removal-restore). Returns a `RestoredRemoval`: `putBack`, `notWrittenBack`, `moved` (another folder on this Mac has yet to take the file), `unsure` (it stays paused), `restored` and `pull`. |
 | `watch(_:)` | Keeps the folder in step while the app runs: a `FolderWatch` sequence of `FolderEvent`s. **Leaving a loop early doesn't stop it:** call `stop()`. |
 | `pause(_:)`, `resume(_:)`, `remove(_:)` | Pause or resume a directory, or take the folder off the Mac, leaving plain files. `remove` returns a `FolderRemoval`, or throws `invalid` while writes wait. |
 | `removeUnmatched(in:paths:)` | Removes the named [unmatched](/reference/folder-rules#what-a-folder-does-with-each-file) files that are unchanged, leaving their items. Returns `UnmatchedRemoved`: `removed`, `kept` with each `reason`, and `ended`, the placements ended. |
@@ -37,6 +39,35 @@ job: A Swift builder looks up the calls that set up a synced folder and keep its
 **`remove(_:)` asks the folder's server to drop the copy's status report** when the app is signed in, so the folder's health stops counting it. Whatever the server answers, it takes the folder off the Mac and leaves the files where they are. `FolderRemoval.reportKept` says why the server may still hold the report, and is `nil` when it holds none. Where it isn't `nil`, `copy` is the copy's ID, which [`marfa folders withdraw`](/use/clear-a-removed-directory) takes with `folderId`. Withdraw the report only when the copy is gone: where `removed` is `false`, only the registry's entry went, and the copy may still be in use. When another instance has taken the server's address, there is nothing to withdraw on it.
 
 **When another instance answers at the folder's server** ([after a restore](/run/keep-folder-edits-after-a-restore)), `remove(_:)` goes ahead and lists each file it couldn't send in `FolderRemoval.files`. Show every one: for a moved or deleted file, no file in the folder holds the change. **A first sync waits for the person:** `sync(_:)` returns `.awaitingConfirmation(FirstSyncPlan)` with what it will write and send, and `watch(_:)` throws `firstSyncWaiting`. **A paused directory sends and writes nothing,** and its sync calls throw `syncPaused`. **One process works a folder at a time:** a call asks a watch to let go and waits 10 seconds, then throws `readingHandle`. `status(of:)`, `keptFiles(in:)`, `heldFiles(in:)` and `remembering(_:)` answer beside a watch. **Ask the person before `removeUnmatched`, `discardKept` or `forgetKept`.** A file listed with `stoppedDiscard` stays listed until Marfa finds it gone or `forgetKept` clears its record, so have the person delete it first where its `reason` says to ([Clear the record of a deletion that stopped](/use/delete-files-a-folder-set-aside#clear-the-record-of-a-deletion-that-stopped)). A `StorageCause` on `AddedFolder.storage` warns about iCloud Drive, a cloud service or a network file system: show it once for each folder. `AddedFolder.gitTracked` says Git tracks files there, and `ListedFolder.storeId` is the ID the folder's status on the server reports. A pass reports its `FolderScan` and `FolderPull` counts, and `FolderStatus.unavailable` is `true` when the last sync got [no usable answer](/use/fix-a-folder-the-server-refuses#the-last-sync-got-no-usable-answer) from the server, so edits can still wait here. `FolderStatus` gives each file a `FileState` of `.inStep`, `.waiting`, `.held`, `.unmatched`, `.unreached` or `.outside`, a held file's `hold` with its `reason` (`.unsure` for a [held delete](#held-deletes), `.removing` for an interrupted `removeUnmatched` whose file a scan can't tell), and lists in `directories` each directory it flagged, as a `FlaggedFile` with its `path`, `flag`, `reason` and `item`. [Folder sync status](/reference/folder-sync-status) and [How a synced folder treats files](/reference/folder-rules) hold the rules.
+
+## Confirm only what the person saw
+
+A large removal and a drop of new files can wait at the same time, and more files can join while the person decides. `FolderStatus.toConfirm` has one `ToConfirm` for each kind that waits. **Show its counts, then pass its `digest` back,** so the answer covers only the files the person saw:
+
+```swift
+for waits in try await folders.status(of: directory).toConfirm {
+    guard await ask(waits) else { continue }
+    do {
+        _ = try await folders.confirm(waits.kind, shown: waits.digest, in: directory)
+    } catch MarfaError.validation(code: "pause_changed", message: _, details: _, server: _) {
+        // Other files wait now, and nothing changed. Read the status and ask again.
+    }
+}
+```
+
+`ask` stands for your app's own question.
+
+| `ToConfirm` | Holds |
+| --- | --- |
+| `kind` | `.removals` or `.additions`. |
+| `count` | How many files wait. |
+| `gone` | In a removal, the files gone from the disk. **Confirming moves the item of each to the bin,** unless its file moved, or may have moved, to another folder. |
+| `takenAway` | In a removal, the files that confirming takes off the disk, because their items left the folder's query elsewhere. |
+| `digest` | Stands for exactly these files. Pass it on unchanged. |
+
+**With `shown: nil`, `confirm` takes whatever waits of that kind,** also files the person never saw. `.every` confirms both kinds and takes no digest, so it needs `nil`. The deletes and the new items go out at the next sync.
+
+`ConfirmedFolder` counts what was `deleted`, `moved` (found in another folder, so the item stays), `removed` and `added`. It lists in `unsure` and `refused` each file it didn't let go, with the reason. A file in `unsure` can still be in `FolderStatus.paused` but not in `toConfirm`: [a later sync decides it](/reference/folder-large-removals#what-a-confirmation-cant-decide), so don't ask again. `confirm` throws `firstSyncWaiting` while the first sync waits, and `syncPaused` while the directory is paused. [What a confirmation lets go](/reference/folder-confirmations) has the same rules for the CLI.
 
 ## A watch's events
 
@@ -78,4 +109,4 @@ Once the person confirms the directory is gone for good, **pass `forget(_:)` the
 
 ## Directories and tests
 
-`Client.folderDirectories(_:under:)` in `MarfaAPI` reads [one level of a folder's directories](/reference/api/folders/getFolderDirectories) with their file counts, from the top when `under` is `nil`. Code that takes a `FolderFileManaging` in place of `Folders`, or a `FolderDirectoryReading` in place of `Client`, can be tested with no directory or server: `FakeCopy.folders(removeUnmatched:keptFiles:discardKept:forgetKept:heldFiles:trashHeld:keepHeld:remembering:forget:)` scripts each `FolderFileManaging` call by its name, throwing `unsupported` for one left out, and every value those calls return has a public initializer for the script. `folderClient(directories:)` scripts `folderDirectories` ([Test against a fake copy](/reference/swift-sdk/testing)).
+`Client.folderDirectories(_:under:)` in `MarfaAPI` reads [one level of a folder's directories](/reference/api/folders/getFolderDirectories) with their file counts, from the top when `under` is `nil`. Code that takes a `FolderFileManaging` in place of `Folders`, or a `FolderDirectoryReading` in place of `Client`, can be tested with no directory or server: `FakeCopy.folders(status:confirm:removeUnmatched:keptFiles:discardKept:forgetKept:heldFiles:trashHeld:keepHeld:remembering:forget:)` scripts each `FolderFileManaging` call by its name, throwing `unsupported` for one left out, and every value those calls return has a public initializer for the script. `folderClient(directories:)` scripts `folderDirectories` ([Test against a fake copy](/reference/swift-sdk/testing)).
