@@ -7,7 +7,7 @@ const HOST = 'https://docs.example';
 const page = source.getPage(['quickstart'])!;
 const landing = source.getPage([])!;
 
-// Stands in for the platform's files: each page at its address without a slash (`html_handling` in `wrangler.jsonc`).
+// Stands in for the platform's files: each page at its address without a slash (`htmlHandling` in `cloudflare.config.ts`).
 const files = (request: Request) => {
   const { pathname } = new URL(request.url);
   if (pathname === '/') {

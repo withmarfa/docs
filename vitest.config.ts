@@ -1,12 +1,12 @@
 import { defineConfig } from 'vitest/config';
-import mdx from 'fumadocs-mdx/vite';
+import { fumadocsMdx } from 'fumadocs-mdx/vite';
 import { fileURLToPath } from 'node:url';
 import { apiReference } from './src/lib/openapi.ts';
 
 // The app's Cloudflare, TanStack Start and React plugins are deliberately absent:
 // loading them would drag a browser runtime into request-and-response tests.
 export default defineConfig({
-  plugins: [mdx(), apiReference()],
+  plugins: [fumadocsMdx(), apiReference()],
   test: {
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     testTimeout: 30000,
@@ -17,7 +17,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      collections: fileURLToPath(new URL('./.source', import.meta.url)),
     },
   },
 });

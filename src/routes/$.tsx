@@ -3,7 +3,7 @@ import { DocsLayout } from 'fumadocs-ui/layouts/notebook';
 import { createServerFn } from '@tanstack/react-start';
 import { operationHeadTitle, slugsToMarkdownPath, source } from '@/lib/source';
 import { regroupApiReference } from '@/lib/api-reference-tree';
-import browserCollections from 'collections/browser';
+import { docsClient } from '@/lib/docs-collection';
 import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/notebook/page';
 import { gitConfig, site } from '@/lib/shared';
 import changelog from '@/generated/changelog.json';
@@ -17,16 +17,15 @@ import {
   deserializePageTree,
   type SerializedPageTree,
 } from 'fumadocs-core/source/client';
-import { Suspense } from 'react';
+import { Suspense, use, type ComponentProps } from 'react';
 import {
   PageActions,
   PageFooter,
   PageHeader,
-  PageTableOfContents,
-  PageTableOfContentsPopover,
   fullTitles,
   pageHead,
   pageTitleClass,
+  tocSlot,
 } from '@withmarfa/docs-kit';
 import { useMDXComponents } from '@/components/mdx';
 import { APIPage } from '@/components/api-page';
@@ -44,7 +43,7 @@ export const Route = createFileRoute('/$')({
     const slugs = splat === '' ? [] : splat.split('/');
     const data = await serverLoader({ data: slugs });
     if (data.kind === 'docs') {
-      await clientLoader.preload(data.path);
+      await docsClient.getPage(data.path)?.preload();
     }
     return data;
   },
@@ -85,66 +84,65 @@ const serverLoader = createServerFn({
       description: page.data.description ?? '',
       url: page.url,
       path: page.path,
+      identifier: page.data.identifier,
       markdownUrl: slugsToMarkdownPath(page.slugs).url,
       titles,
       pageTree,
     };
   });
 
-const clientLoader = browserCollections.docs.createClientLoader({
-  component(
-    { toc, frontmatter, default: MDX, ...exported },
-    {
-      markdownUrl,
-      path,
-      titles,
-      url,
-    }: {
-      markdownUrl: string;
-      path: string;
-      titles: Record<string, string>;
-      url: string;
-    },
-  ) {
-    const { pageIcon } = exported as { pageIcon?: IconData };
-    // A component draws the Changelog's releases, so its headings are not in the compiled table of contents.
-    const entries = path === '(home)/changelog.mdx' ? [...toc, ...releaseToc(changelog as Release[])] : toc;
-    return (
-      // The TOC column stays reserved on every narrative page, but real entries show only from two headings; an empty toc renders Fumadocs's hidden placeholder.
-      <DocsPage
-        toc={entries.length > 1 ? entries : []}
-        tableOfContent={{
-          enabled: true,
-          component: <PageTableOfContents />,
-        }}
-        tableOfContentPopover={{
-          enabled: entries.length > 1,
-          component: <PageTableOfContentsPopover />,
-        }}
-        footer={{ component: <PageFooter className="mt-12" titles={titles} /> }}
+function Footer(props: ComponentProps<typeof PageFooter>) {
+  const { titles } = Route.useLoaderData();
+  return <PageFooter {...props} className="mt-12" titles={titles} />;
+}
+
+const pageSlots = { toc: tocSlot, footer: Footer };
+
+type DocsData = {
+  title: string;
+  description: string;
+  identifier?: string;
+  path: string;
+  markdownUrl: string;
+};
+
+function DocsContent({ title, description, identifier, path, markdownUrl }: DocsData) {
+  const page = docsClient.getPage(path);
+  if (!page) throw new Error(`No content is built for ${path}.`);
+  const { toc, _exports } = use(page.load());
+  const { pageIcon } = _exports as { pageIcon?: IconData };
+  const MDX = page.body;
+  // A component draws the Changelog's releases, so its headings are not in the compiled table of contents.
+  const entries = path === '(home)/changelog.mdx' ? [...toc, ...releaseToc(changelog as Release[])] : toc;
+  return (
+    // The TOC column stays reserved on every narrative page, but real entries show only from two headings; an empty toc renders the kit's hidden placeholder.
+    <DocsPage
+      toc={entries.length > 1 ? entries : []}
+      tableOfContent={{ enabled: true }}
+      tableOfContentPopover={{ enabled: entries.length > 1 }}
+      slots={pageSlots}
+    >
+      <PageHeader
+        title={title}
+        icon={pageIcon ? <Icon {...pageIcon} className="marfa-title-icon" /> : null}
+        description={description}
+        descriptionClassName={identifier ? 'mb-0' : undefined}
+        markdownUrl={markdownUrl}
+        githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${path}`}
       >
-        <PageHeader
-          title={frontmatter.title}
-          icon={pageIcon ? <Icon {...pageIcon} className="marfa-title-icon" /> : null}
-          description={frontmatter.description}
-          descriptionClassName={frontmatter.identifier ? 'mb-0' : undefined}
-          markdownUrl={markdownUrl}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${path}`}
-        >
-          {frontmatter.identifier ? (
-            <p className="marfa-identifier">
-              <span>Identifier</span>
-              <code>{frontmatter.identifier}</code>
-            </p>
-          ) : null}
-        </PageHeader>
-        <DocsBody>
-          <MDX components={useMDXComponents()} />
-        </DocsBody>
-      </DocsPage>
-    );
-  },
-});
+        {identifier ? (
+          <p className="marfa-identifier">
+            <span>Identifier</span>
+            <code>{identifier}</code>
+          </p>
+        ) : null}
+      </PageHeader>
+      <DocsBody>
+        <MDX components={useMDXComponents()} />
+      </DocsBody>
+    </DocsPage>
+  );
+}
 
 function Page() {
   const data = Route.useLoaderData();
@@ -163,7 +161,6 @@ function OpenAPIView({
     description: string;
     markdownUrl: string;
     apiProps: Parameters<typeof APIPage>[0];
-    titles: Record<string, string>;
     pageTree: SerializedPageTree;
   };
 }) {
@@ -183,7 +180,7 @@ function OpenAPIView({
         // An empty TOC column keeps the grid symmetric, centring the 680px body; the code rail (api-page.tsx) extends into it.
         tableOfContent={{ enabled: true }}
         toc={[]}
-        footer={{ component: <PageFooter className="mt-12" titles={data.titles} /> }}
+        slots={{ footer: Footer }}
       >
         <div className="flex flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-[min(100%,12rem)] flex-1">
@@ -204,19 +201,8 @@ function OpenAPIView({
   );
 }
 
-function DocsView({
-  data,
-}: {
-  data: {
-    kind: 'docs';
-    path: string;
-    url: string;
-    markdownUrl: string;
-    titles: Record<string, string>;
-    pageTree: SerializedPageTree;
-  };
-}) {
-  const { path, url, pageTree, markdownUrl, titles } = useFumadocsLoader(data);
+function DocsView({ data }: { data: DocsData & { pageTree: SerializedPageTree } }) {
+  const { pageTree, ...page } = useFumadocsLoader(data);
   const layout = layoutOptions();
 
   return (
@@ -228,7 +214,9 @@ function DocsView({
       tabs={false}
       sidebar={sidebarOptions}
     >
-      <Suspense>{clientLoader.useContent(path, { markdownUrl, path, titles, url })}</Suspense>
+      <Suspense>
+        <DocsContent {...page} />
+      </Suspense>
     </DocsLayout>
   );
 }

@@ -11,7 +11,7 @@ import { parseSync } from 'vite'
 
 const budget = 5_500_000
 
-const entry = resolve(process.argv[2] ?? 'dist/server/index.js')
+const entry = resolve(process.argv[2] ?? '.cloudflare/output/v1/workers/default/bundle/index.js')
 const sizes = new Map()
 
 function visit(file) {

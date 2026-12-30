@@ -86,6 +86,8 @@ describe('the response codes of an API page', () => {
       chosen.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(chosen.value).toBe('404');
-    expect(container.querySelector('[role=tabpanel][data-state=active][id$="content-404"]')).not.toBeNull();
+    const shown = [...container.querySelectorAll('[role=tabpanel]:not([hidden]) [id^="response."]')].map((element) => element.id.split('.')[1]);
+    expect(shown).toContain('404');
+    expect(shown).not.toContain('200');
   });
 });

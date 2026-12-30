@@ -1,4 +1,4 @@
-// Declared by hand like `src/status/cloudflare-env.d.ts`: `wrangler types` generates fourteen thousand lines for one `fetch`. Each target excludes the other's file, because two declarations of one module do not merge.
+// Declared by hand like `src/status/cloudflare-env.d.ts`: the Cloudflare plugin generates fourteen thousand lines for one `fetch`. Each target excludes the other's file, because two declarations of one module do not merge.
 declare module 'cloudflare:workers' {
   type RateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
 

@@ -13,7 +13,7 @@ The source of the documentation site at `docs.marfa.so` and the status page at `
 ## Commands
 
 ```bash
-pnpm install          # also generates .source/
+pnpm install
 pnpm dev              # the docs site, http://localhost:3000
 pnpm exec vite dev -c vite.status.config.ts   # the status page, port 3001
 pnpm build            # the docs site, with a full prerender
@@ -31,10 +31,10 @@ bash .github/scripts/<name>.test.sh   # the tests for one shell script
 
 - Read Code Review Rules, at the end of this file, before you build: a finished change is held to them.
 - American English in code, comments and commits.
-- Use pnpm with the committed lockfile, on Node 22.22.2 or later, or 24.15 or later on Node 24. jsdom sets that floor.
+- Use pnpm with the committed lockfile, on Node 26.
 - **This repository is public.** Commit no internal hostname, private IP address, personal path, key or token, in a page or anywhere else.
 - **Never edit `src/generated/` or `openapi.json` by hand.** Only the sync scripts write them.
-- **`src/status/` is a second site with its own build,** `vite.status.config.ts`, which writes `dist-status/` and deploys from `wrangler.status.jsonc`. `public/` serves both sites.
+- **`src/status/` is a second site with its own build,** `vite.status.config.ts`, whose mode, `status`, picks its Worker in `cloudflare.config.ts`. `public/` serves both sites.
 - The changelog sync and the staleness report use only Node built-ins, because CI runs the report without installing anything.
 
 ## Who changes a page
@@ -131,7 +131,7 @@ A pull request that changes `openapi.json` or `src/generated/contract-index.json
 - A new job that a pull request can start must skip a run that Dependabot starts, with the same condition as the other jobs in `ci.yml`.
 - Every workflow runs on GitHub-hosted `ubuntu-latest`. The `CodeQL` workflow owns code scanning, so GitHub's default CodeQL setup stays off.
 - **Merging to `main` publishes.** `Publish` runs when `CI` succeeds on `main`. It deploys each site from its own job, only when something that site builds from changed, and fails unless the site's `/version.json` reports the deployed commit.
-- **Never build both targets and then run a bare `wrangler deploy`.** The Cloudflare plugin writes one deploy pointer per project root, so it deploys whichever target built last.
+- **Never run `cf deploy --prebuilt` without `--mode`.** Both targets build to `.cloudflare/output`, so it deploys whichever built last. With `--mode production` or `--mode status` it refuses the other target's build.
 - **To run `Publish` by hand,** set `mode` to `check` to compare each live commit with `main` and check that the status store is still written, or to `publish` to deploy. `target` limits it to `docs` or `status`. It has no schedule, and a red run is the only signal.
 - When `Publish` can't deploy, use `pnpm run deploy` or `pnpm run deploy:status` from an authenticated shell. `pnpm deploy` is a pnpm built-in that doesn't run the script.
 - Deploying uses the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable. The analytics key is the `POSTHOG_PROJECT_KEY_SITES` variable, passed to the build as `DOCS_POSTHOG_KEY`. Never commit any of them.

@@ -1,6 +1,6 @@
 import { translations as base } from '@withmarfa/docs-kit';
 
-// A key is the label's English text followed by its context in parentheses, as in `.translations/keys.json.js` in each package (fumadocs-openapi 12.6.11); a value replaces the whole label. The OpenAPI anchors, such as `response-body`, are fixed in the package and do not follow it.
+// A key is the label's English text followed by its context in parentheses, as in `.translations/keys.json.js` in each package (fumadocs-openapi 13.0.3); a value replaces the whole label. The OpenAPI anchors, such as `response-body`, are fixed in the package and do not follow it.
 export const translations: Record<string, string> = {
   ...base,
 

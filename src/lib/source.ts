@@ -1,9 +1,9 @@
-import { loader, type MetaData, type Source } from 'fumadocs-core/source';
-import { docs } from 'collections/server';
+import { loader, type MetaData, type StaticSource } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/lucide-icons';
-import { openapiPlugin } from 'fumadocs-openapi/server';
 import reference from 'virtual:api-reference';
 import { tagSlug } from './api-map';
+import { operationNames } from './api-reference-tree';
+import { docs } from './docs-collection';
 import type { ApiPageData, ApiPageProps } from './openapi';
 import { docsRoute } from './shared';
 import { createSourceHelpers, sidebarLabelPlugin } from '@withmarfa/docs-kit/server';
@@ -11,7 +11,7 @@ import { unlinkMissingPages } from './changelog';
 
 type OperationPageData = ApiPageData & { getOpenAPIPageProps: () => Promise<ApiPageProps> };
 
-const operations: Source<{ pageData: OperationPageData; metaData: MetaData }> = {
+const operations: StaticSource<{ pageData: OperationPageData; metaData: MetaData }> = {
   files: reference.pages.map(({ props, ...page }) => ({
     ...page,
     data: {
@@ -29,8 +29,7 @@ export const source = loader(
   },
   {
     baseUrl: docsRoute,
-    // `createOpenAPI().loaderPlugin()` is the same plugin, but brings the package's document code into the Worker's startup.
-    plugins: [openapiPlugin(), lucideIconsPlugin(), sidebarLabelPlugin()],
+    plugins: [operationNames(), lucideIconsPlugin(), sidebarLabelPlugin()],
   },
 );
 

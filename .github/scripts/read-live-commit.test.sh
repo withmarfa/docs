@@ -362,7 +362,7 @@ verdict() { # verdict <target> <path>...
 
 check "docs: a content page publishes the docs site" publish "$(verdict docs content/docs/build/x.mdx)"
 check "docs: the status source does not" skip "$(verdict docs src/status/lib/state.ts)"
-check "docs: the status configs do not" skip "$(verdict docs vite.status.config.ts wrangler.status.jsonc tsconfig.status.json)"
+check "docs: the status configs do not" skip "$(verdict docs vite.status.config.ts tsconfig.status.json)"
 check "docs: a mixed change publishes it" publish "$(verdict docs src/status/lib/state.ts content/docs/x.mdx)"
 
 check "status: its own source publishes it" publish "$(verdict status src/status/lib/state.ts)"

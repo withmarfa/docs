@@ -21,7 +21,7 @@ export function isChecked(path) {
   return !(
     path.endsWith('routeTree.gen.ts') ||
     path.startsWith('src/generated/') ||
-    /(^|\/)(dist|dist-status|node_modules|_local|\.source|\.claude|\.codex|\.agents)\//.test(path)
+    /(^|\/)(dist|\.cloudflare|node_modules|_local|\.claude|\.codex|\.agents)\//.test(path)
   )
 }
 

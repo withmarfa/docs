@@ -234,7 +234,7 @@ paths_touch_target() {
     case "$target" in
       docs)
         case "$path" in
-          src/status/*|vite.status.config.ts|wrangler.status.jsonc|tsconfig.status.json)
+          src/status/*|vite.status.config.ts|tsconfig.status.json)
             continue ;;
         esac ;;
       status)
