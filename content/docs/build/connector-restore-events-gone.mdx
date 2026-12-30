@@ -1,0 +1,28 @@
+---
+title: Handle a restore in a connector after its events are gone
+sidebar_label: When a restore's events are gone
+description: Settle the items for which Marfa's event log no longer shows what a restore brought, so that a connector without the kit sends no old change.
+job: A builder makes a connector without the kit settle items when the log no longer shows what a restore brought.
+kind: how-to
+---
+
+A connector [handles a restore](/build/connector-after-a-restore) by reading two parts of the event log: the events after `restored_event_id`, where the restore ended, and the ones up to it, which show how the restore brought each item. A connector that first runs long after the restore can find either part gone.
+
+## See what the log still holds
+
+Marfa keeps events for [30 days by default](/use/limits), and ends a read that starts before the oldest with a `catchup_too_old` frame.
+
+- **From `0`:** read again from one below the frame's `min_retained_id`.
+- **From `restored_event_id`:** nothing shows what was done since, for any item. Take your new cursor from the `stream_cursor` frame that came first.
+- **An item that isn't new since the restore, and has no event at or before `restored_event_id`:** nothing shows how the restore brought it.
+
+## Settle the items without sending them
+
+In the last two cases, you can't tell what waited from what was done since, so **send and create nothing at the service for those items.**
+
+1. Store `waiting` false for them, and make each agreement's `record` match the item as it stands.
+2. [Save the state](/build/connector-after-a-restore#read-on-from-the-end-of-the-restore) with your new cursor and the `restored_event_id` you handled, as after any restore. In the same write, report the items to the owner in [`problems`](/build/connector-without-the-kit#keep-your-place).
+
+**Don't go by times instead.** A snapshot from the backup in [an item's history](/reference/api/items/listItemVersions) keeps its `created_at` from the old machine's clock. If that clock ran ahead, a change that waited looks like one made after `restored_at`, the time of the restore in the connector's state.
+
+The rules are in the contract's [events](https://github.com/withmarfa/marfa/blob/main/conformance/spec/events.md#eventscatchup-too-old) and [connectors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#connectorsstate-restored) chapters.
