@@ -10,25 +10,6 @@ The source of the documentation site at `docs.marfa.so` and the status page at `
 - Each `CLAUDE.md` is a symlink to the `AGENTS.md` beside it. Edit the `AGENTS.md`.
 - **Put no `.md` file under `content/docs/`.** Every `.md` and `.mdx` file there is a page, so an instruction file there fails the build or is published.
 
-## Conventions
-
-- American English in code, comments and commits.
-- Conventional Commits with a scope, such as `docs(build):` or `fix(mcp):`.
-- Work reaches `main` only through a pull request, one logical change each.
-- Make worktrees in `.claude/worktrees/` (`git worktree add .claude/worktrees/<name> -b <branch> origin/main`). After the merge, run `git worktree remove`, then `git branch -D` (git sees a squash-merged branch as unmerged), then `git pull --ff-only` on `main`. If git refuses a removal, report it; don't force it.
-- Use pnpm with the committed lockfile, on Node 22.22.2 or later, or 24.15 or later on Node 24. jsdom sets that floor.
-- **This repository is public.** Commit no internal hostname, private IP address, personal path, key or token, in a page or anywhere else.
-- **Never edit `src/generated/` or `openapi.json` by hand.** Only the sync scripts write them.
-- **`src/status/` is a second site with its own build,** `vite.status.config.ts`, which writes `dist-status/` and deploys from `wrangler.status.jsonc`. `public/` serves both sites.
-- The changelog sync and the staleness report use only Node built-ins, because CI runs the report without installing anything.
-
-## Who changes a page
-
-- **Something new,** such as a plugin, a feature or a concept with no page, gets its page from whoever builds it, in a pull request here that merges once the thing is released.
-- **A change to something already documented** opens an issue on withmarfa/docs, not a pull request. The release agent rewrites pages from those issues ("Docs pass at each release"). Nobody else edits an existing page for a code change.
-
-**The telemetry page (`/run/telemetry`)** starts with what Marfa shows its owner itself (`marfa attention`, the server's log, a webhook on `attention.raised`) and comes to destinations last. PostHog is one optional route, never part of Marfa: Marfa sends nothing about itself until its owner sets where.
-
 ## Commands
 
 ```bash
@@ -45,6 +26,25 @@ bash .github/scripts/<name>.test.sh   # the tests for one shell script
 
 - **Run `pnpm build` and `pnpm build:status` before `pnpm types:check`.** Both generated route trees register in one global interface, so without both builds a target's route types become `undefined`.
 - Vitest looks for tests only under `src/`, so the tests for the TypeScript and `.mjs` files in `scripts/` are in `src/lib/`.
+
+## Working here
+
+- Read Code Review Rules, at the end of this file, before you build: a finished change is held to them.
+- American English in code, comments and commits.
+- Use pnpm with the committed lockfile, on Node 22.22.2 or later, or 24.15 or later on Node 24. jsdom sets that floor.
+- **This repository is public.** Commit no internal hostname, private IP address, personal path, key or token, in a page or anywhere else.
+- **Never edit `src/generated/` or `openapi.json` by hand.** Only the sync scripts write them.
+- **`src/status/` is a second site with its own build,** `vite.status.config.ts`, which writes `dist-status/` and deploys from `wrangler.status.jsonc`. `public/` serves both sites.
+- The changelog sync and the staleness report use only Node built-ins, because CI runs the report without installing anything.
+
+## Who changes a page
+
+- **Something new,** such as a plugin, a feature or a concept with no page, gets its page from whoever builds it, in a pull request here that merges once the thing is released.
+- **A change to something already documented** opens an issue on withmarfa/docs, not a pull request. The release agent rewrites pages from those issues ("Docs pass at each release"). Nobody else edits an existing page for a code change.
+
+### The telemetry page
+
+`/run/telemetry` starts with what Marfa shows its owner itself (`marfa attention`, the server's log, a webhook on `attention.raised`) and comes to destinations last. PostHog is one optional route, never part of Marfa: Marfa sends nothing about itself until its owner sets where.
 
 ## Syncing
 
@@ -109,12 +109,26 @@ After each Marfa release, the release agent works every open docs issue whose ch
 
 A pull request that changes `openapi.json` or `src/generated/contract-index.json` gets the same report in the summary of its `Docs reports` job. The report can't fail the job.
 
+## Getting work to `main`
+
+- Make worktrees in `.claude/worktrees/`: `git worktree add .claude/worktrees/<name> -b <branch> origin/main`.
+- Use Conventional Commits with a scope, such as `docs(build):` or `fix(mcp):`.
+- Work reaches `main` only through a pull request, one logical change each.
+- Open a pull request as a draft, with the headings **Summary**, **Changes**, **Testing**, **Notes for reviewers** and **Checklist**. Fill in the first three and tick every box honestly, or the required check `Pull request description` fails.
+- The required checks are `Full CI` and `Pull request description`. On a draft, `Full CI` is named `Draft CI`, so the pull request can't merge until it is marked ready and CI runs again.
+- A session merges its own pull request once the review its risk calls for is done, with that depth stated on the pull request: squash, branch deleted.
+- **A change that passes every check locally doesn't wait for `Full CI`,** unless it changes a workflow or how the site is published:
+  1. Run `pnpm test`, `pnpm build`, `pnpm build:status`, `pnpm types:check` and every `.github/scripts/*.test.sh`, and say so under Testing. Run the shell tests with `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=master`, as on a runner.
+  2. Mark the pull request ready, wait for `Pull request description`, and cancel the CI run that started.
+  3. Merge with `gh pr merge <n> --squash --admin --delete-branch`.
+- Update a branch only for a conflict or for something on `main` it needs. When `main` is red, fix it first, in one small pull request, because it fails the checks of every open pull request.
+- After the merge, run `git worktree remove`, then `git branch -D` (git sees a squash-merged branch as unmerged), then `git pull --ff-only` on `main`. If git refuses a removal, report it; don't force it.
+- **A run that Dependabot starts on a pull request is held:** its jobs are skipped, so the required check blocks the merge. To run it, use `gh pr ready --undo <n> && gh pr ready <n>`, or push to the branch. A rerun stays held, and closing the pull request drops the update.
+
 ## CI and publishing
 
-- **Required checks:** `Full CI` and `Pull request description`. On a draft, `Full CI` is named `Draft CI`, so the pull request can't merge until it is marked ready and CI runs again.
-- **A pull request description** has the headings Summary, Changes, Testing, Notes for reviewers and Checklist, with the first three filled and every checklist box ticked.
 - **Never add a `paths` filter to `ci.yml`:** a filtered-out run leaves the required check pending. `.github/scripts/ci-changes.sh` decides what a change can skip.
-- **A run that Dependabot starts on a pull request is held:** its jobs are skipped, so the required check blocks the merge. To run it, use `gh pr ready --undo <n> && gh pr ready <n>`, or push to the branch. A rerun stays held, and closing the pull request drops the update. A new job that a pull request can start needs the same condition.
+- A new job that a pull request can start must skip a run that Dependabot starts, with the same condition as the other jobs in `ci.yml`.
 - Every workflow runs on GitHub-hosted `ubuntu-latest`. The `CodeQL` workflow owns code scanning, so GitHub's default CodeQL setup stays off.
 - **Merging to `main` publishes.** `Publish` runs when `CI` succeeds on `main`. It deploys each site from its own job, only when something that site builds from changed, and fails unless the site's `/version.json` reports the deployed commit.
 - **Never build both targets and then run a bare `wrangler deploy`.** The Cloudflare plugin writes one deploy pointer per project root, so it deploys whichever target built last.
