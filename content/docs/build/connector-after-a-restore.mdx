@@ -1,0 +1,51 @@
+---
+title: Handle a restored instance in a connector without the kit
+sidebar_label: Connectors after a restore
+description: Find out from a connector's state that a restore brought it, skip what had waited in the backup, and send what a person did since.
+job: A builder makes a connector without the kit send only what was done after a restore.
+kind: how-to
+---
+
+A restore into a new instance brings a connector's state and its agreements, with the changes that waited when the backup was made. The old instance may have sent those since. **So send none of them, and send what a person does from the restore on.** The [connector kit](/reference/connector-kit-restored-marfa) does this for you.
+
+## See that a restore brought the state
+
+[Read the state](/reference/api/connector-state/getConnectorState) at the start of each run, as [every run does](/build/connector-without-the-kit#keep-your-place):
+
+```http title="Response"
+{
+  "state": { "cursor": "88120" },
+  "updated_at": "2026-10-03T10:05:20.601Z",
+  "restored_at": "2026-10-05T14:12:08.000Z",
+  "restored_event_id": "1042"
+}
+```
+
+- **`restored_at`** is when the restore ran.
+- **`restored_event_id`** is the last event in the log when the restore ended. Every event after it is from after the restore.
+
+Both are `null` when no restore brought the state, and when the restore ran on a release before 0.0.190.
+
+## Read on from the end of the restore
+
+**Don't use the event cursor in the restored state.** It is a place in the old instance's log, and an archive carries no log. Open [the event stream](/reference/api/event-stream/streamEvents) at `restored_event_id` instead:
+
+```http title="Request"
+GET /events
+Authorization: Bearer $CONNECTOR_KEY
+Last-Event-ID: 1042
+```
+
+1. Note which agreements have `waiting` true. Those changes waited in the backup, so don't send them.
+2. Read the events up to the head of the log. For each item they name, find what the restore brought: the first snapshot in [its history](/reference/api/items/listItemVersions) with a `created_at` after `restored_at`, because Marfa records a snapshot when a write replaces it. **Send only the fields that differ from that snapshot.** If there is none, no field has changed since. A comparison with the agreement's `record` would also show what had waited.
+3. Store `waiting` false for what you leave out, so a later run doesn't send it.
+4. [Save the state](/reference/api/connector-state/replaceConnectorState) with your new cursor. Put the `restored_event_id` you handled inside your `state` document.
+
+**Do this once for each restore.** Marfa keeps both fields when you save the state, so at the start of a run, compare `restored_event_id` with the one in your `state` document. If they are the same, you have handled the restore, and you resume from your own cursor. Deleting the state sets both fields to `null`.
+
+## What to watch for
+
+- **An event after the restore isn't always a person's work.** Marfa writes `item.updated` when it has read the text of a restored file. Compare the item before you send anything.
+- **A restore that finds a state already there leaves it alone,** with both fields as they were. That happens when an archive is restored into an instance where the connector already ran, and nothing in the state says so.
+
+The rules are in the contract's [connectors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#connectorsstate-restored) and [archive](https://github.com/withmarfa/marfa/blob/main/conformance/spec/archive.md#archiverestore-state-events-after) chapters.

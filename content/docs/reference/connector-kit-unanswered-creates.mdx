@@ -1,0 +1,45 @@
+---
+title: Creates the vendor never answered in the connector kit
+sidebar_label: Connector kit unanswered creates
+description: Look up how a connector ends a create that finds what an earlier try made, and what happens to an edit made while a create had no answer.
+job: A connector author looks up how to end a create whose first answer was lost.
+kind: reference
+---
+
+The answer to a create can be lost although the vendor made the item. A later try then finds it. Somebody may have changed the item at the vendor by then, and a person may have changed the row in Marfa. **So don't send the row's values over the item you find.** Hand it to `context.settleFound`, and the [connector kit](/reference/connector-kit) tells the two apart. Connectors are in alpha: [what alpha means](/catalog/connectors#what-alpha-means).
+
+## Settle what an earlier try made
+
+`settleFound(change, entry, starts?)` ends the create:
+
+1. **Read the item,** with every request that takes. If the vendor refuses the read for now, throw `Unreachable`, so the create waits. Never take it as a refused create.
+2. **Link the row to it** with [`setLink`](/reference/connector-kit-likeness).
+3. **Call `settleFound`** with the item as you just read it, mapped as `run` maps it. It ends the create by throwing, so send nothing and let the error through.
+
+**Make no request between the link and the call.** Once the row is linked, no later try is a create. If the run ends between the two, the next one can send the row's value over what somebody changed at the vendor.
+
+It takes the place of `outbound.acknowledge` for a create in the [outbound journal](/reference/connector-kit-overtaken-writes).
+
+### What the kit does with each field
+
+| At the vendor | In Marfa | What happens |
+| --- | --- | --- |
+| A value that a try sent | A different value | A person edited the row, so `onChange` gets the change as an update |
+| Another value | What the row held at every try | Somebody changed it at the vendor, so the row takes it |
+| Another value | Something else at one of the tries | Both changed it, so it is settled [as a conflict](/reference/connector-kit-conflicts) |
+
+- **For a field that the create sends in a request of its own,** such as the status of an item that the vendor always makes open, name what the vendor starts it at in `starts`: `{ status: "open" }`. Send that second request only once the row is linked.
+- **A field in the kind's `merges`** that the vendor holds with another value goes to `onChange` with `change.made` and without `change.agreed`. Ask the vendor what the create left, and merge from that.
+
+## An edit made while a create has no answer
+
+This is about an item that a run reads, not one that `settleFound` settles. A person edited the row while its create had no answer, before the vendor's item last changed, and the vendor holds another value. The vendor may have made the item with that value. Or somebody may have changed it there before the last try ended. Nothing tells the two apart, so **the kit sends the person's value,** and `conflict-doubted:<id>` names the field for one run. [Fix a change that a connector doesn't send](/use/fix-a-change-a-connector-wont-send#conflict-doubted) has the owner's step.
+
+An edit made in Marfa after the vendor's item last changed is [a conflict](/reference/connector-kit-conflicts) like any other.
+
+## What the kit can't tell
+
+- **A value set back.** If a person changes a field and sets it back between two tries, the kit sees no edit.
+- **A field whose sent value wasn't recorded,** because the agreement had no room or an earlier release of the kit saved it. The row takes the vendor's value, and `replaced:<type>:<field>` names a row that held another. The row's earlier versions still hold it.
+
+The [kit's README](https://github.com/withmarfa/plugins/blob/main/kit/README.md#settling-what-an-earlier-create-made) has every rule, and the connector template shows the call.
