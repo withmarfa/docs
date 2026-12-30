@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
-import mdx from 'fumadocs-mdx/vite';
+import { fumadocsMdx } from 'fumadocs-mdx/vite';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import { buildDefines, prerenderFilter } from '@withmarfa/docs-kit/vite';
 import { apiReference } from './src/lib/openapi.ts';
@@ -13,10 +13,10 @@ export default defineConfig({
     port: 3000,
   },
   plugins: [
-    mdx(),
+    fumadocsMdx(),
     apiReference(),
     tailwindcss(),
-    cloudflare({ viteEnvironment: { name: 'ssr' } }),
+    cloudflare({ types: { generate: false } }),
     tanstackStart({
       // No page links to the sitemap, so prerender is told to write it.
       pages: [{ path: '/' }, { path: '/sitemap.xml' }],

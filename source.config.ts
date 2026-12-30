@@ -1,8 +1,6 @@
-import { defineConfig, defineDocs } from 'fumadocs-mdx/config';
-import { pageSchema } from 'fumadocs-core/source/schema';
+import { defineConfig } from 'fumadocs-mdx/config';
 import { readFileSync } from 'node:fs';
-import { z } from 'zod';
-import { codeOptions, llmsCopy, rehypeTableLabels } from '@withmarfa/docs-kit/config';
+import { codePlugin, llmsCopy, rehypeTableLabels } from '@withmarfa/docs-kit/config';
 import { apiMapMarkdown, buildApiMap, type Areas, type Spec } from './src/lib/api-map';
 import { changelogMarkdown, remarkChangelogIndex, type Release } from './src/lib/changelog';
 import { sseLanguage } from './src/lib/sse-language';
@@ -29,28 +27,12 @@ const llms = llmsCopy({
   },
 });
 
-export const docs = defineDocs({
-  dir: 'content/docs',
-  docs: {
-    async: true,
-    schema: pageSchema.extend({
-      identifier: z.string().optional(),
-      headTitle: z.string().optional(),
-      sidebar_label: z.string().min(1).optional(),
-      kind: z.string().optional(),
-    }),
-    postprocess: {
-      includeProcessedMarkdown: llms.options,
-    },
-  },
-});
-
 export default defineConfig({
   mdxOptions: {
     // Runs before Fumadocs's structure step so the search index holds the Changelog's notes.
     remarkPlugins: (plugins) => [remarkChangelogIndex(readReleases), remarkIcons(), ...plugins, llms.plugin],
     valueToExport: ['pageIcon'],
-    rehypePlugins: (plugins) => [...plugins, rehypeTableLabels, rehypeFieldTables],
-    rehypeCodeOptions: codeOptions({ langs: [sseLanguage as never] }),
+    rehypePlugins: (plugins) => [codePlugin({ langs: [sseLanguage] }), ...plugins, rehypeTableLabels, rehypeFieldTables],
+    rehypeCodeOptions: false,
   },
 });

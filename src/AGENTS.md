@@ -19,13 +19,13 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 
 - **A new request-level behavior is a stage** in `src/lib/worker.ts`, with a case in `src/lib/worker.test.ts`. One that every docs site needs is a stage in the kit. A stage with its own logic sits in its own module and takes what it needs from `createWorkerHandler`'s options, so a test can run it with fakes.
 - **The order matters:** counting, rate limit, printed-address redirect, search warm-up, trailing slash, Markdown negotiation, static files. Counting is outermost so that it sees the final response.
-- **`run_worker_first` in `wrangler.jsonc` must cover page addresses.** Prerendered pages are static files, and a static file otherwise answers before the Worker reads the `Accept` header.
-- **One address per page, without a trailing slash.** `html_handling: "drop-trailing-slash"` and the kit's `trailingSlash` stage keep it so. Never write an internal link with a trailing slash.
+- **`runWorkerFirst` in `cloudflare.config.ts` must cover page addresses.** Prerendered pages are static files, and a static file otherwise answers before the Worker reads the `Accept` header.
+- **One address per page, without a trailing slash.** `htmlHandling: 'drop-trailing-slash'` and the kit's `trailingSlash` stage keep it so. Never write an internal link with a trailing slash.
 - **Every answer for a page address carries `Vary: Accept`,** and one that prefers Markdown gets the page's Markdown copy.
 - `/robots.txt` is a route, not a file in `public/`, because the status page shares that folder. It allows every crawler, AI crawlers included.
 - The prerender filter in `vite.config.ts` drops `/version.json`, `/mcp` and `/api/`, because a prerendered Worker route answers from a frozen file.
-- **Keep the docs Worker's startup small,** because Cloudflare refuses a Worker that takes more than one second of CPU time to start. `src/lib/openapi.ts` makes the API reference's pages from `openapi.json` at build time, and `async: true` in `source.config.ts` loads each written page on demand. `scripts/check-worker-startup.mjs` fails CI when the modules the Worker imports statically exceed its byte budget. Load what grew on demand, or move its work to build time, before you raise the budget.
-- **`pnpm dev` can't show the static files or `run_worker_first`,** because it prerenders nothing. Check a change to either with `pnpm build` and `pnpm exec vite preview`, which runs the built Worker as it deploys.
+- **Keep the docs Worker's startup small,** because Cloudflare refuses a Worker that takes more than one second of CPU time to start. `src/lib/openapi.ts` makes the API reference's pages from `openapi.json` at build time, and `src/lib/docs-collection.ts` leaves `async` at its default, which loads each written page on demand. `scripts/check-worker-startup.mjs` fails CI when the modules the Worker imports statically exceed its byte budget. Load what grew on demand, or move its work to build time, before you raise the budget.
+- **`pnpm dev` can't show the static files or `runWorkerFirst`,** because it prerenders nothing. Check a change to either with `pnpm build` and `pnpm exec vite preview`, which runs the built Worker as it deploys.
 
 ## Printed addresses
 
@@ -44,12 +44,12 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 
 ## Rate limit
 
-- `/mcp`, `/api/docs/search` and `/api/search` need no credential, so `src/lib/rate-limit.ts` limits each client by its address (`CF-Connecting-IP`) with Cloudflare's rate limiting binding. `wrangler.jsonc` sets the numbers.
+- `/mcp`, `/api/docs/search` and `/api/search` need no credential, so `src/lib/rate-limit.ts` limits each client by its address (`CF-Connecting-IP`) with Cloudflare's rate limiting binding. `cloudflare.config.ts` sets the numbers.
 - **Keep the numbers well above what an honest agent or a person typing does.** People can share an address, and a service that calls for many people shares one limit. The counts are per Cloudflare location and approximate.
 - **The limit fails open:** a limiter that isn't bound or throws, or a request with no address, lets the request through.
 - **Nothing here stores the address or sends it to PostHog.** Cloudflare keeps the key in memory.
 - **A refused client gets `429` with `Retry-After: 60`.** `/api/docs/search` and `/api/search` answer `{ "error": "rate_limited", "message": ... }`. `/mcp` answers a JSON-RPC error with no id, with the CORS headers a browser client needs. `marfa docs` reports a `429` as `docs_unreachable`.
-- Each limiter has its own `namespace_id`, unique in the Cloudflare account. Two bindings with one ID share a count.
+- Each limiter has its own `namespace`, unique in the Cloudflare account. Two bindings with one namespace share a count.
 
 ## Status page
 
@@ -79,7 +79,7 @@ The code of the docs site and the status page. The root `AGENTS.md` still applie
 - **Second implementation.** Flag docs search, fetch or topic logic outside `src/lib/docs-tools.ts`.
 - **`marfa docs` broken.** Flag a change to the JSON addresses' shapes or status codes, or to the `.md` copies, without the matching change in withmarfa/marfa.
 - **Protocol change untested.** Flag a change to what an MCP client sees without a case in `src/lib/mcp/server.test.ts`.
-- **Worker bypassed.** Flag a change to `run_worker_first` that lets a page address answer from its file without the Worker, `Accept` read anywhere but the Worker stages, or a response for a page address without `Vary: Accept`.
+- **Worker bypassed.** Flag a change to `runWorkerFirst` that lets a page address answer from its file without the Worker, `Accept` read anywhere but the Worker stages, or a response for a page address without `Vary: Accept`.
 - **Analytics grown.** Flag a value import of `posthog-js` outside the kit's `Analytics`, an option that turns on capture, replay, flags or storage, or an agent-read event that gains an IP address, a cookie, a header, a query, a page's text or a value that came from a client and matched no closed list, or that is sent without `$process_person_profile: false`, awaited by the response, or from a build or test without a key.
 - **Limit weakened.** Flag a change that makes the `429` on `/mcp`, `/api/docs/search` or `/api/search` differ from the shapes above, keys a limit on anything but the client's address, stores or sends that address, moves the stage behind work the limit should save, leaves a counted address with no bound on its events, or sends an event for a `429`.
 - **Alias in the status build.** Flag an `@/` import that code under `src/status/` can reach.

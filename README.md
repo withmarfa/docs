@@ -3,8 +3,8 @@
 Source for the public documentation site at <https://docs.marfa.so>, and for
 the status page at <https://status.marfa.so>. Built with
 [Fumadocs](https://fumadocs.dev) on [TanStack Start](https://tanstack.com/start),
-deployed to [Cloudflare Workers](https://workers.cloudflare.com) via
-`@cloudflare/vite-plugin`.
+deployed to [Cloudflare Workers](https://workers.cloudflare.com) with
+`@cloudflare/vite-plugin` and the `cf` command line.
 
 This README is for contributors to the sites. Readers should read the published
 docs. Pages are written to [`STYLE.md`](STYLE.md), and [`AGENTS.md`](AGENTS.md)
@@ -13,8 +13,8 @@ holds the rules for working in this repository.
 ## Two Workers, one repository
 
 The documentation site is the default build target. The status page is the
-second, and it lives in `src/status/` with its own Vite config, its own
-`wrangler.status.jsonc` and its own output directory.
+second, and it lives in `src/status/` with its own Vite config. That
+config sets the mode `status`, which picks the Worker in `cloudflare.config.ts`.
 
 They share a stylesheet and a `public/` directory, so the two sites read as one
 product and cannot end up wearing different marks. They deploy separately on
@@ -22,10 +22,9 @@ purpose: the status page reports on the documentation site, and a page that goes
 down alongside the thing it watches reports nothing at the only moment anyone
 needs it.
 
-**Never build both targets and then run a bare `wrangler deploy`.** The
-Cloudflare plugin writes one deploy pointer per project root and every build
-rewrites it, so that deploys whichever target built last. The `deploy:status`
-script passes the config its own build emitted, which is why it is the safe one.
+**Never run `cf deploy --prebuilt` without `--mode`.** Both targets build to
+`.cloudflare/output`, so it deploys whichever target built last. The deploy
+scripts pass the mode, and `cf` refuses a build of the other one.
 
 ## Structure
 
@@ -51,7 +50,7 @@ script passes the config its own build emitted, which is why it is the safe one.
 
 ## Local development
 
-Node 22.22.2 or later (24.15 or later on Node 24) and pnpm.
+Node 26 and pnpm.
 
 ```bash
 pnpm install

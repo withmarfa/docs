@@ -78,7 +78,7 @@ export function ResponseExamples({ tabs }: { tabs: ResponseTab[] }) {
       {tabs.map(({ code, examples = [] }) => (
         <CardTabsContent key={code} value={code}>
           {examples.length > 1 ? (
-            <Accordions type="single" className="pt-2" defaultValue="0">
+            <Accordions className="pt-2" defaultValue={['0']}>
               {examples.map((example, index) => (
                 <Accordion key={index} value={String(index)} title={example.label}>
                   {renderExample(example)}
@@ -96,7 +96,7 @@ export function ResponseExamples({ tabs }: { tabs: ResponseTab[] }) {
   );
 }
 
-// Matches the anchors fumadocs-openapi 12.6.11 builds (github-slugger over "response", the status and the media type), so a link to a property shows its panel.
+// Matches the anchors fumadocs-openapi 13.0.3 builds (github-slugger over "response", the status and the media type), so a link to a property shows its panel.
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s/g, '-');
 
 const anchorOf = (code: string, mediaType: string) => `response.${slug(code)}.${slug(mediaType)}`;
@@ -227,7 +227,7 @@ export function ResponseBody({ headingLevel = 2 }: { headingLevel?: number }) {
         </TabsList>
       </div>
       {responses.map((item) => (
-        <TabsContent key={item.status} value={item.status} forceMount className="data-[state=inactive]:hidden">
+        <TabsContent key={item.status} value={item.status} keepMounted>
           <ResponsePanel item={item} onLink={() => setSelected(item.status)} />
         </TabsContent>
       ))}

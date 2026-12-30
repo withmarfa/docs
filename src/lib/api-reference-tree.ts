@@ -1,11 +1,6 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
-import {
-  Children,
-  Fragment,
-  createElement,
-  isValidElement,
-  type ReactNode,
-} from 'react';
+import type { LoaderPlugin } from 'fumadocs-core/source';
+import { Fragment, createElement } from 'react';
 import { ApiMethod, parseApiMethod } from '@/components/api-method';
 import { tagSlug } from './api-map';
 import reference from 'virtual:api-reference';
@@ -61,42 +56,20 @@ function nodeName(name: PageTree.Node['name']): string {
   return typeof name === 'string' ? name : String(name ?? '');
 }
 
-function decorateOperationName(name: PageTree.Item['name']): PageTree.Item['name'] {
-  if (!isValidElement<{ children?: ReactNode }>(name)) return name;
-
-  const children = Children.toArray(name.props.children);
-  const methodIndex = children.findIndex((child) => {
-    if (!isValidElement<{ children?: ReactNode }>(child)) return false;
-    return parseApiMethod(child.props.children) !== undefined;
-  });
-  if (methodIndex === -1) return name;
-
-  const methodNode = children[methodIndex];
-  if (!isValidElement<{ children?: ReactNode }>(methodNode)) return name;
-  const method = parseApiMethod(methodNode.props.children);
-  if (!method) return name;
-
-  const title = children.filter(
-    (child, index) =>
-      index !== methodIndex &&
-      (typeof child !== 'string' || child.trim().length > 0),
-  );
-
-  return createElement(
-    Fragment,
-    null,
-    createElement(ApiMethod, {
-      key: 'method',
-      method,
-    }),
-    ...title,
-  );
-}
-
-function decorateOperation(node: PageTree.Node): PageTree.Node {
-  return node.type === 'page'
-    ? { ...node, name: decorateOperationName(node.name) }
-    : node;
+// Draws an operation's method before its name. `createOpenAPI().loaderPlugin()` draws a label too, but brings the package's document code into the Worker's startup.
+export function operationNames(): LoaderPlugin {
+  return {
+    name: 'marfa-docs:operation-names',
+    transformPageTree: {
+      file(node, path) {
+        const file = path ? this.storage.read(path) : undefined;
+        const { _openapi: operation } = (file?.data ?? {}) as { _openapi?: { method?: string; webhook?: boolean } };
+        const method = parseApiMethod(operation?.webhook ? 'webhook' : operation?.method);
+        if (method) node.name = createElement(Fragment, null, createElement(ApiMethod, { key: 'method', method }), node.name);
+        return node;
+      },
+    },
+  };
 }
 
 export function regroupApiReference(tree: PageTree.Root): PageTree.Root {
@@ -113,7 +86,7 @@ export function regroupApiReference(tree: PageTree.Root): PageTree.Root {
                     ...child,
                     name: folderTag(child)?.name ?? child.name,
                     defaultOpen: false,
-                    children: orderOperations(child).map(decorateOperation),
+                    children: orderOperations(child),
                   }
                 : child,
             ),

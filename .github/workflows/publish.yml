@@ -93,7 +93,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
-            echo "::error title=No account pinned::The CLOUDFLARE_ACCOUNT_ID repository variable is not set. Without it wrangler picks the account from the token, and a token reaching more than one fails on account selection with an error that reads nothing like its cause."
+            echo "::error title=No account pinned::The CLOUDFLARE_ACCOUNT_ID repository variable is not set. Without it cf picks the account from the token, and a token reaching more than one fails on account selection with an error that reads nothing like its cause."
             exit 1
           fi
           if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
@@ -103,8 +103,8 @@ jobs:
             echo "  Zone, Workers Routes, Edit, on the zone carrying the docs custom domain"
             echo "  Zone, Zone, Read, on the same zone"
             echo "A broader token is not a shortcut. One that reaches more than one account makes"
-            echo "wrangler fail on account selection, with an error reading nothing like the cause."
-            echo "Until it exists, publishing is 'pnpm build && pnpm exec wrangler deploy' from an authenticated shell."
+            echo "cf fail on account selection, with an error reading nothing like the cause."
+            echo "Until it exists, publishing is 'pnpm run deploy' from an authenticated shell."
             exit 1
           fi
 
@@ -115,13 +115,13 @@ jobs:
       - uses: actions/setup-node@v7
         if: steps.target.outputs.publish == 'yes'
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
         if: steps.target.outputs.publish == 'yes'
 
-      # `pnpm deploy` is a pnpm built-in, so build and wrangler run separately.
+      # `pnpm deploy` is a pnpm built-in, so build and deploy run separately.
       - name: Build
         if: steps.target.outputs.publish == 'yes'
         env:
@@ -135,9 +135,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler deploy
+          CF_SEND_TELEMETRY: "false"
+        run: pnpm exec cf deploy --prebuilt --mode production
 
-      # A zero exit from wrangler does not prove readers get the new bundle.
+      # A zero exit from cf does not prove readers get the new bundle.
       - name: Prove the live site is serving this commit
         if: steps.target.outputs.publish == 'yes'
         run: |
@@ -151,7 +152,7 @@ jobs:
             echo "Attempt ${attempt}: live site reports ${LIVE}, expected ${DEPLOY_COMMIT}."
             if [ "$attempt" -lt 10 ]; then sleep 15; fi
           done
-          echo "::error title=Deploy did not take::wrangler reported success, but the live version endpoint still reports ${LIVE} rather than ${DEPLOY_COMMIT}."
+          echo "::error title=Deploy did not take::cf reported success, but the live version endpoint still reports ${LIVE} rather than ${DEPLOY_COMMIT}."
           exit 1
 
   check:
@@ -242,7 +243,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
-            echo "::error title=No account pinned::The CLOUDFLARE_ACCOUNT_ID repository variable is not set. Without it wrangler picks the account from the token, and a token reaching more than one fails on account selection with an error that reads nothing like its cause."
+            echo "::error title=No account pinned::The CLOUDFLARE_ACCOUNT_ID repository variable is not set. Without it cf picks the account from the token, and a token reaching more than one fails on account selection with an error that reads nothing like its cause."
             exit 1
           fi
           if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
@@ -259,7 +260,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: steps.target.outputs.publish == 'yes'
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -273,13 +274,14 @@ jobs:
           DOCS_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY_SITES }}
         run: pnpm run build:status
 
-      # Never a bare `wrangler deploy`: it follows the one-per-root pointer file and could deploy the docs Worker here.
+      # Both targets build to `.cloudflare/output`, so `--mode` is what refuses the docs build here.
       - name: Deploy
         if: steps.target.outputs.publish == 'yes'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler deploy -c dist-status/server/wrangler.json
+          CF_SEND_TELEMETRY: "false"
+        run: pnpm exec cf deploy --prebuilt --mode status
 
       - name: Prove the status page is serving this commit
         if: steps.target.outputs.publish == 'yes'
@@ -294,7 +296,7 @@ jobs:
             echo "Attempt ${attempt}: status page reports ${LIVE}, expected ${DEPLOY_COMMIT}."
             if [ "$attempt" -lt 10 ]; then sleep 15; fi
           done
-          echo "::error title=Deploy did not take::wrangler reported success, but the status page still reports ${LIVE} rather than ${DEPLOY_COMMIT}."
+          echo "::error title=Deploy did not take::cf reported success, but the status page still reports ${LIVE} rather than ${DEPLOY_COMMIT}."
           exit 1
 
   check-status:

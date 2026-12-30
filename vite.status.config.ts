@@ -6,26 +6,21 @@ import { cloudflare } from '@cloudflare/vite-plugin';
 import { buildDefines } from '@withmarfa/docs-kit/vite';
 
 // Deliberately absent:
-// - `mdx()`: it would invite an import that drags the docs corpus into this bundle.
+// - `fumadocsMdx()`: it would invite an import that drags the docs corpus into this bundle.
 // - `resolve.tsconfigPaths`: `@/*` points into the docs application, so an aliased
 //   import in `src/status` would build the wrong thing; without it the build fails.
 // - Prerender: the page reports what is true now, not at build time.
 export default defineConfig({
+  // Picks this Worker in `cloudflare.config.ts`, and `cf deploy --mode` refuses the other one's build.
+  mode: 'status',
   define: buildDefines({ commitEnv: 'MARFA_BUILD_COMMIT', posthogKeyEnv: 'DOCS_POSTHOG_KEY' }),
   server: {
     // Both dev servers run in one tree.
     port: 3001,
   },
-  build: {
-    // The docs build owns `dist/`.
-    outDir: 'dist-status',
-  },
   plugins: [
     tailwindcss(),
-    cloudflare({
-      viteEnvironment: { name: 'ssr' },
-      configPath: './wrangler.status.jsonc',
-    }),
+    cloudflare({ types: { generate: false } }),
     tanstackStart({
       srcDirectory: 'src/status',
       prerender: { enabled: false },

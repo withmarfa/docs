@@ -9,7 +9,7 @@ export type Limiter = { limit(options: { key: string }): Promise<{ success: bool
 
 export type Limiters = { mcp?: Limiter; search?: Limiter; siteSearch?: Limiter };
 
-// The window of every binding in seconds, and the `Retry-After` a refused client gets. `wrangler.jsonc` must say the same; `wrangler-config.test.ts` checks it.
+// The window of every binding in seconds, and the `Retry-After` a refused client gets. `cloudflare.config.ts` must say the same; `cloudflare-config.test.ts` checks it.
 export const RATE_LIMIT_PERIOD_SECONDS = 60;
 
 // A limiter not bound (local, tests), a request with no client address and a limiter that throws are skipped: a fault in the limit must not take the site down.
