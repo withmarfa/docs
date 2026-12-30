@@ -37,25 +37,13 @@ Last-Event-ID: 1042
 ```
 
 1. Note which agreements have `waiting` true. Those changes waited in the backup, so don't send them.
-2. Read the events up to the head of the log. An item whose first event here is `item.created` is new since the restore.
-3. For every other item they name, find what the restore brought: the item in its last event at or before `restored_event_id`. A restore writes an `item.created` for each item it brings, and each item event carries the item and its tags as they stood then. To reach those events, read the log again with `Last-Event-ID: 0`. Compare event IDs as numbers.
-4. **Send only what differs from the item the restore brought.** If nothing differs, nothing has changed since. A comparison with the agreement's `record` would also show what had waited.
-5. Store `waiting` false for what you leave out, so a later run doesn't send it.
+2. Read the events up to the head of the log. An item whose first event here is `item.created` is new since the restore. Handle it as any [new item](/build/connector-without-the-kit#send-a-new-item-to-the-vendor). If the read ends with `catchup_too_old`, [the restore's events are gone](/build/connector-restore-events-gone).
+3. For every other item they name, find what the restore brought: the item in its last event at or before `restored_event_id`. A restore writes an `item.created` for each item it brings, and each item event carries the item and its tags as they stood then. To reach those events, read the log again with `Last-Event-ID: 0`. Compare event IDs as numbers. If that read ends with `catchup_too_old`, or an item has no event there, [see what the log still holds](/build/connector-restore-events-gone#see-what-the-log-still-holds).
+4. **Send only the fields and tags that differ from what the restore brought.** Each event carries the tags in its `metadata`. If none differ, no field or tag has changed since. A comparison with the agreement's `record` would also show what had waited.
+5. Store `waiting` false for what you leave out, and make its `record` match the item as the restore brought it, so a later run doesn't send it.
 6. [Save the state](/reference/api/connector-state/replaceConnectorState) with your new cursor. Put the `restored_event_id` you handled inside your `state` document.
 
 **Do this once for each restore.** Marfa keeps both fields when you save the state, so at the start of a run, compare `restored_event_id` with the one in your `state` document. If they are the same, you have handled the restore, and you resume from your own cursor. Deleting the state sets both fields to `null`.
-
-## When the log no longer reaches back
-
-Marfa keeps events for [30 days by default](/use/limits), and ends a read that starts before the oldest with `catchup_too_old`.
-
-- **From `0`:** read again from one below the frame's `min_retained_id`.
-- **From `restored_event_id`:** nothing shows what was done since. Take your new cursor from the `stream_cursor` frame that came first.
-- **An item with no event at or before `restored_event_id`:** nothing shows how the restore brought it.
-
-In the last two cases, don't send the changes you find. When you save the state, report them to the owner in [`problems`](/build/connector-without-the-kit#keep-your-place).
-
-**Don't go by times instead.** A snapshot from the backup in [an item's history](/reference/api/items/listItemVersions) keeps its `created_at` from the old machine's clock. If that clock ran ahead, a change that waited looks like one made after `restored_at`.
 
 ## What to watch for
 
