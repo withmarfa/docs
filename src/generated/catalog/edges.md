@@ -69,14 +69,14 @@ Runs from the derived item to its source. When saving an item, derived-from name
 
 ## excerpt-of
 
-Runs from the excerpt to the item it was taken from. When saving a highlight or quote, excerpt-of names that item. An excerpt has one source.
+Runs from the excerpt to the item it was taken from. When saving a highlight or quote, excerpt-of names that item. An excerpt has one source, and goes to the bin with it.
 
 | Setting             | Value         |
 | ------------------- | ------------- |
 | `label`             | Excerpt From  |
 | `reverse_label`     | Excerpts      |
 | `cardinality`       | `many-to-one` |
-| `cascade_on_delete` | `orphan`      |
+| `cascade_on_delete` | `with-hosts`  |
 | `written_from`      | `from`        |
 | From types          | Any type      |
 | To types            | Any type      |
