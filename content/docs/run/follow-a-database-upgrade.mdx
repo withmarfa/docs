@@ -1,0 +1,47 @@
+---
+title: Follow the upgrade of a large database
+sidebar_label: A long database upgrade
+description: See how far a server is with upgrading a large database, know when to leave it alone, and what to do if it stops getting further.
+job: An owner of a large instance sees how far its database upgrade is and lets it finish.
+kind: how-to
+---
+
+A release that changes the database's schema first copies the whole database, then upgrades it. On a large database or a slow disk this can take a long time, and **the server answers nothing until it ends.** It isn't stuck: it logs a line every 10 seconds while it gets further.
+
+**Don't stop or restart the server during an upgrade.** The upgrade then begins again from the start.
+
+## While the command waits
+
+`marfa server upgrade` waits for as long as the server's log shows the upgrade getting further, and says what the server is doing:
+
+```text
+Waiting while the server copies its database (12.4 GB), before it upgrades it...
+Still copying its database before an upgrade, 4.1 GB of 12.4 GB...
+```
+
+`marfa server install`, `start` and `restart` wait the same way. `--wait-seconds`, 120 by default, is how long they wait with no progress, not the whole wait. Give more than 10, the time between two lines of the log.
+
+## See how far it is
+
+From another terminal, or after the command has ended:
+
+```bash
+marfa server status --dir ~/marfa-server
+```
+
+While the server upgrades, it says `running, upgrading its database`, and an `Upgrade` line says how far it is. With `--json`, [`upgrade`](/reference/server-install-report#an-upgrade-under-way) holds the same.
+
+To wait for it again, run `marfa server start`, or the same `marfa server upgrade`. Both wait for the upgrade under way and start nothing again. An upgrade to another release changes nothing and exits `3`.
+
+## When the command stops waiting
+
+The command exits `3` and says that the server is still running. What to do depends on its message:
+
+- **`its log has shown no progress`:** leave the server running, and look at `marfa server status` again later. A large copy can go quiet while a slow disk catches up. If it gets no further, run `marfa server stop`. The next start begins the upgrade again.
+- **`the server stopped and began its upgrade again`:** something ends the server each time, such as too little memory, so waiting doesn't help. The message names the log. Find there why the server stopped, and fix that.
+
+## When the server updates itself
+
+An update from `marfa update start` waits too. It is ended only after 2 hours in which the upgrade gets no further, and then [counts as one ended try](/run/update-from-the-server#how-the-update-ends). When the update starts from release 0.0.191 or earlier, the limit is 2 hours for the whole upgrade.
+
+The rules are in the contract, under [Waiting for a server that upgrades its database](https://github.com/withmarfa/marfa/blob/main/conformance/spec/cli.md#waiting-for-a-server-that-upgrades-its-database).
