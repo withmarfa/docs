@@ -1,0 +1,73 @@
+---
+title: Show what needs the owner's attention
+sidebar_label: Show what needs attention
+description: List in your app what the owner of an instance should look at, and offer the settings that fix it.
+job: A builder shows the owner what needs attention and offers the fix.
+kind: how-to
+---
+
+Marfa keeps one list of what the owner should look at, such as a failed backup, a key about to expire or a connector that stopped. An app reads it with a credential that holds `instance.read`.
+
+## Read the list
+
+```bash tab="CLI" tab-group="client"
+marfa attention --json
+```
+
+```http tab="HTTP"
+GET /attention
+Authorization: Bearer $MARFA_API_KEY
+```
+
+```ts tab="TypeScript"
+const { data, error } = await marfa.GET("/attention");
+```
+
+In Swift, [`attention()`](/reference/swift-sdk/instance-care#attention-metrics-and-the-audit-log) reads the same list, without `settings`.
+
+An instance that keeps no backups answers:
+
+```http title="Response"
+HTTP/1.1 200 OK
+
+{
+  "data": [
+    {
+      "kind": "backup",
+      "reference": "no_backup_destination",
+      "title": "No backups are kept",
+      "description": "Marfa has nowhere to keep backups, so a lost or damaged disk would take everything with it. Choose a folder on another disk, or connect an object store.",
+      "settings": [
+        "backup_path",
+        "object_store_bucket",
+        "object_store_endpoint",
+        "object_store_access_key_id",
+        "object_store_secret_access_key"
+      ]
+    }
+  ]
+}
+```
+
+**An empty list means that every check finished and found nothing.** A check that couldn't finish is an entry of kind `unavailable`. [List attention items](/reference/api/health-and-maintenance/listAttention) has every kind.
+
+## Show an entry
+
+- **Show `title` and `description` as they are.** They say what is wrong and what the owner can do, in plain words. They name no operation, command or setting's key, except in an error that a connector reported.
+- **Tell entries apart by `kind` and `reference` together.** To find the settings that fix an entry, read `settings`, not the description.
+
+## Offer the settings that fix it
+
+`settings` lists the keys of the settings to change, in the order to set them. **It is absent when no setting fixes the entry,** so treat it as optional.
+
+- **Keep the order.** Changing an object store's bucket or endpoint removes its stored secret, so the secret comes last.
+- **`settings` can offer a choice.** The example above lists a backup folder and an object store, and the owner sets up one or the other.
+- **Everyone who can read the list gets the keys.** Changing a setting needs `config.manage`, so an app without it can still say which setting to change.
+
+[List the settings](/reference/api/instance/listSettings) gives each key's value and rule, and [Update the configuration](/reference/api/instance/updateConfig) changes it. **Changing where backups go also needs [a recent sign-in](/run/sign-in-as-the-owner#confirm-its-you).**
+
+## Hear of a new entry
+
+Marfa sends [`attention.raised`](/build/events#when-the-owner-needs-to-act) when an entry is new. The event holds the kind, the reference and a fixed sentence, so read the list again for the rest.
+
+The rules are in the contract's [instance](https://github.com/withmarfa/marfa/blob/main/conformance/spec/instance.md#instanceattention-settings) chapter.
