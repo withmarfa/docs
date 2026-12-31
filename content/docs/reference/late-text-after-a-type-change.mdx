@@ -1,0 +1,60 @@
+---
+title: Late text for an item that changed type
+sidebar_label: Late text after a type change
+description: Look up where text goes when its item has moved to a type with no field for it, and which conflicted copy or refusal your app gets.
+job: A builder looks up what Marfa does with text sent after its item moved to a type without that field.
+---
+
+A person can type in a note on one device while another device turns the note into an event. An event has no `body`, so no app would show those words on it. **Marfa keeps the words in a conflicted copy, or refuses them so that your app still holds them.** It never saves them on the event unseen.
+
+## When it applies
+
+All three are true:
+
+- The write names an earlier version of the item, from when it had another type.
+- The write gives a new value to a field that the earlier type has as a `string`.
+- The item's present type has no such field, of its own or from its parent.
+
+Other late changes follow [the usual rules](/build/versions#when-two-apps-write-the-same-item):
+
+- **A write that clears the text** or sets it to an empty string merges, because it loses no words.
+- **A field of another kind,** such as a date, a `url` or a list, merges if nobody else changed it.
+- **A field that both types have,** such as the `body` of a note and of a task, merges or collides as on any item.
+
+Text sent at the item's current version is saved as sent.
+
+## What Marfa answers
+
+| The write | The answer |
+| --- | --- |
+| [Update an item](/reference/api/items/updateItem) with `conflict=auto` | `200`. The words go to a [conflicted copy](#what-the-copy-holds), and the write's other changes are settled on the item as usual |
+| Update an item without it | `409 version_conflict`, with the field in `conflicting_fields`. Nothing is written |
+| Update an item with `conflict=auto`, where Marfa can't write the copy | The same `409` |
+| [Create an item](/reference/api/items/createItem) with the `source_id` of a saved item and an earlier `version` | The same `409` |
+| An `upsert` entry of a [bulk write](/build/write-items-in-bulk) with an earlier `version` | The entry is refused `version_conflict` |
+
+**Marfa can't write the copy** in these cases:
+
+- Your credential may not write the earlier type.
+- The earlier type refuses the copy's properties.
+- The copy would lose a change to [its link](/catalog/type-definition#merge-policy).
+- The earlier type is gone from the instance. Nothing then says which of its fields were text, so a new value for any field that the present type lacks is refused.
+
+A [working copy](/build/working-copies) and a [synced folder](/use/sync-a-folder) send `conflict=auto`.
+
+## What the copy holds
+
+- **The earlier type,** so the copy's type differs from the item's. Read the type from the copy, not from the item.
+- **The properties the item had at the version the write names,** with every change of the write over them. A new title in the same write is on both the item and the copy.
+- **The tag `conflicted-copy`, and a `derived-from` edge to the item,** as any conflicted copy has. It gets none of the item's other edges that its type can't hold.
+
+The answer's `conflict_resolution` gives the field the strategy `keep_both_copies`, whatever the type's [merge policy](/catalog/type-definition#merge-policy) says, and names the copy in `conflicted_copy_id`.
+
+## After a 409
+
+`current.type` in the answer is the type the item has now. Show the person their words, then do one of these:
+
+- Put the words in a field that type has, such as an event's `description`, and send them at the version in `current`.
+- [Ask for a conflicted copy](/build/ask-for-a-conflicted-copy) of a type that has the field.
+
+The rules are in the contract's versions chapter, under [Text the item's type no longer declares](https://github.com/withmarfa/marfa/blob/main/conformance/spec/versions.md#text-the-items-type-no-longer-declares).
