@@ -1,0 +1,73 @@
+---
+title: Connector host commands for the Apple bridge
+sidebar_label: Connector host and Apple bridge
+description: Look up how the connector host installs, updates and removes the Apple bridge, what it checks first, and each exit code and JSON field.
+job: An owner or a builder looks up a detail of how the connector host manages the Apple bridge.
+---
+
+`marfa-connector-host` installs, updates and removes the [Apple bridge](/reference/apple-bridge) on the same Mac. [Connect Apple's apps on a Mac](/use/connect-apples-apps-on-a-mac) has the everyday steps. The host doesn't need to be linked. The bridge needs macOS 27 or later.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `marfa-connector-host bridge install` | Installs the newest bridge, or updates to it. It never turns the bridge on, and prints the command that does |
+| `marfa-connector-host bridge remove` | Turns the bridge off, asks macOS to forget its permissions, and removes it. Approved plugins and settings stay |
+| `marfa-connector-host status` | Shows the bridge's version and whether it runs |
+| `marfa-connector-host uninstall` | Removes the host and leaves the bridge. In a terminal, it asks whether to remove the bridge too |
+| `marfa-connector-host uninstall --bridge` | Removes the bridge, then the host. If the bridge can't be removed, the host stays. Add `--yes` to answer for a script |
+
+## What it checks
+
+**The host runs nothing of a bridge release until all of these hold:**
+
+- GitHub's build attestation proves that the release workflow of withmarfa/apple-bridge built the file at the release's tag.
+- WithMarfa's team signed the app.
+- The app's version is the release's.
+- This Mac's macOS is new enough for the app.
+
+**An update keeps the bridge's permissions and approved plugins.** A bridge that is on restarts as the new version, and one that is off stays off. If the new version doesn't start, the previous one comes back. A bridge that an app installed is updated in place.
+
+**The host leaves alone** a bridge that WithMarfa's team didn't sign, and one newer than the newest release.
+
+## The daily check
+
+The host's [daily update check](/use/update-a-connector-host) also updates a bridge that is there, while a linked host runs. It never installs a bridge, and never turns one on. `marfa-connector-host updates off` turns off both updates.
+
+A failed check is tried again after an hour. A release that is refused, or that didn't start, is tried again after a day. `status` says why, and `bridge install` tries at once.
+
+## Exit codes
+
+`bridge install` and `bridge remove` exit with these codes:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Done, also when the bridge was already the newest or there was none to remove |
+| `1` | It failed, or there is no release to install yet |
+| `2` | The command wasn't understood |
+| `69` | The bridge can't run here: this isn't a Mac, or its macOS is too old. Nothing changed |
+| `76` | The new version didn't start, so the previous one is back. The message says whether that one runs |
+| `77` | Refused, and nothing changed: the release or the installed bridge isn't one that WithMarfa built and signed, or another app's bridge is there |
+
+## Status as JSON
+
+`marfa-connector-host status --json` holds `bridge`, which is `null` when this Mac has no bridge:
+
+| Field | Value |
+| --- | --- |
+| `version` | The installed version, or `null` when the copy names none |
+| `path` | The installed app |
+| `signed_by_withmarfa` | Whether WithMarfa's team signed it, or `null` when that couldn't be checked |
+| `service` | `on`, `off`, `turnedOffInLoginItems` or `anotherProgram`. A later bridge can add others. `null` for a bridge from 0.0.7 or earlier |
+| `running` | Whether the bridge runs, or `null` when that couldn't be told |
+| `newest` | The newest release when the host last looked, or `null` |
+| `update_error` | Why the latest update of the bridge didn't go through, or `null` |
+
+## Install and remove as JSON
+
+With `--json`, each command prints one object once it has succeeded. If it fails, it writes a message to standard error and prints nothing on standard output.
+
+| Command | Fields |
+| --- | --- |
+| `bridge install --json` | `release`, the version installed; `newest`, the newest release; and `updated`, whether the command changed the version |
+| `bridge remove --json` | `removed`, whether there was a bridge to remove |
