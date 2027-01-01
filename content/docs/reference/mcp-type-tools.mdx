@@ -1,0 +1,36 @@
+---
+title: MCP type tools
+description: How an agent reads a type before it saves an item, and makes or changes one with marfa_save_type, with the access each change needs.
+job: A developer looks up how an agent reads, makes or changes a type over MCP.
+---
+
+An agent at [either endpoint](/reference/marfa-mcp-server#endpoints) reads types with `marfa_overview`, and makes or changes them with `marfa_save_type`. **Each call is an API call made with the credential the client sent,** so a refusal carries the code the API answers. The rules are in the contract's [MCP chapter](https://github.com/withmarfa/marfa/blob/main/conformance/spec/mcp.md#reading-a-type-before-saving).
+
+## Reading a type
+
+With no arguments, `marfa_overview` gives each type its `parent`, and cuts descriptions at 200 characters and view and folder titles at 100. With `type`, one ID or a list of 1 to 20, it answers `type`, or `types` in the order asked:
+
+- **Each type** carries its fields, tables, status word descriptions, [guidance](/catalog/type-definition#descriptions-and-guidance) and `ancestor_guidance`, nearest ancestor first, leaving out what is empty.
+- **A type a person can't create carries `creatable: false`,** which [advises and restricts no write](/build/offer-types-to-create). Any other type leaves it out.
+- **A list adds `unknown`,** the IDs that aren't types, and **`unreadable`,** the types whose stored definition can't be read. If none is a type, the call is refused `type_not_found`.
+
+## Saving a type
+
+`marfa_save_type` takes an `action` and the type's `id`. An owner's own type goes under `user.*`, such as `user.houseplant`, and a new `common.*` type is refused, because a plugin brings those.
+
+- **`register` adds a type** from its `fields`, and can take a `label`, a `description`, `tables` and a `parent`.
+- **`change` merges what the call sends** into the type. A field or table set to `null` is removed, and items keep their values for a removed field.
+
+| To | The credential needs write on the type and |
+| --- | --- |
+| Make a type, add an optional field no item has a value under, add a table, or change a label or description | `metadata.types:write` |
+| Remove a field, change a field's type, or make any [other change](/build/define-a-type#what-your-key-needs) | `schema.write` |
+| Add, change or remove `guidance` | `schema.write`, and for an app a recent sign-in |
+
+**A client that signs in at `/mcp` asks for `metadata.types:write` but not `schema.write`,** which `/mcp/admin` asks for. A connection approved without either isn't offered the tool. The person signs in to that connection again and approves the new access.
+
+### Guidance
+
+An empty string removes a type's `guidance`. The call refuses an `app.*` type and a key an app made.
+
+**An app writes guidance only after a [sign-in within 900 seconds](/run/sign-in-as-the-owner#confirm-its-you);** otherwise it gets `insufficient_user_authentication`, with `details.max_age` `900`. Sign in to its connection again, [as for settings](/reference/mcp-admin-tools#settings-that-need-a-recent-sign-in).
