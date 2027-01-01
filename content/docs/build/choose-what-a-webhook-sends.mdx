@@ -1,0 +1,57 @@
+---
+title: Choose what a webhook sends
+description: Pick the events and the type a webhook tells your service about, get events about hidden types, and change a webhook you already registered.
+job: A builder sets which changes a webhook tells a service about.
+kind: how-to
+---
+
+A webhook sends the events you name, about items of the types its filter selects. Set both when you [register it](/build/receive-webhooks#register-a-webhook), or change them later. **It never sends more than its key or app can read.**
+
+## Limit a webhook to one type
+
+`type_filter` takes one value, and the type needn't be registered yet:
+
+| `type_filter` | Sends events about |
+| --- | --- |
+| None | Items of every type except [hidden types](#hidden-types) |
+| `core.note` | Notes, and items of its subtypes that aren't hidden |
+| `acme.*` | Items of every type under `acme` |
+| `app.acme.*` | Items of every type under `app.acme`, which an app keeps for itself |
+| `system.view` | Saved views |
+
+A bare `*` or a list of types is refused `400 validation_error`. To follow two types, register a webhook for each.
+
+**The filter doesn't apply to edge events or to `attention.raised`.** A webhook that names them gets them whatever its filter.
+
+## Hidden types
+
+A type under `system` or `app` is [hidden](/build/items-and-types#who-adds-types-where): Marfa keeps `system` items for its own records, and an app keeps `app` items for itself. A webhook posts outside the instance, so it sends nothing about them unless its filter asks:
+
+- **Name the hidden type exactly,** such as `app.acme.entry` or `system.view`.
+- **Or use a pattern under `app.`,** such as `app.acme.*`, or `app.*` for every app.
+
+A pattern under `system.` sends nothing about `system` items, so name the type. A filter on a visible type never sends a hidden subtype of it.
+
+## Change a webhook
+
+[Update a webhook](/reference/api/webhooks/updateWebhook) to change its `url`, `events`, `type_filter` or `active`:
+
+```bash tab="CLI" tab-group="client"
+marfa webhooks update <webhook-id> --type-filter "app.acme.*"
+```
+
+```http tab="HTTP"
+PATCH /webhooks/<webhook-id>
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "version": 3, "type_filter": "app.acme.*" }
+```
+
+To remove the filter, send `null`, or `--type-filter ""` in the CLI.
+
+**Send the `version` you read,** which is required over HTTP and which each change to `url`, `events`, `type_filter` or `active` raises. If the webhook changed since, Marfa changes nothing and answers `409 version_conflict`: read it again and redo your change. Without `--version`, the CLI reads the version before it writes.
+
+**A waiting delivery that the webhook no longer selects is never sent.** Its record shows `canceled`. A deleted webhook sends no pending deliveries.
+
+The rules are in the contract, in the [events](https://github.com/withmarfa/marfa/blob/main/conformance/spec/events.md#eventswebhook-filter-matches) chapter and, for hidden types, the [items](https://github.com/withmarfa/marfa/blob/main/conformance/spec/items.md#itemshidden-types-webhooks) chapter.
