@@ -36,6 +36,8 @@ An error answers `{ "error": { "code": "...", "message": "...", "details": {} } 
 
 The OAuth operations under `/oauth/` answer their own errors in the shape their RFCs define, `{ "error": "...", "error_description": "..." }`, with no `X-Error-Code`. A refusal every operation shares, such as `412` or `429`, keeps the shape above.
 
+When the instance, or your address, has as many connections open as the instance allows, Marfa ends a new one before it reads a request. It returns `503 too_many_connections` with a `Retry-After` header, or closes the connection with no answer. This can happen on any operation, so none lists it. Nothing changed, so try the request again.
+
 ### Idempotency
 
 A write that takes an `Idempotency-Key` header is safe to retry. Send the same request with the same key, and Marfa returns the first response, with `Idempotency-Replayed: true`, and doesn't write again. A key belongs to the credential that sends it. While the first request with a key is still running, a repeat returns `409 idempotency_key_in_flight` and writes nothing, so retry it. Reusing a key for a different request returns `422 idempotency_key_reused`. Repeating a request after Marfa moves to another contract version returns `422 idempotency_contract_changed`, with the first response's status in `details.original_status`, and doesn't write again.
@@ -64,4 +66,4 @@ A web page can connect from a browser with no setup. `POST /oauth/register` and 
 
 ### Every response
 
-Every response carries `X-Marfa-Contract`, the version of this contract, which is also this document's version. Every response also carries `X-Request-ID`, which identifies the request if you report a problem. Send `X-Marfa-Contract` on every request but a read of `/` and of `/health`, naming the contract version your client was built for. A request that names another version, or a value that is not a whole number, returns `412 contract_mismatch` and changes nothing. A request that names none is served.
+Every response to a request Marfa reads carries `X-Marfa-Contract`, the version of this contract, which is also this document's version. It also carries `X-Request-ID`, which identifies the request if you report a problem. Send `X-Marfa-Contract` on every request but a read of `/` and of `/health`, naming the contract version your client was built for. A request that names another version, or a value that is not a whole number, returns `412 contract_mismatch` and changes nothing. A request that names none is served.
