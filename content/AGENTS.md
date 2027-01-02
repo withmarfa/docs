@@ -25,7 +25,7 @@ How pages are placed and wired into the site. `STYLE.md` at the repository root 
 - **A type page,** core or system, takes its title and description from the type and includes the type's generated file. A core type's page ends with one `## Example` item that a test checks. Marfa writes system items itself, so their pages have none.
 - **When marfa ships a type or an edge type,** add its page and its `meta.json` entry in the folder of its family. Leave explanation to Build.
 - Include `catalog/edge-types.md`, `permissions.md` and `event-types.md` on Catalog pages only. Every other page links to the Catalog.
-- **A connector page or a type family's page** starts as the header that `scripts/sync-from-plugins.sh` writes. Write a connector's sections after the include, and replace the generated `description` and `job` with your own. The sync never overwrites a page or edits a `meta.json`, so add a new family to `catalog/(types)/meta.json` yourself.
+- **A connector page or a type family's page** starts as the header that `scripts/sync-from-plugins.sh` writes. Write a connector's sections after the include, opening with `## Add the plugin`, because `marfa plugins install` sends people there to find what the plugin asks for. Replace the generated `description` and `job` with your own. The sync never overwrites a page or edits a `meta.json`, so add a new family to `catalog/(types)/meta.json` yourself.
 - A connector's header shows the most it can carry back. No plugin manifest says which setting turns that off, so the page says it.
 - **Icons appear only on types and connectors.** `remarkIcons` draws a type's icon and a connector's mark at build time from their IDs. Never add an icon to a callout, a card or a heading.
 
