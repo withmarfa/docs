@@ -2,7 +2,7 @@
 title: Connectors in the Swift SDK
 sidebar_label: Connectors
 headTitle: Swift SDK connectors
-description: Pause, run and schedule a plugin's connector, assign it to a connector host, manage hosts, read registrations and runs, and tell each refusal apart.
+description: Pause, run and schedule a plugin's connector, assign it to a connector host, manage hosts, read registrations and runs, delete what a removed one left, and tell each refusal apart.
 job: A Swift builder looks up how an app controls a plugin's connector for the owner.
 ---
 
@@ -79,13 +79,37 @@ A `Connector` holds `id`, `keyID`, `source`, `name`, `description`, `registeredA
 
 A `ConnectorRun` holds `id`, `connectorID`, `outcome` (`.succeeded`, `.failed` or `.other`), `startedAt`, `finishedAt`, `summary`, `error` and `reportedAt`. Pass a page's `next` as `after` for the next page. **A page can be short, or empty, with more to follow:** stop only when `next` is `nil`.
 
+## Delete what a removed plugin's connector left
+
+Marfa keeps a connector's records with its source after [the plugin is removed](/reference/swift-sdk/plugins#list-read-and-remove-plugins), and a restore can bring such records back. These calls list and delete them, as [Delete what a removed plugin's connector left](/use/delete-what-a-removed-connector-left) does with the CLI. They need Marfa 0.0.192 or later, and no recent sign-in.
+
+| `Server` call | Does |
+| --- | --- |
+| `keptConnectorSources()` | Every source that keeps records and has no registered connector, ordered by code, in one answer. |
+| `deleteKeptConnectorSource(_:expecting:)` | Deletes everything that the source with that code keeps for a connector, and returns what it deleted. An empty code throws `invalid` before any request. |
+
+Both answer with `KeptConnectorSource` values:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `source` | `String` | The source's code, such as `todoist`. |
+| `plugin` | `String?` | The installed plugin whose connector holds the source, or `nil`. |
+| `hasState` | `Bool` | Whether the source keeps a state document, which says where the connector stopped at the service. |
+| `agreements` | `Int` | How many agreements it keeps. Each says what the connector and the service last agreed about an item. |
+| `purgedLinks` | `Int` | How many purged links it keeps. Each is the service's ID of an item deleted for good. |
+
+- **The delete removes the state document, every agreement and every purged link of the source.** The source's items, name and mark stay, and so does what every other source keeps. An earlier backup still holds the deleted records.
+- **When `plugin` is `nil`, the items then count as the owner's own,** unless another connector holds the source. A connector that [syncs the owner's items](/use/sync-your-own-items-with-a-connector) can then send, change and delete them.
+- **When `plugin` names one, its connector needs these records when it next runs.** The delete still goes through, and the connector starts from nothing. It may send or bring in everything again, with older values after a restore.
+- **`expecting:` takes the instance ID, and checks nothing about the source.** Another instance throws `instanceChanged` and deletes nothing. The delete removes what the source keeps when it runs, even if that changed after you listed it.
+
 ## Values this build doesn't know
 
 An open enum reads a value the server names and this build doesn't know as `.other`, holding the server's word. They are the sandbox `mode`, a run's `outcome`, a preview's `status`, a mapping's `tags` and `tier`, a setting's `kind` and a sign-in's `state`. A mapping keeps the members it doesn't read and sends them back ([Connector mappings](/reference/swift-sdk/connector-mappings#save-a-mapping)).
 
 ## Refusals
 
-**`MarfaError.connectorRefusal` names the refusals an app tells apart** in the plugin, connector, host, mapping, preview, settings and sign-in calls, and is `nil` for every other error. A refusal any call can meet stays a [`MarfaError`](/reference/swift-sdk/errors) case: `validation`, `forbidden`, `instanceChanged` and `rateLimited`. A sign-in without `connectors.manage` throws `forbidden`, with `required_scope` in `server?.details`.
+**`MarfaError.connectorRefusal` names the refusals an app tells apart** in the plugin, connector, host, mapping, preview, settings, sign-in and kept source calls, and is `nil` for every other error. A refusal any call can meet stays a [`MarfaError`](/reference/swift-sdk/errors) case: `validation`, `forbidden`, `instanceChanged` and `rateLimited`. A sign-in without `connectors.manage` throws `forbidden`, with `required_scope` in `server?.details`.
 
 | `ConnectorRefusal` | Means |
 | --- | --- |
@@ -99,5 +123,7 @@ An open enum reads a value the server names and this build doesn't know as `.oth
 | `.previewNotFound` | The plugin holds no preview with that ID, or it expired (404 `connector_preview_not_found`). |
 | `.signInNotDeclared(plugin:)` | The plugin's connector declares no sign-in (409 `connector_sign_in_not_declared`). |
 | `.signInSettingsMissing(settings:)` | A setting the sign-in needs holds no value the instance can read (409 `connector_sign_in_settings_missing`). `settings` names each. |
+| `.sourceNotFound` | The source keeps nothing to delete, or [`source(_:)`](/reference/swift-sdk#calls-on-the-server) finds no such source (404 `source_not_found`). |
+| `.sourceRegistered(connectorID:)` | A connector is registered for the source, so nothing was deleted (409 `connector_source_held`). `connectorID` is its registration's ID. [`deleteConnectorState`](/reference/api/connector-state/deleteConnectorState) on `Client` deletes that connector's records instead. |
 
-The rules are in the contract's [plugins](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#pausing-and-running-a-connector) and [connectors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#reading-registrations) chapters.
+The rules are in the contract's [plugins](https://github.com/withmarfa/marfa/blob/main/conformance/spec/plugins.md#pausing-and-running-a-connector) and [connectors](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#reading-registrations) chapters. What the delete removes and keeps is under [What a source with no registration keeps](https://github.com/withmarfa/marfa/blob/main/conformance/spec/connectors.md#what-a-source-with-no-registration-keeps).
